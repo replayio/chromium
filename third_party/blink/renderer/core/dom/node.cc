@@ -29,6 +29,7 @@
 #include <algorithm>
 
 #include "third_party/blink/public/mojom/input/focus_type.mojom-blink.h"
+#include "third_party/blink/renderer/bindings/core/v8/binding_security.h"
 #include "third_party/blink/renderer/bindings/core/v8/local_window_proxy.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_get_root_node_options.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_union_node_string_trustedscript.h"
@@ -2640,6 +2641,12 @@ static ScriptState* RecordReplayNodeWrapperScriptState(
     document_script_state = ScriptState::From(context);
     if (!document_script_state->ContextIsValid())
       return nullptr;
+    // Creating the wrapper there would throw.
+    if (!BindingSecurity::ShouldAllowAccessToV8Context(
+            script_state->GetIsolate()->GetCurrentContext(), context,
+            BindingSecurity::ErrorReportOption::kDoNotReport)) {
+      return nullptr;
+    }
   }
   *droppable = frame->IsOutermostMainFrame();
   return document_script_state;

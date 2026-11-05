@@ -4,7 +4,12 @@
 
 #include "third_party/blink/renderer/bindings/core/v8/script_custom_element_definition.h"
 
+#include <tuple>
+
+#include "base/record_replay.h"
+
 #include "third_party/blink/renderer/bindings/core/v8/script_custom_element_definition_data.h"
+#include "third_party/blink/renderer/bindings/core/v8/to_v8_traits.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_binding_for_core.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_custom_element_adopted_callback.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_custom_element_attribute_changed_callback.h"
@@ -204,6 +209,12 @@ bool ScriptCustomElementDefinition::RunConstructor(Element& element) {
 
   // 8.1.new: set custom element state to kPreCustomized.
   element.SetCustomElementState(CustomElementState::kPreCustomized);
+
+  // Without a wrapper, the constructor creates one in this definition's realm
+  // instead of the element's document's (see Node::Wrap), so the realm would
+  // depend on whether a scavenge dropped an earlier wrapper.
+  if (recordreplay::IsRecordingOrReplaying("node-wrapper-realms"))
+    std::ignore = ToV8Traits<Element>::ToV8(script_state_, &element);
 
   Element* result = CallConstructor();
 
