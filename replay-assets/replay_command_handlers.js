@@ -29,6 +29,7 @@ const {
   fromJsIsBlinkNodeObject,
   fromJsIsBlinkElementObject,
   fromJsGetElementAttributes,
+  fromJsGetElementInlineStyle,
   fromJsIsBlinkCSSStyleDeclarationObject,
   fromJsHasReturnValue,
   fromJsGetReturnValue,
@@ -1543,6 +1544,13 @@ function getExtraObjectPreviewData(cdpObject, cdpProperties) {
     };
   } else {
     const plainObject = getPlainObjectByRrpId(rrpId);
+    const inlineStyleElement = gInlineStyleElementByStandIn.get(plainObject);
+    if (inlineStyleElement) {
+      return {
+        style: fromJsGetElementInlineStyle(inlineStyleElement)
+      }
+    }
+
     if (fromJsIsBlinkNodeObject(plainObject)) {
       return {
         node: previewBlinkNode(plainObject)
@@ -1555,6 +1563,22 @@ function getExtraObjectPreviewData(cdpObject, cdpProperties) {
       }
     }
   }
+}
+
+// `element.style` can't create an element's inline style declaration here
+// without diverging, so it is null unless the page created it. The preview
+// then refers to a stand-in, previewed from the element's inline style.
+const gInlineStyleStandInByElement = new WeakMap();
+const gInlineStyleElementByStandIn = new WeakMap();
+
+function getInlineStyleStandIn(element) {
+  let standIn = gInlineStyleStandInByElement.get(element);
+  if (!standIn) {
+    standIn = {};
+    gInlineStyleStandInByElement.set(element, standIn);
+    gInlineStyleElementByStandIn.set(standIn, element);
+  }
+  return standIn;
 }
 
 function previewBlinkNode(node) {
@@ -1572,6 +1596,8 @@ function previewBlinkNode(node) {
   let style;
   if (node.style) {
     style = registerPlainObject(node.style);
+  } else if (fromJsIsBlinkElementObject(node) && fromJsGetElementInlineStyle(node)) {
+    style = registerPlainObject(getInlineStyleStandIn(node));
   }
 
   let parentNode;
@@ -1625,11 +1651,13 @@ function previewBlinkNode(node) {
   if (node.nodeName == "IFRAME" && node.contentDocument) {
     // Treat an iframe's content document as one of its child nodes.
     childNodes = [registerPlainObject(node.contentDocument)];
-  } else if (node.childNodes?.length) {
+  } else if (node.firstChild) {
+    // `node.childNodes` can't create the node's child list here without
+    // diverging, so it is null unless the page created it.
     childNodes = [];
-    iterateArrayLike(node.childNodes, (n) => {
-      Array_push.call(childNodes, registerPlainObject(n));
-    }, "Node.childNodes");
+    for (let child = node.firstChild; child; child = child.nextSibling) {
+      Array_push.call(childNodes, registerPlainObject(child));
+    }
   }
 
   if (childNodes) {

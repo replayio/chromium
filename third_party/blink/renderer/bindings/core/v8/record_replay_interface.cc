@@ -26,7 +26,9 @@
 #include "third_party/blink/renderer/bindings/core/v8/v8_document.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_element.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_node.h"
+#include "third_party/blink/renderer/core/css/css_property_value_set.h"
 #include "third_party/blink/renderer/core/css/css_style_declaration.h"
+#include "third_party/blink/renderer/core/css/css_value.h"
 #include "third_party/blink/renderer/core/dom/document.h"
 #include "third_party/blink/renderer/core/dom/dom_node_ids.h"
 #include "third_party/blink/renderer/core/dom/events/custom_event.h"
@@ -1857,6 +1859,61 @@ static void fromJsGetElementAttributes(
   args.GetReturnValue().Set(result);
 }
 
+// Returns a styled element's inline style as { cssText, properties } (the
+// shape of previewBlinkStyle's result) without creating its
+// CSSStyleDeclaration, or undefined for other elements.
+static void fromJsGetElementInlineStyle(
+    const v8::FunctionCallbackInfo<v8::Value>& args) {
+  CHECK(args.Length() == 1 &&
+        "[RuntimeError] must be called with a single value");
+
+  v8::Isolate* isolate = args.GetIsolate();
+  Element* element = V8Element::ToImplWithTypeCheck(isolate, args[0]);
+  CHECK(element && "[RuntimeError] must be called with an element");
+  if (!element->IsStyledElement())
+    return;
+
+  v8::Local<v8::Context> context = isolate->GetCurrentContext();
+  const CSSPropertyValueSet* inline_style = element->InlineStyle();
+  v8::Local<v8::Array> properties = v8::Array::New(isolate);
+  uint32_t index = 0;
+  for (unsigned i = 0; inline_style && i < inline_style->PropertyCount(); i++) {
+    CSSPropertyValueSet::PropertyReference property =
+        inline_style->PropertyAt(i);
+    String value = property.Value().CssText();
+    if (value.empty())
+      continue;
+    v8::Local<v8::Object> entry = v8::Object::New(isolate);
+    entry
+        ->CreateDataProperty(
+            context, V8String(isolate, "name"),
+            V8String(isolate, property.Name().ToAtomicString()))
+        .Check();
+    entry
+        ->CreateDataProperty(context, V8String(isolate, "value"),
+                             V8String(isolate, value))
+        .Check();
+    if (property.IsImportant()) {
+      entry
+          ->CreateDataProperty(context, V8String(isolate, "important"),
+                               v8::True(isolate))
+          .Check();
+    }
+    properties->CreateDataProperty(context, index++, entry).Check();
+  }
+
+  v8::Local<v8::Object> result = v8::Object::New(isolate);
+  result
+      ->CreateDataProperty(
+          context, V8String(isolate, "cssText"),
+          V8String(isolate, inline_style ? inline_style->AsText() : String("")))
+      .Check();
+  result
+      ->CreateDataProperty(context, V8String(isolate, "properties"), properties)
+      .Check();
+  args.GetReturnValue().Set(result);
+}
+
 static void fromJsIsBlinkCSSStyleDeclarationObject(
     const v8::FunctionCallbackInfo<v8::Value>& args) {
   CHECK(args.Length() == 1 &&
@@ -2888,6 +2945,8 @@ void InstallRecordReplayGlobals(v8::Isolate* isolate,
                       fromJsIsBlinkElementObject);
   SetFunctionProperty(isolate, args, "fromJsGetElementAttributes",
                       fromJsGetElementAttributes);
+  SetFunctionProperty(isolate, args, "fromJsGetElementInlineStyle",
+                      fromJsGetElementInlineStyle);
   SetFunctionProperty(isolate, args, "fromJsIsBlinkCSSStyleDeclarationObject",
                       fromJsIsBlinkCSSStyleDeclarationObject);
   SetFunctionProperty(isolate, args, "fromJsHasReturnValue",
