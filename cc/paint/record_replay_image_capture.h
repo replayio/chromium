@@ -34,6 +34,16 @@ CC_PAINT_EXPORT void RecordReplayClearCapturedImages();
 // (paint_filter_mojom_traits.cc), and has to be drawn as none. A filter that
 // serializes but that viz fails to read would reject the whole frame instead;
 // no filter type is known to do that.
+// A renderer recorded with GPU raster uploads the images it decodes to the
+// GPU process. When replaying, each upload's pixels are kept too, at the
+// largest size uploaded, for the draw to raster tiles and canvases with. The
+// copies are made in an isolated draw and kept up to a byte budget, the least
+// recently uploaded going first.
+CC_PAINT_EXPORT void RecordReplayCaptureUploadedImage(const PaintImage& image,
+                                                      const SkPixmap& pixmap);
+CC_PAINT_EXPORT sk_sp<SkImage> RecordReplayFindUploadedImage(
+    const PaintImage& image);
+
 CC_PAINT_EXPORT void RecordReplayNoteUnsentFilter(const PaintFilter* filter);
 CC_PAINT_EXPORT bool RecordReplayIsUnsentFilter(const PaintFilter* filter);
 

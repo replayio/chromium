@@ -10,6 +10,8 @@
 #include <limits>
 #include <string>
 
+#include "base/record_replay.h"
+#include "base/record_replay_gpu_raster.h"
 #include "base/command_line.h"
 #include "base/containers/span.h"
 #include "base/debug/alias.h"
@@ -34,6 +36,7 @@
 #include "cc/base/histograms.h"
 #include "cc/base/switches.h"
 #include "cc/paint/paint_flags.h"
+#include "cc/paint/record_replay_image_capture.h"
 #include "cc/raster/tile_task.h"
 #include "cc/tiles/mipmap_util.h"
 #include "cc/tiles/raster_dark_mode_filter.h"
@@ -2196,6 +2199,16 @@ void GpuImageDecodeCache::UploadImageIfNecessary(const DrawImage& draw_image,
                                           target_color_space);
   if (!image_entry.IsValid())
     return;
+
+  // [RecordReplay] A replay has no GPU process to read the upload back from,
+  // so its draws take the pixels from here.
+  if (!has_gainmap && image_data->info.rgba.has_value() &&
+      recordreplay::IsReplaying() &&
+      recordreplay::IsRecordingOrReplayingWithGpuRaster()) {
+    RecordReplayCaptureUploadedImage(
+        draw_image.paint_image(),
+        image_data->decode.pixmaps(AuxImage::kDefault)[0]);
+  }
 
   scoped_refptr<ImageData> image_data_holder(image_data);
   bool uploaded = false;

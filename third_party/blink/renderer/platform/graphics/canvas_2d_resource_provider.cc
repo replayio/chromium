@@ -19,6 +19,7 @@
 #include "base/metrics/histogram_functions.h"
 #include "base/metrics/histogram_macros.h"
 #include "base/observer_list.h"
+#include "base/record_replay_gpu_raster.h"
 #include "base/strings/stringprintf.h"
 #include "base/task/bind_post_task.h"
 #include "base/task/sequenced_task_runner.h"
@@ -31,6 +32,7 @@
 #include "cc/paint/display_item_list.h"
 #include "cc/paint/paint_op_buffer.h"
 #include "cc/paint/skia_paint_canvas.h"
+#include "cc/raster/record_replay_gpu_tiles.h"
 #include "cc/tiles/software_image_decode_cache.h"
 #include "components/viz/common/gpu/context_lost_observer.h"
 #include "components/viz/common/gpu/raster_context_provider.h"
@@ -222,6 +224,11 @@ void Canvas2DResourceProvider::EnsureResourceReadyForDraw() {
 
     resource_ = NewOrRecycledResource();
     if (must_preserve_content_on_copy_on_write_) {
+      if (recordreplay::IsRecordingOrReplayingWithGpuRaster()) {
+        cc::RecordReplayCopyGpuCanvas(
+            old_resource_shared_image->GetSharedImage()->mailbox(),
+            resource()->GetSharedImage()->mailbox());
+      }
       auto [src_token, dst_token] = RasterInterface()->CopySharedImage(
           old_resource_shared_image->GetSharedImage(),
           old_resource_shared_image->acquire_sync_token(),
@@ -540,6 +547,13 @@ void Canvas2DResourceProvider::RasterRecord(
     const bool needs_clear = !is_cleared_;
     is_cleared_ = true;
     auto* image_provider = GetOrCreateCanvasImageProvider();
+
+    // [RecordReplay] A replay has no GPU process holding the canvas's pixels,
+    // so what it rasters is kept for a replay's draw (cc/raster).
+    if (recordreplay::IsRecordingOrReplayingWithGpuRaster()) {
+      cc::RecordReplayNoteGpuCanvasRecord(resource()->GetSharedImage()->mailbox(),
+                                          last_recording, needs_clear);
+    }
 
     gpu::SyncToken sync_token = RasterInterface()->RasterSharedImage(
         resource()->GetSharedImage(), resource()->acquire_sync_token(),
