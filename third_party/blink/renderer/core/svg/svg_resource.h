@@ -139,6 +139,7 @@ class SVGResource : public GarbageCollected<SVGResource> {
 class LocalSVGResource final : public SVGResource {
  public:
   LocalSVGResource(TreeScope&, const AtomicString& id);
+  ~LocalSVGResource() override;
 
   void Unregister();
 
