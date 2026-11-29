@@ -16,6 +16,7 @@
 #include "base/atomicops.h"
 #include "base/containers/circular_deque.h"
 #include "base/numerics/safe_conversions.h"
+#include "base/record_replay.h"
 #include "gpu/command_buffer/client/gles2_cmd_helper.h"
 #include "gpu/command_buffer/client/gles2_implementation.h"
 #include "gpu/command_buffer/client/mapped_memory.h"
@@ -34,8 +35,11 @@ QuerySyncManager::Bucket::~Bucket() = default;
 void QuerySyncManager::Bucket::FreePendingSyncs() {
   std::erase_if(pending_syncs, [this](const PendingSync& pending) {
     QuerySync* sync = &this->syncs[pending.index];
-    if (base::subtle::Acquire_Load(&sync->process_count) ==
-        pending.submit_count) {
+    // [RecordReplay] As in Query::CheckResultsAvailable().
+    if (recordreplay::RecordReplayValueIfAllowed(
+            "QuerySyncManager::Bucket::FreePendingSyncs",
+            base::subtle::Acquire_Load(&sync->process_count) ==
+                pending.submit_count)) {
       this->in_use_query_syncs[pending.index] = false;
       return true;
     } else {
@@ -96,8 +100,11 @@ void QuerySyncManager::Free(const QuerySyncManager::QueryInfo& info) {
   DCHECK_NE(info.bucket->in_use_query_syncs.count(), 0u);
   unsigned short index_in_bucket = info.index();
   DCHECK(info.bucket->in_use_query_syncs[index_in_bucket]);
-  if (base::subtle::Acquire_Load(&info.sync->process_count) !=
-      info.submit_count) {
+  // [RecordReplay] As in Query::CheckResultsAvailable().
+  if (recordreplay::RecordReplayValueIfAllowed(
+          "QuerySyncManager::Free",
+          base::subtle::Acquire_Load(&info.sync->process_count) !=
+              info.submit_count)) {
     // When you delete a query you can't mark its memory as unused until it's
     // completed.
     info.bucket->pending_syncs.push_back(
@@ -201,8 +208,12 @@ void QueryTracker::Query::QueryCounter(QueryTrackerClient* client) {
 bool QueryTracker::Query::CheckResultsAvailable(CommandBufferHelper* helper,
                                                 bool flush_if_pending) {
   if (Pending()) {
-    bool processed_all = base::subtle::Acquire_Load(
-                             &info_.sync->process_count) == submit_count();
+    // [RecordReplay] The GPU process writes the query's state in memory it
+    // shares with this one, in its own time: what was read is recorded.
+    bool processed_all = recordreplay::RecordReplayValueIfAllowed(
+        "QueryTracker::Query::CheckResultsAvailable processed",
+        base::subtle::Acquire_Load(&info_.sync->process_count) ==
+            submit_count());
     // We check lost on the command buffer itself here instead of checking the
     // QueryTrackerClient because the QueryTrackerClient will not hear about
     // the loss until we exit out of this call stack (to avoid re-entrancy), and
@@ -226,6 +237,9 @@ bool QueryTracker::Query::CheckResultsAvailable(CommandBufferHelper* helper,
         case GL_TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN:
         case GL_TIMESTAMP_EXT:
           result_ = info_.sync->result;
+          recordreplay::RecordReplayBytes(
+              "QueryTracker::Query::CheckResultsAvailable result", &result_,
+              sizeof(result_));
           break;
         default:
           NOTREACHED();

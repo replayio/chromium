@@ -15,6 +15,7 @@
 
 #include "../../base/record_replay_driver.cc"
 #include "base/record_replay.h"
+#include "base/record_replay_gpu_raster.h"
 
 #if BUILDFLAG(IS_WIN)
 
@@ -359,6 +360,14 @@ static bool RecordReplayShouldRecord(int* pargc, const char*** pargv) {
   // Recording processes currently need the sandbox disabled in order to
   // write out recording IDs to the specified path name.
   (*pargv)[*pargc] = strdup("--no-sandbox");
+
+  // A run that asks for GPU raster keeps the GPU: its renderers record what
+  // they read of the GPU process's state instead.
+  if (recordreplay::GpuRasterRequested()) {
+    (*pargv)[*pargc + 1] = nullptr;
+    *pargc += 1;
+    return false;
+  }
 
   // Recording/replaying currently requires software rendering.
   (*pargv)[*pargc + 1] = strdup("--disable-gpu");
