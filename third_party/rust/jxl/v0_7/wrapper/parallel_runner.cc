@@ -9,6 +9,7 @@
 
 #include "base/functional/bind.h"
 #include "base/location.h"
+#include "base/record_replay.h"
 #include "base/system/sys_info.h"
 #include "base/task/post_job.h"
 #include "base/task/task_traits.h"
@@ -51,7 +52,13 @@ size_t ParallelThreadCount() {
 void RunParallelTasks(size_t num_tasks,
                       void* context,
                       rust::Fn<void(void*, size_t)> task) {
-  if (num_tasks <= 1 || !base::ThreadPoolInstance::Get()) {
+  // [RecordReplay] How many tasks each thread claims is left to an unrecorded
+  // race on next_task_index, and every claim asks the job whether to yield,
+  // which takes the job's ordered locks. A replay whose threads claim a
+  // different number of tasks than the recording's takes those locks out of
+  // the recorded order. Running the tasks on this thread leaves nothing to race.
+  if (num_tasks <= 1 || !base::ThreadPoolInstance::Get() ||
+      recordreplay::IsRecordingOrReplaying()) {
     for (size_t index = 0; index < num_tasks; ++index) {
       task(context, index);
     }
