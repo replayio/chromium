@@ -5,6 +5,7 @@
 #include "third_party/blink/renderer/platform/graphics/parkable_image_manager.h"
 
 #include "base/metrics/histogram_functions.h"
+#include "base/record_replay.h"
 #include "base/synchronization/lock.h"
 #include "base/task/single_thread_task_runner.h"
 #include "base/time/time.h"
@@ -215,6 +216,14 @@ void ParkableImageManager::OnReadFromDisk(ParkableImageImpl* image) {
 void ParkableImageManager::ScheduleDelayedParkingTaskIfNeeded() {
   if (has_pending_parking_task_)
     return;
+
+  // [RecordReplay] Images don't park when recording or replaying. Whether an
+  // image can park, and whether the task runs again, depends on state decoder
+  // threads change (ParkableImageImpl's lock depth and whether its data has
+  // been used) under a lock the recording doesn't order.
+  if (recordreplay::IsRecordingOrReplaying()) {
+    return;
+  }
 
   task_runner_->PostDelayedTask(
       FROM_HERE,
