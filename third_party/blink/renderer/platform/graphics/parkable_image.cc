@@ -10,6 +10,7 @@
 #include "base/metrics/histogram_functions.h"
 #include "base/metrics/histogram_macros.h"
 #include "base/numerics/safe_conversions.h"
+#include "base/record_replay.h"
 #include "base/synchronization/lock.h"
 #include "base/task/single_thread_task_runner.h"
 #include "base/time/time.h"
@@ -290,7 +291,13 @@ void ParkableImageImpl::UnlockData() {
   // We only poison the buffer if we're able to park after unlocking.
   // This is to avoid issues when creating a ROBufferSegmentReader from the
   // ParkableImageImpl.
-  if (CanParkNow())
+  //
+  // [RecordReplay] Decoder threads unlock here while the main thread may be
+  // freezing the image, under a lock the recording doesn't order. Once the
+  // image is frozen, CanParkNow() reads the clock, so whether that call happens
+  // isn't the same on a replay. Poisoning only matters to ASan, so it is
+  // skipped when recording or replaying.
+  if (!recordreplay::IsRecordingOrReplaying() && CanParkNow())
     AsanPoisonBuffer(rw_buffer_.get());
 }
 
