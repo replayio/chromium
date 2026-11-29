@@ -417,7 +417,12 @@ ScriptValue MessageEvent::data(ScriptState* script_state) {
         MessagePortArray message_ports = ports();
         SerializedScriptValue::DeserializeOptions options;
         options.message_ports = &message_ports;
+        // Masking deserializes the data again in a utility isolate made on
+        // the main thread, which the recorder does not support. When recording
+        // or replaying it also masks nothing, as the replay does not reproduce
+        // the recording's timings.
         options.slow_mode =
+            !recordreplay::IsRecordingOrReplaying() &&
             RuntimeEnabledFeatures::
                 MaskDeserializationTimeForCrossOriginMessagesEnabled() &&
             data_is_from_untrusted_source_ &&
