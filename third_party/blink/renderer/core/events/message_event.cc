@@ -417,7 +417,13 @@ ScriptValue MessageEvent::data(ScriptState* script_state) {
         MessagePortArray message_ports = ports();
         SerializedScriptValue::DeserializeOptions options;
         options.message_ports = &message_ports;
+        // [RecordReplay] Slow mode deserializes the message again, several
+        // times, in a utility isolate made on the main thread for that, and
+        // V8 supports a single main thread isolate when recording or
+        // replaying. The copies are thrown away: they only mask how long the
+        // real deserialization took.
         options.slow_mode =
+            !recordreplay::IsRecordingOrReplaying() &&
             RuntimeEnabledFeatures::
                 MaskDeserializationTimeForCrossOriginMessagesEnabled() &&
             data_is_from_untrusted_source_ &&
