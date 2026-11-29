@@ -12,6 +12,7 @@
 #include "base/memory/raw_ptr.h"
 #include "base/memory/scoped_refptr.h"
 #include "base/memory/weak_ptr.h"
+#include "base/record_replay_gpu_raster.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/task/single_thread_task_runner.h"
 #include "components/viz/common/viz_common_export.h"
@@ -111,7 +112,14 @@ class VIZ_COMMON_EXPORT ContextCacheController {
   // |current_idle_generation_lock_| must be held when accessing
   // |current_idle_generation_|. |current_idle_generation_lock_| must never be
   // held while acquiring |context_lock_|.
-  base::Lock current_idle_generation_lock_;
+  // [RecordReplay] With GPU raster, the threads that use a recorded
+  // renderer's worker context race to mark it busy, and whether the idle
+  // callback finds it idle has to be the same when replaying: the lock is
+  // ordered.
+  base::Lock current_idle_generation_lock_{
+      recordreplay::GpuRasterRequested()
+          ? "ContextCacheController.current_idle_generation_lock"
+          : nullptr};
   uint32_t current_idle_generation_ = 0;
 
   base::WeakPtr<ContextCacheController> weak_ptr_;

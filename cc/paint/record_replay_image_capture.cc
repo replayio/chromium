@@ -12,6 +12,8 @@
 #include "base/no_destructor.h"
 #include "base/record_replay.h"
 #include "base/record_replay_isolated_draw_asserts.h"
+#include "base/synchronization/lock.h"
+#include "base/thread_annotations.h"
 #include "cc/paint/paint_filter.h"
 #include "cc/paint/record_replay_isolated_draw.h"
 #include "third_party/skia/include/core/SkImage.h"
@@ -104,6 +106,73 @@ sk_sp<SkImage> RecordReplayFindCapturedImage(const PaintImage& image) {
     return nullptr;
   }
   return it->second.image;
+}
+
+namespace {
+
+constexpr size_t kMaxUploadedImageBytes = 512 * 1024 * 1024;
+
+struct UploadedImages {
+  // Taken by the threads that upload images and by the compositor thread that
+  // draws, when replaying only, so it isn't ordered.
+  base::Lock lock;
+  struct Entry {
+    sk_sp<SkImage> image;
+    uint64_t last_upload;
+  };
+  std::map<CapturedImageKey, Entry> images GUARDED_BY(lock);
+  size_t bytes GUARDED_BY(lock) = 0;
+  uint64_t uploads GUARDED_BY(lock) = 0;
+};
+
+UploadedImages& GetUploadedImages() {
+  static base::NoDestructor<UploadedImages> images;
+  return *images;
+}
+
+size_t ImageBytes(const sk_sp<SkImage>& image) {
+  return image->imageInfo().computeMinByteSize();
+}
+
+}  // namespace
+
+void RecordReplayCaptureUploadedImage(const PaintImage& image,
+                                      const SkPixmap& pixmap) {
+  RecordReplayScopedIsolatedDraw isolated("RecordReplayCaptureUploadedImage");
+  UploadedImages& uploaded = GetUploadedImages();
+  base::AutoLock lock(uploaded.lock);
+  UploadedImages::Entry& entry = uploaded.images[KeyFor(image)];
+  entry.last_upload = ++uploaded.uploads;
+  if (entry.image && entry.image->width() >= pixmap.width() &&
+      entry.image->height() >= pixmap.height()) {
+    return;
+  }
+  if (entry.image) {
+    uploaded.bytes -= ImageBytes(entry.image);
+  }
+  entry.image = SkImages::RasterFromPixmapCopy(pixmap);
+  if (!entry.image) {
+    uploaded.images.erase(KeyFor(image));
+    return;
+  }
+  uploaded.bytes += ImageBytes(entry.image);
+  while (uploaded.bytes > kMaxUploadedImageBytes && uploaded.images.size() > 1) {
+    auto oldest = uploaded.images.begin();
+    for (auto it = uploaded.images.begin(); it != uploaded.images.end(); ++it) {
+      if (it->second.last_upload < oldest->second.last_upload) {
+        oldest = it;
+      }
+    }
+    uploaded.bytes -= ImageBytes(oldest->second.image);
+    uploaded.images.erase(oldest);
+  }
+}
+
+sk_sp<SkImage> RecordReplayFindUploadedImage(const PaintImage& image) {
+  UploadedImages& uploaded = GetUploadedImages();
+  base::AutoLock lock(uploaded.lock);
+  auto it = uploaded.images.find(KeyFor(image));
+  return it == uploaded.images.end() ? nullptr : it->second.image;
 }
 
 void RecordReplayNoteUnsentFilter(const PaintFilter* filter) {

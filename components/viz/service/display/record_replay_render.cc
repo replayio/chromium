@@ -238,11 +238,23 @@ class RecordReplayCapturedImageProvider : public cc::ImageProvider {
   ScopedResult GetRasterContent(const cc::DrawImage& draw_image) override {
     sk_sp<SkImage> image =
         cc::RecordReplayFindCapturedImage(draw_image.paint_image());
+    SkSize scale_adjustment = SkSize::Make(1, 1);
+    if (!image && IsRecordingOrReplayingWithGpuRaster()) {
+      // An image a GPU-raster recording uploaded, possibly decoded smaller
+      // than it is.
+      image = cc::RecordReplayFindUploadedImage(draw_image.paint_image());
+      const cc::PaintImage& paint_image = draw_image.paint_image();
+      if (image && paint_image.width() > 0 && paint_image.height() > 0) {
+        scale_adjustment = SkSize::Make(
+            static_cast<float>(image->width()) / paint_image.width(),
+            static_cast<float>(image->height()) / paint_image.height());
+      }
+    }
     if (!image) {
       return ScopedResult();
     }
     return ScopedResult(cc::DecodedDrawImage(
-        std::move(image), nullptr, SkSize::Make(0, 0), SkSize::Make(1, 1),
+        std::move(image), nullptr, SkSize::Make(0, 0), scale_adjustment,
         draw_image.filter_quality(), /*is_budgeted=*/true));
   }
 
@@ -424,14 +436,15 @@ bool PopulateSkBitmapWithResource(SkBitmap* sk_bitmap, viz::ResourceId resource_
     return false;
   }
 
-  // A renderer recorded with GPU raster rastered its tiles in the GPU process,
-  // so their pixels are made here again from what they were rastered from.
+  // A renderer recorded with GPU raster rastered its tiles and canvases in the
+  // GPU process, so their pixels are made here again from what they were
+  // rastered from.
   if (!transferable->GetIsSoftware() && transferable->shared_image() &&
       IsRecordingOrReplayingWithGpuRaster()) {
     RecordReplayCapturedImageProvider image_provider;
-    return cc::RecordReplayRasterGpuTile(transferable->mailbox(),
-                                         transferable->shared_image()->size(),
-                                         &image_provider, sk_bitmap);
+    return cc::RecordReplayRasterGpuResource(
+        transferable->mailbox(), transferable->shared_image()->size(),
+        &image_provider, sk_bitmap);
   }
 
   // A software resource's pixels are in the shared image the resource itself

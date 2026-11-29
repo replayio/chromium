@@ -8,6 +8,7 @@
 #include "base/memory/scoped_refptr.h"
 #include "cc/cc_export.h"
 #include "cc/raster/raster_source.h"
+#include "cc/paint/paint_record.h"
 #include "cc/paint/scroll_offset_map.h"
 #include "gpu/command_buffer/common/mailbox.h"
 #include "ui/gfx/geometry/axis_transform2d.h"
@@ -42,10 +43,21 @@ CC_EXPORT void RecordReplayNoteGpuTile(
 // The shared image is gone.
 CC_EXPORT void RecordReplayForgetGpuTile(const gpu::Mailbox& mailbox);
 
+// An accelerated 2D canvas rasters what it records into its shared image in
+// the GPU process too. Its records are noted the same way, on the main thread:
+// |clear| when the image is cleared first, and a copy-on-write copies the notes
+// of the image it copies.
+CC_EXPORT void RecordReplayNoteGpuCanvasRecord(const gpu::Mailbox& mailbox,
+                                               PaintRecord record,
+                                               bool clear);
+CC_EXPORT void RecordReplayCopyGpuCanvas(const gpu::Mailbox& from,
+                                         const gpu::Mailbox& to);
+
 // In an isolated draw when replaying: rasters what |mailbox| was rastered
 // from into |bitmap|, allocated at |size|, taking images from
-// |image_provider|. Returns false for a mailbox that isn't a noted tile.
-CC_EXPORT bool RecordReplayRasterGpuTile(const gpu::Mailbox& mailbox,
+// |image_provider|. Returns false for a mailbox that isn't a noted tile or
+// canvas.
+CC_EXPORT bool RecordReplayRasterGpuResource(const gpu::Mailbox& mailbox,
                                          const gfx::Size& size,
                                          ImageProvider* image_provider,
                                          SkBitmap* bitmap);

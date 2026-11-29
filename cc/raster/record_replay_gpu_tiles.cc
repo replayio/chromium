@@ -32,12 +32,20 @@ struct TileRaster {
 // rasters only, which can leave parts of it out of date.
 constexpr size_t kMaxRastersPerTile = 16;
 
+// A canvas that is never cleared is drawn from its last records only.
+constexpr size_t kMaxRecordsPerCanvas = 64;
+
+struct CanvasRecords {
+  std::vector<PaintRecord> records;
+};
+
 struct Tiles {
   // Only taken by the compositor thread when recording. The draw that reads
   // the tiles when replaying runs on the same thread, but in an isolated draw,
   // so the lock is not ordered.
   base::Lock lock;
   std::map<gpu::Mailbox, std::vector<TileRaster>> rasters GUARDED_BY(lock);
+  std::map<gpu::Mailbox, CanvasRecords> canvases GUARDED_BY(lock);
 };
 
 Tiles& GetTiles() {
@@ -78,6 +86,37 @@ void RecordReplayNoteGpuTile(const gpu::Mailbox& mailbox,
   rasters.push_back(std::move(raster));
 }
 
+void RecordReplayNoteGpuCanvasRecord(const gpu::Mailbox& mailbox,
+                                     PaintRecord record,
+                                     bool clear) {
+  std::vector<PaintRecord> replaced;
+  Tiles& tiles = GetTiles();
+  base::AutoLock lock(tiles.lock);
+  CanvasRecords& canvas = tiles.canvases[mailbox];
+  if (clear) {
+    replaced = std::move(canvas.records);
+    canvas.records.clear();
+  } else if (canvas.records.size() == kMaxRecordsPerCanvas) {
+    replaced.push_back(std::move(canvas.records.front()));
+    canvas.records.erase(canvas.records.begin());
+  }
+  canvas.records.push_back(std::move(record));
+}
+
+void RecordReplayCopyGpuCanvas(const gpu::Mailbox& from,
+                               const gpu::Mailbox& to) {
+  CanvasRecords replaced;
+  Tiles& tiles = GetTiles();
+  base::AutoLock lock(tiles.lock);
+  auto it = tiles.canvases.find(from);
+  CanvasRecords copy;
+  if (it != tiles.canvases.end()) {
+    copy = it->second;
+  }
+  replaced = std::move(tiles.canvases[to]);
+  tiles.canvases[to] = std::move(copy);
+}
+
 void RecordReplayForgetGpuTile(const gpu::Mailbox& mailbox) {
   std::vector<TileRaster> forgotten;
   Tiles& tiles = GetTiles();
@@ -90,15 +129,35 @@ void RecordReplayForgetGpuTile(const gpu::Mailbox& mailbox) {
   tiles.rasters.erase(it);
 }
 
-bool RecordReplayRasterGpuTile(const gpu::Mailbox& mailbox,
-                               const gfx::Size& size,
-                               ImageProvider* image_provider,
-                               SkBitmap* bitmap) {
+static bool RasterGpuCanvas(const CanvasRecords& canvas,
+                            const gfx::Size& size,
+                            ImageProvider* image_provider,
+                            SkBitmap* bitmap) {
+  if (!bitmap->tryAllocN32Pixels(size.width(), size.height())) {
+    return false;
+  }
+  bitmap->eraseColor(SK_ColorTRANSPARENT);
+  SkCanvas sk_canvas(*bitmap);
+  PlaybackParams params(image_provider);
+  for (const PaintRecord& record : canvas.records) {
+    record.Playback(&sk_canvas, params);
+  }
+  return true;
+}
+
+bool RecordReplayRasterGpuResource(const gpu::Mailbox& mailbox,
+                                   const gfx::Size& size,
+                                   ImageProvider* image_provider,
+                                   SkBitmap* bitmap) {
   Tiles& tiles = GetTiles();
   base::AutoLock lock(tiles.lock);
   auto it = tiles.rasters.find(mailbox);
   if (it == tiles.rasters.end() || it->second.empty()) {
-    return false;
+    auto canvas = tiles.canvases.find(mailbox);
+    if (canvas == tiles.canvases.end()) {
+      return false;
+    }
+    return RasterGpuCanvas(canvas->second, size, image_provider, bitmap);
   }
   if (!bitmap->tryAllocN32Pixels(size.width(), size.height())) {
     return false;
