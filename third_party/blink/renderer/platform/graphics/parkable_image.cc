@@ -293,11 +293,10 @@ void ParkableImageImpl::UnlockData() {
   // ParkableImageImpl.
   //
   // [RecordReplay] Decoder threads unlock here while the main thread may be
-  // freezing the image, under a lock the recording doesn't order. Once the
-  // image is frozen, CanParkNow() reads the clock, so whether that call happens
-  // isn't the same on a replay. Poisoning only matters to ASan, so it is
-  // skipped when recording or replaying.
-  if (!recordreplay::IsRecordingOrReplaying() && CanParkNow())
+  // freezing the image, under a lock the recording doesn't order. CanParkNow()
+  // reads the clock only once the image is frozen, so whether it does can
+  // differ on a replay. Poisoning only matters to ASan.
+  if (!recordreplay::IsRecordingOrReplaying("no-park-images") && CanParkNow())
     AsanPoisonBuffer(rw_buffer_.get());
 }
 

@@ -221,7 +221,7 @@ void ParkableImageManager::ScheduleDelayedParkingTaskIfNeeded() {
   // image can park, and whether the task runs again, depends on state decoder
   // threads change (ParkableImageImpl's lock depth and whether its data has
   // been used) under a lock the recording doesn't order.
-  if (recordreplay::IsRecordingOrReplaying()) {
+  if (recordreplay::IsRecordingOrReplaying("no-park-images")) {
     return;
   }
 
