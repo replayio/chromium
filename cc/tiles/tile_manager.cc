@@ -40,6 +40,7 @@
 #include "cc/raster/raster_buffer.h"
 #include "cc/raster/raster_buffer_provider.h"
 #include "cc/raster/raster_query_queue.h"
+#include "cc/raster/record_replay_gpu_tiles.h"
 #include "cc/raster/task_category.h"
 #include "cc/tiles/eviction_tile_priority_queue.h"
 #include "cc/tiles/frame_viewer_instrumentation.h"
@@ -54,6 +55,7 @@
 #include "ui/gfx/geometry/rect_conversions.h"
 
 #include "base/record_replay.h"
+#include "base/record_replay_gpu_raster.h"
 
 namespace cc {
 namespace {
@@ -173,8 +175,18 @@ class RasterTaskImpl : public TileTask {
     // already concluded as FINISHED or CANCELLED and no longer will be worked
     // upon by task graph runner.
     raster_buffer_ = nullptr;
+    if (!state().IsCanceled() &&
+        recordreplay::IsRecordingOrReplayingWithGpuRaster()) {
+      RecordReplayNoteGpuTile();
+    }
     tile_manager_->OnRasterTaskCompleted(tile_id_, std::move(resource_),
                                          state().IsCanceled());
+  }
+
+  // Whether the tile is rastered on top of the content its resource has, only
+  // where it was invalidated.
+  void set_record_replay_partial_raster(bool partial) {
+    record_replay_partial_raster_ = partial;
   }
 
  protected:
@@ -185,6 +197,25 @@ class RasterTaskImpl : public TileTask {
   }
 
  private:
+  // [RecordReplay] A replay has no pixels for a tile rastered in the GPU
+  // process, so what it was rastered from is kept for a replay's draw.
+  void RecordReplayNoteGpuTile() {
+    ResourcePool::Backing* backing = resource_.backing();
+    if (!backing || !backing->shared_image()) {
+      return;
+    }
+    gfx::Rect playback_rect = content_rect_;
+    if (record_replay_partial_raster_) {
+      playback_rect.Intersect(invalid_content_rect_);
+    }
+    cc::RecordReplayNoteGpuTile(backing->shared_image()->mailbox(),
+                                raster_source_, content_rect_, playback_rect,
+                                record_replay_partial_raster_,
+                                raster_transform_, playback_settings_);
+  }
+
+  bool record_replay_partial_raster_ = false;
+
   base::ThreadChecker origin_thread_checker_;
 
   // The following members are needed for processing completion of this task on
@@ -1630,13 +1661,15 @@ scoped_refptr<TileTask> TileManager::CreateRasterTask(
   DispatchingImageProvider dispatching_image_provider(
       std::move(image_provider), std::move(paint_worklet_image_provider));
 
-  return base::MakeRefCounted<RasterTaskImpl>(
+  auto raster_task = base::MakeRefCounted<RasterTaskImpl>(
       this, tile, std::move(resource), prioritized_tile.raster_source(),
       playback_settings, prioritized_tile.priority().resolution,
       invalidated_rect, prepare_tiles_count_, std::move(raster_buffer),
       &decode_tasks, use_gpu_rasterization_,
       std::move(dispatching_image_provider), active_url_,
       prioritized_tile.GetRasterInducingScrollOffsets());
+  raster_task->set_record_replay_partial_raster(partial_tile_decode);
+  return raster_task;
 }
 
 void TileManager::InsertNodeForDecodeTask(TileTask* task,
