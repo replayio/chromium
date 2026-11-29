@@ -3088,11 +3088,12 @@ StyleRule* CSSParserImpl::ConsumeStyleRule(CSSParserTokenStream& stream,
         base::CPU::GetInstanceNoAllocation().has_avx2() &&
         base::CPU::GetInstanceNoAllocation().has_pclmul();
     wtf_size_t len;
-    // The AVX2 scan gives up on a block that ends within the last 32
-    // characters of the sheet, where the SSE2 and NEON scans still find it,
-    // and whether a rule is parsed now or lazily changes the recorded calls
-    // made while parsing. The SSE2 scan decides every block as NEON does, so
-    // recordings use it and any replay, on any CPU, decides the same.
+    // The AVX2 scan needs 33 characters left for each chunk where the SSE2 and
+    // NEON scans need 17, so near the end of a sheet it can give up on a block
+    // they find, and whether a rule is parsed now or lazily changes the
+    // recorded calls made while parsing. The SSE2 scan decides every block as
+    // NEON does, so x86 uses it when recording or replaying and a replay on
+    // any CPU decides as its recording did.
     if (kHasAVX2AndPCLMUL && !recordreplay::IsRecordingOrReplaying()) {
       len = static_cast<wtf_size_t>(FindLengthOfDeclarationListAVX2(text));
     } else {
