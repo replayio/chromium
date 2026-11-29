@@ -109,6 +109,26 @@ class ThreadSafeInterfaceEndpointClientProxy : public ThreadSafeProxy {
     base::WaitableEvent event{base::WaitableEvent::ResetPolicy::MANUAL,
                               base::WaitableEvent::InitialState::NOT_SIGNALED};
 
+    // [RecordReplay] The waiting caller and the SyncResponseSignaler on the
+    // remote's sequence hold the only references, and the signaler drops its
+    // own right after waking the caller, so either thread can drop the last
+    // one. Destroying the event is something a recording notes: on macOS it
+    // frees a Mach port. Both references are dropped on threads whose own
+    // course the recording settles, so ordering the decrements among threads
+    // makes the destroying thread the recorded one. Increments are left alone,
+    // for the reason given at recordreplay::AutoOrderedRelease, and the
+    // deleting itself is outside the lock.
+    void Release() const {
+      bool last;
+      {
+        recordreplay::AutoOrderedRelease ordered;
+        last = base::subtle::RefCountedThreadSafeBase::Release();
+      }
+      if (last) {
+        delete this;
+      }
+    }
+
    private:
     friend class base::RefCountedThreadSafe<SyncResponseInfo>;
 
