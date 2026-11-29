@@ -13,6 +13,7 @@
 #include "base/auto_reset.h"
 #include "base/compiler_specific.h"
 #include "base/cpu.h"
+#include "base/record_replay.h"
 #include "base/types/optional_ref.h"
 #include "third_party/blink/renderer/core/animation/timeline_offset.h"
 #include "third_party/blink/renderer/core/core_probes_inl.h"
@@ -3087,7 +3088,12 @@ StyleRule* CSSParserImpl::ConsumeStyleRule(CSSParserTokenStream& stream,
         base::CPU::GetInstanceNoAllocation().has_avx2() &&
         base::CPU::GetInstanceNoAllocation().has_pclmul();
     wtf_size_t len;
-    if (kHasAVX2AndPCLMUL) {
+    // The AVX2 scan gives up on a block that ends within the last 32
+    // characters of the sheet, where the SSE2 and NEON scans still find it,
+    // and whether a rule is parsed now or lazily changes the recorded calls
+    // made while parsing. The SSE2 scan decides every block as NEON does, so
+    // recordings use it and any replay, on any CPU, decides the same.
+    if (kHasAVX2AndPCLMUL && !recordreplay::IsRecordingOrReplaying()) {
       len = static_cast<wtf_size_t>(FindLengthOfDeclarationListAVX2(text));
     } else {
       len = static_cast<wtf_size_t>(FindLengthOfDeclarationList(text));
