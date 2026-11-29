@@ -47,20 +47,29 @@ namespace gpu {
 namespace {
 
 // [RecordReplay] The GPU process writes the state it shares with this one in
-// its own time, and a replay has no GPU process: its copy of the shared memory
-// keeps what was there when it was mapped. What the state says decides how much
-// of a transfer buffer is free, and with that whether a client waits, grows the
-// buffer or sends a message, so what was read is recorded. A thread where
-// events are disallowed or passed through, or a replay which has diverged,
-// uses what it read, as GpuChannelHost::VerifyFlush() does.
-void RecordReplaySharedState(CommandBuffer::State* state) {
-  if (recordreplay::IsRecordingOrReplaying() &&
-      !recordreplay::AreEventsDisallowed() &&
-      !recordreplay::AreEventsPassedThrough() &&
-      !recordreplay::HasDivergedFromRecording()) {
-    recordreplay::RecordReplayBytes("CommandBufferProxyImpl shared state",
-                                    state, sizeof(*state));
+// its own time, and a replay has no GPU process, so its copy of the memory only
+// ever holds what this process wrote there. What the state says decides how
+// much of a transfer buffer is free, and with that whether a client waits,
+// grows the buffer or sends a message, so what was read is recorded. A thread
+// where events are disallowed or passed through reads nothing in either run:
+// what it read would persist in last_state_, where a replay could not
+// reproduce it.
+// last_state_ is shared between threads under a lock nobody orders, so which
+// thread first sees a GPU error is still left to the race.
+void ReadSharedState(CommandBufferSharedState* shared_state,
+                     CommandBuffer::State* state) {
+  if (!recordreplay::IsRecordingOrReplaying() ||
+      recordreplay::HasDivergedFromRecording()) {
+    shared_state->Read(state);
+    return;
   }
+  if (recordreplay::AreEventsDisallowed() ||
+      recordreplay::AreEventsPassedThrough()) {
+    return;
+  }
+  shared_state->Read(state);
+  recordreplay::RecordReplayBytes("CommandBufferProxyImpl shared state", state,
+                                  sizeof(*state));
 }
 
 }  // namespace
@@ -797,8 +806,7 @@ void CommandBufferProxyImpl::SetStateFromMessageReply(
 void CommandBufferProxyImpl::TryUpdateState() {
   CheckLock();
   if (last_state_.error == gpu::error::kNoError) {
-    shared_state()->Read(&last_state_);
-    RecordReplaySharedState(&last_state_);
+    ReadSharedState(shared_state(), &last_state_);
     if (last_state_.error != gpu::error::kNoError)
       OnGpuStateError();
   }
@@ -806,8 +814,7 @@ void CommandBufferProxyImpl::TryUpdateState() {
 
 void CommandBufferProxyImpl::TryUpdateStateThreadSafe() {
   if (last_state_.error == gpu::error::kNoError) {
-    shared_state()->Read(&last_state_);
-    RecordReplaySharedState(&last_state_);
+    ReadSharedState(shared_state(), &last_state_);
     if (last_state_.error != gpu::error::kNoError) {
       default_task_runner_->PostTask(
           FROM_HERE,
@@ -819,8 +826,7 @@ void CommandBufferProxyImpl::TryUpdateStateThreadSafe() {
 
 void CommandBufferProxyImpl::TryUpdateStateDontReportError() {
   if (last_state_.error == gpu::error::kNoError)
-    shared_state()->Read(&last_state_);
-  RecordReplaySharedState(&last_state_);
+    ReadSharedState(shared_state(), &last_state_);
 }
 
 const gpu::CommandBufferSharedState* CommandBufferProxyImpl::shared_state()
