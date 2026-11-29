@@ -118,6 +118,12 @@ class ThreadSafeInterfaceEndpointClientProxy : public ThreadSafeProxy {
     // makes the destroying thread the recorded one. Increments are left alone,
     // for the reason given at recordreplay::AutoOrderedRelease, and the
     // deleting itself is outside the lock.
+    //
+    // One drop is not settled. A pipe error makes the router forget pending
+    // requests on its own sequence (ForgetAsyncRequest()), and that destroys
+    // the signaler there if it wins async_responders_lock_, which is not
+    // ordered, against the reply arriving. Upstream that race already decides
+    // whether the caller sees a reply at all.
     void Release() const {
       bool last;
       {
@@ -406,9 +412,10 @@ void ThreadSafeInterfaceEndpointClientProxy::SendMessageWithResponder(
 
   // [RecordReplay] Whichever thread drops the last reference to `response`
   // destroys the reply, and closing its handle takes ordered ipcz reference
-  // count operations. The thread that signalled the reply races this one for
-  // that last reference, so the reply is destroyed here, where the call was
-  // made, while this thread still holds its reference.
+  // count operations. SyncResponseInfo::Release() orders that last reference
+  // only where both threads drop theirs with events allowed, so the reply is
+  // destroyed here, where the call was made, while this thread still holds its
+  // reference.
   if (recordreplay::IsRecordingOrReplaying()) {
     response->message.Reset();
   }
