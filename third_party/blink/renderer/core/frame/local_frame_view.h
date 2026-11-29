@@ -176,6 +176,10 @@ class CORE_EXPORT LocalFrameView final
     // Called when the LocalFrameView is being disposed (e.g. during
     // Document::Shutdown).
     virtual void WillDisposeView() {}
+
+   protected:
+    LifecycleNotificationObserver();
+    ~LifecycleNotificationObserver();
   };
 
   explicit LocalFrameView(LocalFrame&);
