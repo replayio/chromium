@@ -246,6 +246,13 @@ LocalSVGResource::LocalSVGResource(TreeScope& tree_scope,
       id_observer_, tree_scope, id,
       BindRepeating(&LocalSVGResource::TargetChanged, WrapWeakPersistent(this),
                     id));
+  // Registered so that Document::InvalidatePendingSVGResources can sort the
+  // resources it notifies.
+  recordreplay::RegisterPointer("LocalSVGResource", this);
+}
+
+LocalSVGResource::~LocalSVGResource() {
+  recordreplay::UnregisterPointer(this);
 }
 
 void LocalSVGResource::Unregister() {
