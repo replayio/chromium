@@ -8,6 +8,7 @@
 #include <optional>
 
 #include "base/command_line.h"
+#include "base/record_replay.h"
 #include "base/functional/bind.h"
 #include "base/functional/callback.h"
 #include "base/location.h"
@@ -775,7 +776,7 @@ void CommandBufferProxyImpl::SetStateFromMessageReply(
 void CommandBufferProxyImpl::TryUpdateState() {
   CheckLock();
   if (last_state_.error == gpu::error::kNoError) {
-    shared_state()->Read(&last_state_);
+    ReadSharedState();
     if (last_state_.error != gpu::error::kNoError)
       OnGpuStateError();
   }
@@ -783,7 +784,7 @@ void CommandBufferProxyImpl::TryUpdateState() {
 
 void CommandBufferProxyImpl::TryUpdateStateThreadSafe() {
   if (last_state_.error == gpu::error::kNoError) {
-    shared_state()->Read(&last_state_);
+    ReadSharedState();
     if (last_state_.error != gpu::error::kNoError) {
       default_task_runner_->PostTask(
           FROM_HERE,
@@ -795,7 +796,16 @@ void CommandBufferProxyImpl::TryUpdateStateThreadSafe() {
 
 void CommandBufferProxyImpl::TryUpdateStateDontReportError() {
   if (last_state_.error == gpu::error::kNoError)
-    shared_state()->Read(&last_state_);
+    ReadSharedState();
+}
+
+void CommandBufferProxyImpl::ReadSharedState() {
+  shared_state()->Read(&last_state_);
+  // [RecordReplay] The GPU process writes this state as it gets through the
+  // commands, in its own time, and a replay has no GPU process: what was read
+  // is recorded.
+  recordreplay::RecordReplayBytes("CommandBufferProxyImpl::ReadSharedState",
+                                  &last_state_, sizeof(last_state_));
 }
 
 const gpu::CommandBufferSharedState* CommandBufferProxyImpl::shared_state()

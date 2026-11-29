@@ -219,6 +219,8 @@ class GPU_IPC_CLIENT_EXPORT CommandBufferProxyImpl
   // has an error.
   void TryUpdateStateDontReportError()
       EXCLUSIVE_LOCKS_REQUIRED(shared_state_lock_);
+  // Reads the state the GPU process shares into |last_state_|.
+  void ReadSharedState() EXCLUSIVE_LOCKS_REQUIRED(shared_state_lock_);
   // Sets the state, and calls OnGpuStateError() if the new state has an error.
   void SetStateFromMessageReply(const CommandBuffer::State& state)
       EXCLUSIVE_LOCKS_REQUIRED(shared_state_lock_);
