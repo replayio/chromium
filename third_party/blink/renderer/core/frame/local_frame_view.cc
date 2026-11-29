@@ -322,6 +322,32 @@ bool IsContentlessDocumentForPaintHolding(const Document& document) {
   return true;
 }
 
+// Heap addresses differ between the machine that records and the one that
+// replays, so when recording or replaying this walks lifecycle observers in the
+// order they were created rather than in the map's address order.
+template <typename ObserverMap, typename Callback>
+void RecordReplayForEachObserver(const ObserverMap& observers,
+                                 Callback callback) {
+  if (!recordreplay::IsRecordingOrReplaying("pointer-ids")) {
+    for (const auto& observer : observers) {
+      callback(observer);
+    }
+    return;
+  }
+  HeapVector<Member<LocalFrameView::LifecycleNotificationObserver>> sorted;
+  for (const auto& observer : observers) {
+    sorted.push_back(observer.key);
+  }
+  std::sort(sorted.begin(), sorted.end(),
+            recordreplay::CompareMemberByPointerId<
+                Member<LocalFrameView::LifecycleNotificationObserver>>());
+  for (const auto& key : sorted) {
+    auto it = observers.find(key.Get());
+    CHECK(it != observers.end());
+    callback(*it);
+  }
+}
+
 }  // namespace
 
 // The maximum number of updatePlugins iterations that should be done before
@@ -388,6 +414,18 @@ LocalFrameView::LocalFrameView(LocalFrame& frame, gfx::Rect frame_rect)
   if (frame_->Owner() && frame_->Owner()->ScrollbarMode() ==
                              mojom::blink::ScrollbarMode::kAlwaysOff)
     SetCanHaveScrollbars(false);
+}
+
+LocalFrameView::LifecycleNotificationObserver::LifecycleNotificationObserver() {
+  // Registered so that RecordReplayForEachObserver can sort observers. The
+  // destructor that unregisters makes otherwise trivially destructible
+  // implementers, such as DisplayLockContext, need an Oilpan finalizer.
+  recordreplay::RegisterPointer("LifecycleNotificationObserver", this);
+}
+
+LocalFrameView::LifecycleNotificationObserver::
+    ~LifecycleNotificationObserver() {
+  recordreplay::UnregisterPointer(this);
 }
 
 LocalFrameView::~LocalFrameView() {
@@ -586,9 +624,9 @@ void LocalFrameView::Dispose() {
 
   // Make a copy before notifying in case observers unregister themselves.
   auto lifecycle_observers = lifecycle_observers_;
-  for (const auto& observer : lifecycle_observers) {
+  RecordReplayForEachObserver(lifecycle_observers, [](const auto& observer) {
     observer.key->WillDisposeView();
-  }
+  });
   lifecycle_observers_.clear();
 
 #if DCHECK_IS_ON()
@@ -1133,16 +1171,16 @@ void LocalFrameView::NotifyPostLifecycleObservers() {
       queued_one_shot_observers_.erase(observer.key);
     }
   }
-  for (const auto& observer : lifecycle_observers) {
+  RecordReplayForEachObserver(lifecycle_observers, [&](const auto& observer) {
     if (should_notify(observer.value)) {
       observer.key->DidFinishPostLifecycleSteps(*this);
     }
-  }
-  for (const auto& observer : one_shot_observers) {
+  });
+  RecordReplayForEachObserver(one_shot_observers, [&](const auto& observer) {
     if (should_notify(observer.value)) {
       observer.key->DidFinishPostLifecycleSteps(*this);
     }
-  }
+  });
   ForAllChildLocalFrameViews([](LocalFrameView& child_view) {
     child_view.NotifyPostLifecycleObservers();
   });
@@ -2478,9 +2516,9 @@ bool LocalFrameView::UpdateLifecyclePhases(
 
       ForAllNonThrottledLocalFrameViews([](LocalFrameView& frame_view) {
         auto lifecycle_observers = frame_view.lifecycle_observers_;
-        for (auto& observer : lifecycle_observers) {
+        RecordReplayForEachObserver(lifecycle_observers, [&](auto& observer) {
           observer.key->WillStartLifecycleUpdate(frame_view);
-        }
+        });
       });
     }
 
@@ -2509,9 +2547,9 @@ bool LocalFrameView::UpdateLifecyclePhases(
 
     ForAllNonThrottledLocalFrameViews([](LocalFrameView& frame_view) {
       auto lifecycle_observers = frame_view.lifecycle_observers_;
-      for (auto& observer : lifecycle_observers) {
+      RecordReplayForEachObserver(lifecycle_observers, [&](auto& observer) {
         observer.key->DidFinishLifecycleUpdate(frame_view);
-      }
+      });
     });
     if (frame_->GetWidgetForLocalRoot()) {
       frame_->GetWidgetForLocalRoot()->UpdateCursorAnchorInfo(
@@ -2984,9 +3022,9 @@ bool LocalFrameView::RunStyleAndLayoutLifecyclePhases(
 
   ForAllNonThrottledLocalFrameViews([](LocalFrameView& frame_view) {
     auto lifecycle_observers = frame_view.lifecycle_observers_;
-    for (auto& observer : lifecycle_observers) {
+    RecordReplayForEachObserver(lifecycle_observers, [](auto& observer) {
       observer.key->DidFinishLayout();
-    }
+    });
   });
 
   return Lifecycle().GetState() >= DocumentLifecycle::kLayoutClean;
