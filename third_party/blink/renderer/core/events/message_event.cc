@@ -417,11 +417,12 @@ ScriptValue MessageEvent::data(ScriptState* script_state) {
         MessagePortArray message_ports = ports();
         SerializedScriptValue::DeserializeOptions options;
         options.message_ports = &message_ports;
-        // [RecordReplay] Slow mode deserializes the message again, several
-        // times, in a utility isolate made on the main thread for that, and
-        // V8 supports a single main thread isolate when recording or
-        // replaying. The copies are thrown away: they only mask how long the
-        // real deserialization took.
+        // [RecordReplay] Slow mode serializes the value again and
+        // deserializes it several times in a utility isolate made on the
+        // current thread. On the main thread that is a second main thread
+        // isolate, which V8 does not support when recording or replaying. The
+        // copies are thrown away: they only mask how long the real
+        // deserialization took.
         options.slow_mode =
             !recordreplay::IsRecordingOrReplaying() &&
             RuntimeEnabledFeatures::
