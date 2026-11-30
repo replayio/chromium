@@ -170,7 +170,10 @@ class PLATFORM_EXPORT ImageFrameGenerator final
   std::atomic<bool> decode_failed_{false};
   std::atomic<bool> yuv_decoding_failed_{false};
 
-  mutable base::Lock has_alpha_lock_;
+  // Ordered while recording/replaying: a raster worker's decode learns whether
+  // a frame has alpha, and the main thread's pre-paint reads it to decide
+  // whether a box's background is hidden and needs invalidating.
+  mutable base::Lock has_alpha_lock_{"ImageFrameGenerator.has_alpha_lock_"};
   Vector<bool> has_alpha_ GUARDED_BY(has_alpha_lock_);
 
   struct ClientLock {
