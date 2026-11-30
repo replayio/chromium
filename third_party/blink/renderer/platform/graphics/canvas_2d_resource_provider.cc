@@ -295,6 +295,13 @@ bool Canvas2DResourceProvider::WritePixels(const SkImageInfo& orig_info,
   // Verify that this is the case and update the code here.
   must_preserve_content_on_copy_on_write_ = true;
 
+  if (recordreplay::IsRecordingOrReplayingWithGpuRaster()) {
+    cc::RecordReplayNoteGpuCanvasPixels(
+        resource()->GetSharedImage()->mailbox(),
+        SkPixmap(orig_info, pixels, row_bytes), x, y,
+        x <= 0 && y <= 0 && orig_info.width() >= Size().width() &&
+            orig_info.height() >= Size().height());
+  }
   gpu::SyncToken sync_token = RasterInterface()->WritePixels(
       resource()->GetSharedImage(), resource()->acquire_sync_token(), x, y,
       SkPixmap(orig_info, pixels, row_bytes));

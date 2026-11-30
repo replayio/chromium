@@ -59,6 +59,7 @@
 #include "services/metrics/public/cpp/ukm_recorder.h"
 
 #include "base/record_replay.h"
+#include "base/record_replay_gpu_raster.h"
 
 namespace cc {
 
@@ -1265,6 +1266,16 @@ void ProxyImpl::RecordReplayRepaintPending(
   // What CanDraw() answers changes when a replay diverges from its recording
   // (an evicted surface no longer counts), and nothing tells the scheduler so.
   scheduler_->SetCanDraw(host_impl_->CanDraw());
+  // A replay recorded with GPU raster has no GPU process once it diverges, to
+  // raster the repaint's tiles or to draw with. Its frame sink is dropped for
+  // the repaint's own, which rasters and draws in this process, in software.
+  // Every tile is rastered again.
+  if (recordreplay::IsRecordingOrReplayingWithGpuRaster() &&
+      !record_replay_frame_sink_ && host_impl_->layer_tree_frame_sink() &&
+      host_impl_->layer_tree_frame_sink()->context_provider()) {
+    scheduler_->DidLoseLayerTreeFrameSink();
+    host_impl_->ReleaseLayerTreeFrameSink();
+  }
   // A frame sink the main thread gave before the repaint was initialized
   // first, since its task was posted first. A frame sink lost while frames
   // keep the scheduler from asking for another isn't replaced, and the repaint

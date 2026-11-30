@@ -6,14 +6,19 @@
 
 #include <map>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "base/no_destructor.h"
 #include "base/synchronization/lock.h"
 #include "base/thread_annotations.h"
 #include "cc/paint/image_provider.h"
+#include "cc/paint/record_replay_gpu_pixels.h"
+#include "cc/paint/record_replay_isolated_draw.h"
 #include "third_party/skia/include/core/SkBitmap.h"
 #include "third_party/skia/include/core/SkCanvas.h"
+#include "third_party/skia/include/core/SkImage.h"
+#include "third_party/skia/include/core/SkPaint.h"
 
 namespace cc {
 
@@ -35,8 +40,18 @@ constexpr size_t kMaxRastersPerTile = 16;
 // A canvas that is never cleared is drawn from its last records only.
 constexpr size_t kMaxRecordsPerCanvas = 64;
 
+// Pixels written to a canvas as they are (putImageData). Only a replay copies
+// them, but the entry is noted in both, so that the records around it are
+// released at the same points.
+struct WrittenPixels {
+  sk_sp<SkImage> image;
+  SkIPoint at;
+};
+
+using CanvasEntry = std::variant<PaintRecord, WrittenPixels>;
+
 struct CanvasRecords {
-  std::vector<PaintRecord> records;
+  std::vector<CanvasEntry> records;
 };
 
 struct Tiles {
@@ -86,10 +101,10 @@ void RecordReplayNoteGpuTile(const gpu::Mailbox& mailbox,
   rasters.push_back(std::move(raster));
 }
 
-void RecordReplayNoteGpuCanvasRecord(const gpu::Mailbox& mailbox,
-                                     PaintRecord record,
-                                     bool clear) {
-  std::vector<PaintRecord> replaced;
+static void NoteGpuCanvasEntry(const gpu::Mailbox& mailbox,
+                               CanvasEntry entry,
+                               bool clear) {
+  std::vector<CanvasEntry> replaced;
   Tiles& tiles = GetTiles();
   base::AutoLock lock(tiles.lock);
   CanvasRecords& canvas = tiles.canvases[mailbox];
@@ -100,7 +115,26 @@ void RecordReplayNoteGpuCanvasRecord(const gpu::Mailbox& mailbox,
     replaced.push_back(std::move(canvas.records.front()));
     canvas.records.erase(canvas.records.begin());
   }
-  canvas.records.push_back(std::move(record));
+  canvas.records.push_back(std::move(entry));
+}
+
+void RecordReplayNoteGpuCanvasRecord(const gpu::Mailbox& mailbox,
+                                     PaintRecord record,
+                                     bool clear) {
+  NoteGpuCanvasEntry(mailbox, std::move(record), clear);
+}
+
+void RecordReplayNoteGpuCanvasPixels(const gpu::Mailbox& mailbox,
+                                     const SkPixmap& pixmap,
+                                     int x,
+                                     int y,
+                                     bool replaces_all) {
+  WrittenPixels pixels{nullptr, SkIPoint::Make(x, y)};
+  if (RecordReplayKeepingGpuPixels()) {
+    RecordReplayScopedIsolatedDraw isolated("RecordReplayNoteGpuCanvasPixels");
+    pixels.image = SkImages::RasterFromPixmapCopy(pixmap);
+  }
+  NoteGpuCanvasEntry(mailbox, std::move(pixels), replaces_all);
 }
 
 void RecordReplayCopyGpuCanvas(const gpu::Mailbox& from,
@@ -139,8 +173,23 @@ static bool RasterGpuCanvas(const CanvasRecords& canvas,
   bitmap->eraseColor(SK_ColorTRANSPARENT);
   SkCanvas sk_canvas(*bitmap);
   PlaybackParams params(image_provider);
-  for (const PaintRecord& record : canvas.records) {
-    record.Playback(&sk_canvas, params);
+  for (const CanvasEntry& entry : canvas.records) {
+    if (const PaintRecord* record = std::get_if<PaintRecord>(&entry)) {
+      record->Playback(&sk_canvas, params);
+      continue;
+    }
+    const WrittenPixels& pixels = std::get<WrittenPixels>(entry);
+    if (!pixels.image) {
+      return false;
+    }
+    // Written pixels replace what the canvas had, whatever its state.
+    SkPaint paint;
+    paint.setBlendMode(SkBlendMode::kSrc);
+    sk_canvas.save();
+    sk_canvas.resetMatrix();
+    sk_canvas.drawImage(pixels.image, pixels.at.x(), pixels.at.y(),
+                        SkSamplingOptions(), &paint);
+    sk_canvas.restore();
   }
   return true;
 }
@@ -155,7 +204,7 @@ bool RecordReplayRasterGpuResource(const gpu::Mailbox& mailbox,
   if (it == tiles.rasters.end() || it->second.empty()) {
     auto canvas = tiles.canvases.find(mailbox);
     if (canvas == tiles.canvases.end()) {
-      return false;
+      return RecordReplayGetGpuPixels(mailbox, bitmap);
     }
     return RasterGpuCanvas(canvas->second, size, image_provider, bitmap);
   }
