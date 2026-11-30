@@ -174,9 +174,10 @@ class CORE_EXPORT SoftNavigationHeuristics
   HeapHashMap<uint64_t, WeakMember<SoftNavigationContext>>
       interaction_id_to_context_;
 
-  // The map above only holds its contexts weakly, so the GC decides which ones
-  // later input and paints still reach. GC timing differs between recording and
-  // replaying, so those keep every context until shutdown instead.
+  // The map above holds its contexts weakly, so the GC decides which ones later
+  // input and finished paints still visit. GC timing differs between recording
+  // and replaying, so while recording or replaying every context is kept until
+  // shutdown. Those visits then grow with the number of interactions.
   HeapHashSet<Member<SoftNavigationContext>> replay_strong_contexts_;
 
   // Save a strong reference to the most recent context that changed URL.  This
