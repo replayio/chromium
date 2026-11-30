@@ -26,6 +26,7 @@
 
 #include "third_party/blink/renderer/core/css/css_value.h"
 
+#include "base/record_replay.h"
 #include "third_party/blink/renderer/core/css/css_alpha_color_value.h"
 #include "third_party/blink/renderer/core/css/css_alternate_value.h"
 #include "third_party/blink/renderer/core/css/css_axis_value.h"
@@ -115,6 +116,20 @@ struct SameSizeAsCSSValue final : public GarbageCollected<SameSizeAsCSSValue> {
   char bitfields[sizeof(uint32_t)];
 };
 ASSERT_SIZE(CSSValue, SameSizeAsCSSValue);
+
+// [RecordReplay] Hash() falls back to a value's address for some classes, and
+// addresses differ between a recording and its replay once their GCs run at
+// different points. Hashes feed caches such as the matched properties cache,
+// whose collisions would then differ as well, so hash the content instead.
+static uint32_t RecordReplayContentHash(const CSSValue& value) {
+  // A pending substitution serializes to an empty string.
+  if (const auto* pending =
+          DynamicTo<cssvalue::CSSPendingSubstitutionValue>(value)) {
+    return pending->ShorthandValue()->Hash();
+  }
+  String text = value.CssText();
+  return text.Impl() ? text.Impl()->GetHash() : 0;
+}
 
 CSSValue* CSSValue::Create(const Length& value, float zoom) {
   switch (value.GetType()) {
@@ -695,6 +710,9 @@ uint32_t CSSValue::Hash() const {
       // as hash; it will definitely give false negatives, but those are fine.
       // The lower 32 bits should be fine, as we live inside a 4G Oilpan cage
       // anyway.
+      if (recordreplay::IsRecordingOrReplaying("pointer-ids")) {
+        return HashInts(GetClassType(), RecordReplayContentHash(*this));
+      }
       return static_cast<unsigned>(reinterpret_cast<uintptr_t>(this));
   }
 }
