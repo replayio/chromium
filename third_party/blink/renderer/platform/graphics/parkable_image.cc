@@ -10,8 +10,10 @@
 #include "base/metrics/histogram_functions.h"
 #include "base/metrics/histogram_macros.h"
 #include "base/numerics/safe_conversions.h"
+#include "base/record_replay.h"
 #include "base/synchronization/lock.h"
 #include "base/task/single_thread_task_runner.h"
+#include "base/thread_annotations.h"
 #include "base/time/time.h"
 #include "base/timer/elapsed_timer.h"
 #include "base/trace_event/trace_event.h"
@@ -230,13 +232,18 @@ bool ParkableImageImpl::CanParkNow() const {
 }
 
 ParkableImageImpl::ParkableImageImpl(size_t initial_capacity)
-    : rw_buffer_(std::make_unique<RWBuffer>(initial_capacity)) {}
+    : rw_buffer_(std::make_unique<RWBuffer>(initial_capacity)) {
+  // Registered for ParkableImageManager::MaybeParkImages()'s sort.
+  recordreplay::RegisterPointer("ParkableImageImpl", this);
+}
 
 ParkableImageImpl::~ParkableImageImpl() {
   DCHECK(IsMainThread());
+  recordreplay::UnregisterPointer(this);
   DCHECK(!is_locked());
   auto& manager = ParkableImageManager::Instance();
-  if (!is_below_min_parking_size() || !is_frozen())
+  if (!TS_UNCHECKED_READ(record_replay_retired_) &&
+      (!is_below_min_parking_size() || !is_frozen()))
     manager.Remove(this);
   DCHECK(!manager.IsRegistered(this));
   if (on_disk_metadata_)
@@ -257,7 +264,9 @@ void ParkableImageImpl::Freeze() {
   frozen_time_ = base::TimeTicks::Now();
 
   if (is_below_min_parking_size()) {
-    ParkableImageManager::Instance().Remove(this);
+    if (!record_replay_retired_) {
+      ParkableImageManager::Instance().Remove(this);
+    }
     return;
   }
 
@@ -366,6 +375,14 @@ void ParkableImageImpl::MaybeDiscardData() {
   DCHECK(on_disk_metadata_);
 
   background_task_in_progress_ = false;
+
+  // [RecordReplay] Retired while the write was in flight: the data stays in
+  // memory, and the copy on disk goes now rather than whenever the image dies.
+  if (record_replay_retired_) {
+    ParkableImageManager::Instance().data_allocator().Discard(
+        std::move(on_disk_metadata_));
+    return;
+  }
 
   // If the image is now unparkable, we need to keep the data around.
   // This can happen if, for example, in between the time we posted the task to

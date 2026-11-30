@@ -38,6 +38,18 @@ class PLATFORM_EXPORT ParkableImageManager
 
   void MaybeParkImagesForTesting() { MaybeParkImages(); }
 
+  // [RecordReplay] Takes an image out of parking for good, when recording or
+  // replaying and its decoder goes away on the main thread outside of a GC.
+  //
+  // A parking sweep walks every image that is still alive, but an image dies
+  // when its last reference drops, and compositor and raster threads hold
+  // references they drop on their own schedule. The decoder's is the one whose
+  // drop the main thread decides, so the image leaves parking there: it is read
+  // back if it was on disk, its disk copy is discarded, and the manager forgets
+  // it. Whichever thread drops the last reference later destroys an image no
+  // sweep sees and with nothing on disk.
+  void RecordReplayRetire(ParkableImage* image);
+
  private:
   struct Statistics;
 
@@ -106,7 +118,10 @@ class PLATFORM_EXPORT ParkableImageManager
   constexpr static auto kDelayedParkingInterval = base::Seconds(2);
   constexpr static const char* kAllocatorDumpName = "parkable_images";
 
-  mutable base::Lock lock_;
+  // Ordered while recording/replaying: a decoder thread that unparks an image
+  // can schedule the parking task, and whichever thread gets here first posts
+  // it.
+  mutable base::Lock lock_{"ParkableImageManager.lock_"};
 
   // The following two sets are used to keep track of all ParkableImages that
   // have been created. ParkableImages are added to |unparked_images_| upon

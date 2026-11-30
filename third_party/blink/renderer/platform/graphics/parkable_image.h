@@ -149,6 +149,8 @@ class PLATFORM_EXPORT ParkableImageImpl final
   size_t lock_depth_ GUARDED_BY(lock_) = 0;
   bool background_task_in_progress_ GUARDED_BY(lock_) = false;
   bool used_ GUARDED_BY(lock_) = false;
+  // [RecordReplay] See ParkableImageManager::RecordReplayRetire().
+  bool record_replay_retired_ GUARDED_BY(lock_) = false;
 
   THREAD_CHECKER(thread_checker_);
 };

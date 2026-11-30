@@ -7,6 +7,7 @@
 #include <memory>
 
 #include "base/auto_reset.h"
+#include "base/memory/ref_counted.h"
 #include "base/metrics/histogram_macros.h"
 #include "base/no_destructor.h"
 #include "base/notreached.h"
@@ -17,6 +18,7 @@
 #include "third_party/blink/renderer/core/loader/resource/image_resource_info.h"
 #include "third_party/blink/renderer/core/loader/resource/image_resource_observer.h"
 #include "third_party/blink/renderer/core/svg/graphics/svg_image.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/graphics/bitmap_image.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_vector.h"
 #include "third_party/blink/renderer/platform/instrumentation/tracing/trace_event.h"
@@ -100,6 +102,39 @@ ImageResourceContent::ImageResourceContent(scoped_refptr<blink::Image> image)
   info_ = null_info;
 }
 
+ImageResourceContent::~ImageResourceContent() {
+  if (RecordReplayGCRelease::OnCollected(record_replay_release_id_) && image_) {
+    image_->ClearImageObserver();
+    record_replay_collected_image_->data = std::move(image_);
+  }
+}
+
+void ImageResourceContent::RecordReplayTrackImage() {
+  if (record_replay_release_id_ || !image_ || !image_->IsBitmapImage() ||
+      !recordreplay::IsRecordingOrReplaying()) {
+    return;
+  }
+  record_replay_collected_image_ =
+      base::MakeRefCounted<base::RefCountedData<scoped_refptr<blink::Image>>>();
+  record_replay_release_id_ = RecordReplayGCRelease::Track(
+      v8::Isolate::TryGetCurrent(), this,
+      blink::BindOnce(&ImageResourceContent::RecordReplayReleaseImage,
+                      WrapWeakPersistent(this),
+                      record_replay_collected_image_));
+}
+
+// static
+void ImageResourceContent::RecordReplayReleaseImage(
+    ImageResourceContent* content,
+    scoped_refptr<base::RefCountedData<scoped_refptr<blink::Image>>>
+        collected_image) {
+  collected_image->data = nullptr;
+  // Only alive when replaying, and only until this returns.
+  if (content) {
+    content->ClearImage();
+  }
+}
+
 ImageResourceContent* ImageResourceContent::CreateLoaded(
     scoped_refptr<blink::Image> image) {
   DCHECK(image);
@@ -107,6 +142,7 @@ ImageResourceContent* ImageResourceContent::CreateLoaded(
       MakeGarbageCollected<ImageResourceContent>(std::move(image));
   content->content_status_ = ResourceStatus::kCached;
   content->size_available_ = Image::kSizeAvailable;
+  content->RecordReplayTrackImage();
   return content;
 }
 
@@ -540,8 +576,10 @@ ImageResourceContent::UpdateImageResult ImageResourceContent::UpdateImage(
       // anything now, but will delay decoding until queried for info (like size
       // or specific image frames).
       if (data) {
-        if (!image_)
+        if (!image_) {
           image_ = CreateImage(is_multipart);
+          RecordReplayTrackImage();
+        }
         DCHECK(image_);
         size_available_ = image_->SetData(std::move(data), all_data_received);
         DCHECK(all_data_received ||

@@ -32,6 +32,7 @@
 #include "base/feature_list.h"
 #include "base/logging.h"
 #include "base/memory/ptr_util.h"
+#include "base/record_replay.h"
 #include "base/time/time.h"
 #include "third_party/blink/public/common/features.h"
 #include "third_party/blink/public/platform/platform.h"
@@ -105,6 +106,9 @@ DeferredImageDecoder::DeferredImageDecoder(
       complete_frame_content_id_(PaintImage::GetNextContentId()) {}
 
 DeferredImageDecoder::~DeferredImageDecoder() {
+  if (parkable_image_ && recordreplay::IsRecordingOrReplaying()) {
+    ParkableImageManager::Instance().RecordReplayRetire(parkable_image_.get());
+  }
 }
 
 String DeferredImageDecoder::FilenameExtension() const {

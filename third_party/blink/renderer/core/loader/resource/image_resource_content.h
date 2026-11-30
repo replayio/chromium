@@ -69,6 +69,7 @@ class CORE_EXPORT ImageResourceContent final
   static ImageResourceContent* Fetch(FetchParameters&, ResourceFetcher*);
 
   explicit ImageResourceContent(scoped_refptr<blink::Image> = nullptr);
+  ~ImageResourceContent() override;
 
   // Returns the NullImage() if the image is not available yet.
   blink::Image* GetImage() const;
@@ -273,6 +274,21 @@ class CORE_EXPORT ImageResourceContent final
   float device_pixel_ratio_header_value_ = 1.0;
 
   scoped_refptr<blink::Image> image_;
+
+  // [RecordReplay] A GC frees this at a point which doesn't replay, and
+  // dropping a BitmapImage's last reference ends its images' parking (see
+  // ParkableImageManager::RecordReplayRetire()). When recording or replaying,
+  // a GC release drops the reference at the next GC poll instead: the
+  // recording's finalizer leaves it in |record_replay_collected_image_|, and
+  // the replay keeps this alive until then and clears |image_|.
+  void RecordReplayTrackImage();
+  static void RecordReplayReleaseImage(
+      ImageResourceContent* content,
+      scoped_refptr<base::RefCountedData<scoped_refptr<blink::Image>>>
+          collected_image);
+  int record_replay_release_id_ = 0;
+  scoped_refptr<base::RefCountedData<scoped_refptr<blink::Image>>>
+      record_replay_collected_image_;
 
   base::TimeTicks discovery_time_;
 
