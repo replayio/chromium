@@ -237,23 +237,15 @@ class RecordReplayCapturedImageProvider : public cc::ImageProvider {
   ScopedResult GetRasterContent(const cc::DrawImage& draw_image) override {
     sk_sp<SkImage> image =
         cc::RecordReplayFindCapturedImage(draw_image.paint_image());
-    SkSize scale_adjustment = SkSize::Make(1, 1);
-    if (!image && IsRecordingOrReplayingWithGpuRaster()) {
-      // An image a GPU-raster recording uploaded, possibly decoded smaller
-      // than it is.
-      image = cc::RecordReplayFindUploadedImage(draw_image.paint_image());
-      const cc::PaintImage& paint_image = draw_image.paint_image();
-      if (image && paint_image.width() > 0 && paint_image.height() > 0) {
-        scale_adjustment = SkSize::Make(
-            static_cast<float>(image->width()) / paint_image.width(),
-            static_cast<float>(image->height()) / paint_image.height());
-      }
-    }
     if (!image) {
-      return ScopedResult();
+      // An image a GPU-raster recording uploaded instead of sending it with
+      // the frame.
+      return IsRecordingOrReplayingWithGpuRaster()
+                 ? cc::RecordReplayUploadedImageContent(draw_image)
+                 : ScopedResult();
     }
     return ScopedResult(cc::DecodedDrawImage(
-        std::move(image), nullptr, SkSize::Make(0, 0), scale_adjustment,
+        std::move(image), nullptr, SkSize::Make(0, 0), SkSize::Make(1, 1),
         draw_image.filter_quality(), /*is_budgeted=*/true));
   }
 

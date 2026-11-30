@@ -14,8 +14,8 @@ namespace media {
 // A renderer recorded with GPU raster uploads software-decoded video frames to
 // the GPU process as YUV planes. A replay keeps a copy of the planes written to
 // each shared image and converts them to RGB only when its in-process draw
-// reads them (cc/paint/record_replay_gpu_pixels.h). Only 8-bit 4:2:0 frames
-// are kept. Others are drawn as nothing.
+// reads them (cc/paint/record_replay_gpu_pixels.h). Frames that
+// cc::RecordReplayCanConvertYuv() rejects are drawn as nothing.
 void RecordReplayNoteVideoPixels(const gpu::Mailbox& mailbox,
                                  const SkYUVAPixmaps& pixmaps);
 

@@ -2202,12 +2202,17 @@ void GpuImageDecodeCache::UploadImageIfNecessary(const DrawImage& draw_image,
 
   // [RecordReplay] A replay has no GPU process to read the upload back from,
   // so its draws take the pixels from here.
-  if (!has_gainmap && image_data->info.rgba.has_value() &&
-      recordreplay::IsReplaying() &&
+  if (recordreplay::IsReplaying() &&
       recordreplay::IsRecordingOrReplayingWithGpuRaster()) {
-    RecordReplayCaptureUploadedImage(
-        draw_image.paint_image(),
-        image_data->decode.pixmaps(AuxImage::kDefault)[0]);
+    if (image_data->info.rgba.has_value()) {
+      RecordReplayCaptureUploadedImage(
+          draw_image.paint_image(),
+          image_data->decode.pixmaps(AuxImage::kDefault)[0]);
+    } else if (image_data->info.yuva.has_value()) {
+      RecordReplayCaptureUploadedYuvImage(
+          draw_image.paint_image(), image_data->info.yuva->yuvaInfo(),
+          image_data->decode.pixmaps(AuxImage::kDefault), decoded_color_space);
+    }
   }
 
   scoped_refptr<ImageData> image_data_holder(image_data);
@@ -2388,6 +2393,10 @@ void GpuImageDecodeCache::DeleteImage(ImageData* image_data) {
   if (image_data->HasUploadedData()) {
     DCHECK(!image_data->upload.is_locked());
     ids_pending_deletion_.push_back(*image_data->upload.transfer_cache_id());
+    if (recordreplay::IsReplaying() &&
+        recordreplay::IsRecordingOrReplayingWithGpuRaster()) {
+      RecordReplayReleaseUploadedImage(image_data->paint_image_id);
+    }
   }
   image_data->upload.Reset();
 }

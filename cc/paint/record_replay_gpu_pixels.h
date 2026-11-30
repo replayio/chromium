@@ -5,6 +5,7 @@
 #ifndef CC_PAINT_RECORD_REPLAY_GPU_PIXELS_H_
 #define CC_PAINT_RECORD_REPLAY_GPU_PIXELS_H_
 
+#include "base/containers/span.h"
 #include "base/functional/callback.h"
 #include "cc/paint/paint_export.h"
 #include "gpu/command_buffer/common/mailbox.h"
@@ -12,6 +13,7 @@
 #include "ui/gfx/geometry/size.h"
 
 class SkBitmap;
+class SkYUVAInfo;
 
 namespace cc {
 
@@ -40,6 +42,19 @@ CC_PAINT_EXPORT void RecordReplayForgetGpuPixels(const gpu::Mailbox& mailbox);
 // Returns false for a mailbox that wasn't given pixels.
 CC_PAINT_EXPORT bool RecordReplayGetGpuPixels(const gpu::Mailbox& mailbox,
                                               SkBitmap* bitmap);
+
+// Decoded images and video frames can be uploaded as YUV planes, which a
+// replay converts to RGB on the CPU. Only opaque 8-bit planes are converted:
+// Y, U and V apart or with U and V interleaved, subsampled 4:2:0, 4:2:2 or
+// 4:4:4, in a color space libyuv has a matrix for, and not rotated by an
+// encoded origin.
+CC_PAINT_EXPORT bool RecordReplayCanConvertYuv(
+    const SkYUVAInfo& info,
+    base::span<const SkPixmap> planes);
+// Allocates |bitmap| opaque, at the size of |info|.
+CC_PAINT_EXPORT bool RecordReplayConvertYuv(const SkYUVAInfo& info,
+                                            base::span<const SkPixmap> planes,
+                                            SkBitmap* bitmap);
 
 }  // namespace cc
 

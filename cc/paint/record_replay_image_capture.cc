@@ -4,9 +4,12 @@
 
 #include "cc/paint/record_replay_image_capture.h"
 
+#include <algorithm>
+#include <atomic>
 #include <map>
 #include <set>
 #include <utility>
+#include <vector>
 
 #include "base/compiler_specific.h"
 #include "base/no_destructor.h"
@@ -14,8 +17,12 @@
 #include "base/record_replay_isolated_draw_asserts.h"
 #include "base/synchronization/lock.h"
 #include "base/thread_annotations.h"
+#include "cc/paint/draw_image.h"
 #include "cc/paint/paint_filter.h"
+#include "cc/paint/record_replay_gpu_pixels.h"
 #include "cc/paint/record_replay_isolated_draw.h"
+#include "third_party/skia/include/core/SkBitmap.h"
+#include "third_party/skia/include/core/SkColorSpace.h"
 #include "third_party/skia/include/core/SkImage.h"
 
 #include <string.h>
@@ -113,8 +120,8 @@ namespace {
 constexpr size_t kMaxUploadedImageBytes = 512 * 1024 * 1024;
 
 struct UploadedImages {
-  // Taken by the threads that upload images and by the compositor thread that
-  // draws, when replaying only, so it isn't ordered.
+  // Taken by the threads that upload images and by the threads that draw,
+  // when replaying only, so it isn't ordered.
   base::Lock lock;
   struct Entry {
     sk_sp<SkImage> image;
@@ -123,6 +130,14 @@ struct UploadedImages {
   std::map<CapturedImageKey, Entry> images GUARDED_BY(lock);
   size_t bytes GUARDED_BY(lock) = 0;
   uint64_t uploads GUARDED_BY(lock) = 0;
+  // Images are dropped once the copies exceed this. When the images that are
+  // still drawn keep them over the budget, it is raised so that every upload
+  // doesn't look for what to drop again.
+  size_t eviction_bytes GUARDED_BY(lock) = kMaxUploadedImageBytes;
+  // How many uploads of each image the GPU image decode cache holds. Draws can
+  // use those without uploading them again, and so without a capture, so
+  // their copies are never dropped.
+  std::map<PaintImage::Id, size_t> gpu_uploads GUARDED_BY(lock);
 };
 
 UploadedImages& GetUploadedImages() {
@@ -130,49 +145,155 @@ UploadedImages& GetUploadedImages() {
   return *images;
 }
 
+std::atomic<RecordReplayLiveImagesCollector> g_live_images_collector{nullptr};
+
 size_t ImageBytes(const sk_sp<SkImage>& image) {
   return image->imageInfo().computeMinByteSize();
 }
 
+// In the isolated draw of a capture.
+void EvictUploadedImages() {
+  std::set<CapturedImageKey> live;
+  if (RecordReplayLiveImagesCollector collector =
+          g_live_images_collector.load(std::memory_order_relaxed)) {
+    collector(&live);
+  }
+  std::vector<sk_sp<SkImage>> evicted;
+  UploadedImages& uploaded = GetUploadedImages();
+  base::AutoLock lock(uploaded.lock);
+  std::vector<std::pair<uint64_t, CapturedImageKey>> unused;
+  for (const auto& [key, entry] : uploaded.images) {
+    if (!live.count(key) && !uploaded.gpu_uploads.count(key.first)) {
+      unused.emplace_back(entry.last_upload, key);
+    }
+  }
+  std::sort(unused.begin(), unused.end());
+  for (const auto& [last_upload, key] : unused) {
+    if (uploaded.bytes <= kMaxUploadedImageBytes * 3 / 4) {
+      break;
+    }
+    auto it = uploaded.images.find(key);
+    uploaded.bytes -= ImageBytes(it->second.image);
+    evicted.push_back(std::move(it->second.image));
+    uploaded.images.erase(it);
+  }
+  uploaded.eviction_bytes =
+      std::max(kMaxUploadedImageBytes, uploaded.bytes + uploaded.bytes / 2);
+}
+
+void CaptureUploadedImage(const PaintImage& image, sk_sp<SkImage> copy) {
+  sk_sp<SkImage> replaced;
+  bool evict;
+  {
+    UploadedImages& uploaded = GetUploadedImages();
+    base::AutoLock lock(uploaded.lock);
+    uploaded.gpu_uploads[image.stable_id()]++;
+    if (!copy) {
+      return;
+    }
+    UploadedImages::Entry& entry = uploaded.images[KeyFor(image)];
+    entry.last_upload = ++uploaded.uploads;
+    // A larger decode is kept over a smaller one. An animated image's frames
+    // share the key, and the latest one uploaded replaces the others.
+    if (entry.image && entry.image->width() >= copy->width() &&
+        entry.image->height() >= copy->height() &&
+        (entry.image->width() > copy->width() ||
+         entry.image->height() > copy->height())) {
+      return;
+    }
+    if (entry.image) {
+      uploaded.bytes -= ImageBytes(entry.image);
+    }
+    uploaded.bytes += ImageBytes(copy);
+    replaced = std::move(entry.image);
+    entry.image = std::move(copy);
+    evict = uploaded.bytes > uploaded.eviction_bytes;
+  }
+  if (evict) {
+    EvictUploadedImages();
+  }
+}
+
 }  // namespace
+
+void RecordReplayReleaseUploadedImage(PaintImage::Id id) {
+  RecordReplayScopedIsolatedDraw isolated("RecordReplayReleaseUploadedImage");
+  UploadedImages& uploaded = GetUploadedImages();
+  base::AutoLock lock(uploaded.lock);
+  auto it = uploaded.gpu_uploads.find(id);
+  if (it != uploaded.gpu_uploads.end() && !--it->second) {
+    uploaded.gpu_uploads.erase(it);
+  }
+}
+
+RecordReplayImageKey RecordReplayImageKeyFor(const PaintImage& image) {
+  return KeyFor(image);
+}
+
+void RecordReplaySetLiveImagesCollector(
+    RecordReplayLiveImagesCollector collector) {
+  g_live_images_collector.store(collector, std::memory_order_relaxed);
+}
 
 void RecordReplayCaptureUploadedImage(const PaintImage& image,
                                       const SkPixmap& pixmap) {
   RecordReplayScopedIsolatedDraw isolated("RecordReplayCaptureUploadedImage");
-  UploadedImages& uploaded = GetUploadedImages();
-  base::AutoLock lock(uploaded.lock);
-  UploadedImages::Entry& entry = uploaded.images[KeyFor(image)];
-  entry.last_upload = ++uploaded.uploads;
-  if (entry.image && entry.image->width() >= pixmap.width() &&
-      entry.image->height() >= pixmap.height()) {
-    return;
-  }
-  if (entry.image) {
-    uploaded.bytes -= ImageBytes(entry.image);
-  }
-  entry.image = SkImages::RasterFromPixmapCopy(pixmap);
-  if (!entry.image) {
-    uploaded.images.erase(KeyFor(image));
-    return;
-  }
-  uploaded.bytes += ImageBytes(entry.image);
-  while (uploaded.bytes > kMaxUploadedImageBytes && uploaded.images.size() > 1) {
-    auto oldest = uploaded.images.begin();
-    for (auto it = uploaded.images.begin(); it != uploaded.images.end(); ++it) {
-      if (it->second.last_upload < oldest->second.last_upload) {
-        oldest = it;
-      }
-    }
-    uploaded.bytes -= ImageBytes(oldest->second.image);
-    uploaded.images.erase(oldest);
-  }
+  CaptureUploadedImage(image, SkImages::RasterFromPixmapCopy(pixmap));
 }
 
-sk_sp<SkImage> RecordReplayFindUploadedImage(const PaintImage& image) {
-  UploadedImages& uploaded = GetUploadedImages();
-  base::AutoLock lock(uploaded.lock);
-  auto it = uploaded.images.find(KeyFor(image));
-  return it == uploaded.images.end() ? nullptr : it->second.image;
+void RecordReplayCaptureUploadedYuvImage(const PaintImage& image,
+                                         const SkYUVAInfo& info,
+                                         base::span<const SkPixmap> planes,
+                                         sk_sp<SkColorSpace> color_space) {
+  RecordReplayScopedIsolatedDraw isolated(
+      "RecordReplayCaptureUploadedYuvImage");
+  SkBitmap bitmap;
+  if (!RecordReplayConvertYuv(info, planes, &bitmap)) {
+    CaptureUploadedImage(image, nullptr);
+    return;
+  }
+  bitmap.setColorSpace(std::move(color_space));
+  bitmap.setImmutable();
+  CaptureUploadedImage(image, bitmap.asImage());
+}
+
+ImageProvider::ScopedResult RecordReplayUploadedImageContent(
+    const DrawImage& draw_image) {
+  const PaintImage& paint_image = draw_image.paint_image();
+  sk_sp<SkImage> image;
+  {
+    UploadedImages& uploaded = GetUploadedImages();
+    base::AutoLock lock(uploaded.lock);
+    auto it = uploaded.images.find(KeyFor(paint_image));
+    if (it != uploaded.images.end()) {
+      image = it->second.image;
+    }
+  }
+  SkSize scale_adjustment = SkSize::Make(1, 1);
+  if (image) {
+    // The upload can be decoded smaller than the image is.
+    if (paint_image.width() > 0 && paint_image.height() > 0) {
+      scale_adjustment = SkSize::Make(
+          static_cast<float>(image->width()) / paint_image.width(),
+          static_cast<float>(image->height()) / paint_image.height());
+    }
+  } else if (!paint_image.IsLazyGenerated() &&
+             !paint_image.IsTextureBacked() &&
+             !paint_image.IsPaintWorklet() &&
+             !paint_image.IsDeferredPaintRecord()) {
+    // An image made from pixels in memory has them already, so reading them
+    // decodes nothing.
+    image = paint_image.GetSwSkImage();
+    if (image && (image->isLazyGenerated() || image->isTextureBacked())) {
+      image = nullptr;
+    }
+  }
+  if (!image) {
+    return ImageProvider::ScopedResult();
+  }
+  return ImageProvider::ScopedResult(DecodedDrawImage(
+      std::move(image), nullptr, SkSize::Make(0, 0), scale_adjustment,
+      draw_image.filter_quality(), /*is_budgeted=*/true));
 }
 
 void RecordReplayNoteUnsentFilter(const PaintFilter* filter) {
