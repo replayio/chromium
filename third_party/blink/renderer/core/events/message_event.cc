@@ -417,10 +417,16 @@ ScriptValue MessageEvent::data(ScriptState* script_state) {
         MessagePortArray message_ports = ports();
         SerializedScriptValue::DeserializeOptions options;
         options.message_ports = &message_ports;
-        // Masking deserializes the data again in a utility isolate made on
-        // the main thread, which the recorder does not support. When recording
-        // or replaying it also masks nothing, as the replay does not reproduce
-        // the recording's timings.
+        // This turns off a security mitigation while recording or replaying.
+        // Slow mode hides how long a cross-origin message takes to
+        // deserialize, so a cross-origin sender cannot learn from the timing
+        // what the receiving isolate contains (crbug.com/430336833). A
+        // recording browser is therefore open to that timing side channel.
+        // Masking deserializes the data again in a utility isolate created
+        // on the main thread, and the fork's V8 assumes the page's isolate is
+        // the only one there: it checks this on creation and keys checkpoints,
+        // instrumentation and API interrupts on it. A replay masks nothing,
+        // since it does not reproduce the recording's timings.
         options.slow_mode =
             !recordreplay::IsRecordingOrReplaying() &&
             RuntimeEnabledFeatures::
