@@ -100,7 +100,8 @@ uint32_t CSSCustomIdentValue::CustomHash() const {
   if (IsKnownPropertyID()) {
     return HashInt(property_id_);
   } else if (ident_function_) {
-    // [RecordReplay] Addresses differ when replaying, see CSSValue::Hash().
+    // [RecordReplay] Addresses can differ between a recording and its replay,
+    // see CSSValue::Hash().
     if (recordreplay::IsRecordingOrReplaying("pointer-ids")) {
       return ident_function_->Hash();
     }
