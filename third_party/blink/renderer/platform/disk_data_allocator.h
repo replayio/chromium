@@ -106,9 +106,7 @@ class PLATFORM_EXPORT DiskDataAllocator : public mojom::blink::DiskAllocator {
   size_t max_capacity_ = 0;
 
  protected:  // For testing.
-  // Ordered while recording/replaying: a failed write on a background thread
-  // stops writes, which the main thread reads when it decides to park.
-  base::Lock lock_{"DiskDataAllocator.lock_"};
+  base::Lock lock_;
   std::map<int64_t, size_t> free_chunks_ GUARDED_BY(lock_)
       ALLOW_DISCOURAGED_TYPE("We rely on |{lower,upper}_bound()|");
   size_t free_chunks_size_ GUARDED_BY(lock_) = 0;
