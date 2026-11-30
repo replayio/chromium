@@ -10,6 +10,7 @@
 #include "base/metrics/histogram_functions.h"
 #include "base/metrics/histogram_macros.h"
 #include "base/numerics/safe_conversions.h"
+#include "base/record_replay.h"
 #include "base/synchronization/lock.h"
 #include "base/task/single_thread_task_runner.h"
 #include "base/time/time.h"
@@ -230,10 +231,14 @@ bool ParkableImageImpl::CanParkNow() const {
 }
 
 ParkableImageImpl::ParkableImageImpl(size_t initial_capacity)
-    : rw_buffer_(std::make_unique<RWBuffer>(initial_capacity)) {}
+    : rw_buffer_(std::make_unique<RWBuffer>(initial_capacity)) {
+  // Registered for ParkableImageManager::MaybeParkImages()'s sort.
+  recordreplay::RegisterPointer("ParkableImageImpl", this);
+}
 
 ParkableImageImpl::~ParkableImageImpl() {
   DCHECK(IsMainThread());
+  recordreplay::UnregisterPointer(this);
   DCHECK(!is_locked());
   auto& manager = ParkableImageManager::Instance();
   if (!is_below_min_parking_size() || !is_frozen())

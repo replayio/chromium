@@ -106,7 +106,10 @@ class PLATFORM_EXPORT ParkableImageManager
   constexpr static auto kDelayedParkingInterval = base::Seconds(2);
   constexpr static const char* kAllocatorDumpName = "parkable_images";
 
-  mutable base::Lock lock_;
+  // Ordered while recording/replaying: a decoder thread that unparks an image
+  // can schedule the parking task, and whichever thread gets here first posts
+  // it.
+  mutable base::Lock lock_{"ParkableImageManager.lock_"};
 
   // The following two sets are used to keep track of all ParkableImages that
   // have been created. ParkableImages are added to |unparked_images_| upon

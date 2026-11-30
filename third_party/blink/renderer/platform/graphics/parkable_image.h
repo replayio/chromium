@@ -127,7 +127,10 @@ class PLATFORM_EXPORT ParkableImageImpl final
 
   bool CanParkNow() const EXCLUSIVE_LOCKS_REQUIRED(lock_);
 
-  mutable base::Lock lock_;
+  // Ordered while recording/replaying: whether the main thread parks the
+  // image, and whether it reads the clock and reschedules parking, depends on
+  // the lock depth and use that decoder threads change.
+  mutable base::Lock lock_{"ParkableImageImpl.lock_"};
 
   std::unique_ptr<RWBuffer> rw_buffer_ GUARDED_BY(lock_);
 

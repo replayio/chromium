@@ -4,7 +4,10 @@
 
 #include "third_party/blink/renderer/platform/graphics/parkable_image_manager.h"
 
+#include <algorithm>
+
 #include "base/metrics/histogram_functions.h"
+#include "base/record_replay.h"
 #include "base/synchronization/lock.h"
 #include "base/task/single_thread_task_runner.h"
 #include "base/time/time.h"
@@ -239,6 +242,13 @@ void ParkableImageManager::MaybeParkImages() {
   // have already written to disk and don't need to post a background task), as
   // synchronous parking calls |ParkableImageManager::OnWrittenToDisk()|;
   Vector<ParkableImageImpl*> unparked_images(unparked_images_);
+  // [RecordReplay] The set's order follows its images' addresses, which differ
+  // on a replay. Each image's checks take its ordered lock and may post a
+  // write, so walk them in the order they were made.
+  if (recordreplay::IsRecordingOrReplaying("pointer-ids")) {
+    std::sort(unparked_images.begin(), unparked_images.end(),
+              recordreplay::CompareByPointerId());
+  }
 
   // We unlock here so that we can avoid a deadlock, since if the data for the
   // image is already written to disk, we can discard our copy of the data
