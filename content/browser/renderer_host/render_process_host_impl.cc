@@ -451,7 +451,8 @@ SiteProcessMap* GetSiteProcessMapForBrowserContext(BrowserContext* context) {
 // (chrome/app/record_replay_main.cc), so the browser reaches the same answer
 // from the same inputs.
 static bool RecordReplayRendererRecords(RenderProcessHost* process) {
-  if (recordreplay::RecordingDisabled() || process->IsPdf()) {
+  if (recordreplay::RecordingDisabled() || process->IsPdf() ||
+      process->IsForTopChromeWebUI()) {
     return false;
   }
   return recordreplay::RecordsAllContent() ||
