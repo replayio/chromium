@@ -15,6 +15,7 @@
 #include "ui/gfx/geometry/rect.h"
 
 class SkBitmap;
+class SkPixmap;
 
 namespace cc {
 
@@ -50,13 +51,21 @@ CC_EXPORT void RecordReplayForgetGpuTile(const gpu::Mailbox& mailbox);
 CC_EXPORT void RecordReplayNoteGpuCanvasRecord(const gpu::Mailbox& mailbox,
                                                PaintRecord record,
                                                bool clear);
+// Pixels written to the canvas's image as they are, at |x|, |y|. They
+// replace everything it had when |replaces_all| is set.
+CC_EXPORT void RecordReplayNoteGpuCanvasPixels(const gpu::Mailbox& mailbox,
+                                               const SkPixmap& pixmap,
+                                               int x,
+                                               int y,
+                                               bool replaces_all);
 CC_EXPORT void RecordReplayCopyGpuCanvas(const gpu::Mailbox& from,
                                          const gpu::Mailbox& to);
 
 // In an isolated draw when replaying: rasters what |mailbox| was rastered
 // from into |bitmap|, allocated at |size|, taking images from
-// |image_provider|. Returns false for a mailbox that isn't a noted tile or
-// canvas.
+// |image_provider|, or copies the pixels it was given
+// (RecordReplayNoteGpuPixels). Returns false for a mailbox that is none of
+// those.
 CC_EXPORT bool RecordReplayRasterGpuResource(const gpu::Mailbox& mailbox,
                                          const gfx::Size& size,
                                          ImageProvider* image_provider,
