@@ -221,6 +221,12 @@ void ParkableImageManager::ScheduleDelayedParkingTaskIfNeeded() {
   // strings don't. The parking task walks every image that is still alive, and
   // the GC decides when an image dies, so a replay can walk images the
   // recording had already freed, or miss ones it hadn't.
+  //
+  // RecordReplayGCRelease can't move an image's death to the GC poll. Its
+  // decoder and the frames its BitmapImage caches are freed by the GC, but
+  // compositor and raster threads also hold references to it, and drop them on
+  // their own schedule. Which of them drops the last one, and whether that
+  // happens in a GC, still differs between a recording and its replay.
   if (recordreplay::IsRecordingOrReplaying("no-park-images")) {
     return;
   }
