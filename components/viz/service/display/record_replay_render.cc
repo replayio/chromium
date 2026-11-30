@@ -808,7 +808,11 @@ static cc::ProxyMain* RepaintCompositorProxy() {
        !gCurrentCompositorProxy->RecordReplayIsVisible())) {
     cc::ProxyMain* with_layers = nullptr;
     cc::ProxyMain* visible_with_layers = nullptr;
+    cc::ProxyMain* visible = nullptr;
     for (cc::ProxyMain* proxy : *gCompositorProxies) {
+      if (proxy->RecordReplayIsVisible()) {
+        visible = proxy;
+      }
       if (!proxy->RecordReplayHasRootLayer()) {
         continue;
       }
@@ -823,6 +827,14 @@ static cc::ProxyMain* RepaintCompositorProxy() {
     if (with_layers && (!gCurrentCompositorProxy ||
                         !gCurrentCompositorProxy->RecordReplayHasRootLayer())) {
       return with_layers;
+    }
+    // No window has layers before a page that was navigated to has drawn: the
+    // old page's window has lost them and the new page's has none yet. The new
+    // page's window is the visible one, and its repaint makes its layers.
+    if (!with_layers && visible &&
+        (!gCurrentCompositorProxy ||
+         !gCurrentCompositorProxy->RecordReplayIsVisible())) {
+      return visible;
     }
   }
   return gCurrentCompositorProxy;
