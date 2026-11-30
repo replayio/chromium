@@ -9,6 +9,7 @@
 #include "base/feature_list.h"
 #include "base/metrics/histogram_macros.h"
 #include "base/notreached.h"
+#include "base/record_replay.h"
 #include "base/synchronization/waitable_event.h"
 #include "gpu/command_buffer/client/webgpu_interface.h"
 #include "gpu/config/gpu_finch_features.h"
@@ -261,6 +262,16 @@ void GPU::RequestAdapterImpl(
     OnRequestAdapterCallback(script_state, options, resolver,
                              wgpu::RequestAdapterStatus::Error, nullptr,
                              "Unknown feature level");
+    return;
+  }
+
+  // [RecordReplay] WebGPU commands go through memory the renderer shares with
+  // the GPU process, and a replay has no GPU process behind it, so no adapter
+  // is offered when recording/replaying, as WebGL offers no context.
+  if (recordreplay::IsRecordingOrReplaying("no-webgpu")) {
+    OnRequestAdapterCallback(script_state, options, resolver,
+                             wgpu::RequestAdapterStatus::Unavailable, nullptr,
+                             "disabled when recording/replaying");
     return;
   }
 
