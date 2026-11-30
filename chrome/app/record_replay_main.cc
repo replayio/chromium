@@ -335,6 +335,11 @@ static bool RecordReplayShouldRecord(int* pargc, const char*** pargv) {
     if (!strcmp((*pargv)[i], "--top-chrome-webui")) {
       return false;
     }
+    // The PDF viewer extension is the browser's UI around a PDF, whose content
+    // the pdf renderer above draws.
+    if (!strcmp((*pargv)[i], "--record-replay-pdf-viewer")) {
+      return false;
+    }
   }
 
   if (type) {

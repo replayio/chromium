@@ -244,6 +244,10 @@ bool MockRenderProcessHost::IsRecordReplayForRecording() {
   return false;
 }
 
+bool MockRenderProcessHost::IsRecordReplayPdfViewer() {
+  return false;
+}
+
 void MockRenderProcessHost::SendRecordReplayBrowserEvent(
     const std::string& name,
     base::Value&& value) {}
