@@ -156,6 +156,7 @@ cc_component("paint") {
     "//base",
     "//components/crash/core/common:crash_key",
     "//gpu/command_buffer/common:mailbox",
+    "//third_party/libyuv",
     "//ui/gfx:gfx_skia",
     "//ui/gfx/animation",
   ]

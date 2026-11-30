@@ -12,10 +12,12 @@
 #include "base/feature_list.h"
 #include "base/functional/callback_helpers.h"
 #include "base/memory/read_only_shared_memory_region.h"
+#include "base/record_replay_gpu_raster.h"
 #include "base/strings/stringprintf.h"
 #include "base/trace_event/process_memory_dump.h"
 #include "base/trace_event/trace_event.h"
 #include "build/build_config.h"
+#include "cc/raster/record_replay_gpu_tiles.h"
 #include "components/viz/common/resources/shared_image_format.h"
 #include "components/viz/common/resources/shared_image_format_utils.h"
 #include "components/viz/common/resources/transferable_resource.h"
@@ -261,6 +263,9 @@ SkImageInfo CanvasResourceSharedImage::CreateSkImageInfo() const {
 }
 
 CanvasResourceSharedImage::~CanvasResourceSharedImage() {
+  if (recordreplay::IsRecordingOrReplayingWithGpuRaster()) {
+    cc::RecordReplayForgetGpuCanvas(GetSharedImage()->mailbox());
+  }
   if (is_cross_thread()) {
     // Destroyed on wrong thread. This can happen when the thread of origin was
     // torn down, in which case the GPU context owning any underlying resources

@@ -300,7 +300,8 @@ bool Canvas2DResourceProvider::WritePixels(const SkImageInfo& orig_info,
         resource()->GetSharedImage()->mailbox(),
         SkPixmap(orig_info, pixels, row_bytes), x, y,
         x <= 0 && y <= 0 && orig_info.width() >= Size().width() &&
-            orig_info.height() >= Size().height());
+            orig_info.height() >= Size().height(),
+        Size());
   }
   gpu::SyncToken sync_token = RasterInterface()->WritePixels(
       resource()->GetSharedImage(), resource()->acquire_sync_token(), x, y,
@@ -558,8 +559,9 @@ void Canvas2DResourceProvider::RasterRecord(
     // [RecordReplay] A replay has no GPU process holding the canvas's pixels,
     // so what it rasters is kept for a replay's draw (cc/raster).
     if (recordreplay::IsRecordingOrReplayingWithGpuRaster()) {
-      cc::RecordReplayNoteGpuCanvasRecord(resource()->GetSharedImage()->mailbox(),
-                                          last_recording, needs_clear);
+      cc::RecordReplayNoteGpuCanvasRecord(
+          resource()->GetSharedImage()->mailbox(), last_recording, needs_clear,
+          Size());
     }
 
     gpu::SyncToken sync_token = RasterInterface()->RasterSharedImage(
