@@ -147,6 +147,7 @@ extern "C" void V8RecordReplayRegisterBrowserEventCallback(
   void (*callback)(const char* name, const char* payload)
 );
 extern "C" bool V8RecordReplayCurrentReturnValue(v8::Local<v8::Value>* object);
+extern "C" bool V8RecordReplayBookmarkExceptionFrames(v8::Local<v8::Array>* frames);
 extern "C" uint64_t* V8RecordReplayGetProgressCounter();
 
 static const char REPLAY_CDT_PAUSE_OBJECT_GROUP[] =
@@ -1889,6 +1890,18 @@ static void fromJsGetReturnValue(
   }
 }
 
+/**
+ * While a thrown exception's message makes a bookmark, returns the frames V8
+ * captured for the exception, if it has any.
+ */
+static void fromJsGetBookmarkExceptionFrames(
+    const v8::FunctionCallbackInfo<v8::Value>& args) {
+  v8::Local<v8::Array> frames;
+  if (V8RecordReplayBookmarkExceptionFrames(&frames)) {
+    args.GetReturnValue().Set(frames);
+  }
+}
+
 /** ###########################################################################
  * Networking
  * ##########################################################################*/
@@ -2941,6 +2954,8 @@ void InstallRecordReplayGlobals(v8::Isolate* isolate,
                       fromJsHasReturnValue);
   SetFunctionProperty(isolate, args, "fromJsGetReturnValue",
                       fromJsGetReturnValue);
+  SetFunctionProperty(isolate, args, "fromJsGetBookmarkExceptionFrames",
+                      fromJsGetBookmarkExceptionFrames);
 
   // networking
   SetFunctionProperty(isolate, args, "getCurrentNetworkRequestEvent",

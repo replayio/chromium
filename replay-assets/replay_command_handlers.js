@@ -31,6 +31,7 @@ const {
   fromJsIsBlinkCSSStyleDeclarationObject,
   fromJsHasReturnValue,
   fromJsGetReturnValue,
+  fromJsGetBookmarkExceptionFrames,
   fromJsGetNodeIdByCpdId,
   fromJsGetBoxModel,
   fromJsGetMatchedStylesForElement,
@@ -577,14 +578,15 @@ function Target_topFrameLocation() {
  * @see https://chromedevtools.github.io/devtools-protocol/v8/Debugger/#type-CallFrame
  * @see https://github.com/replayio/chromium-v8/blob/37d50784b68747e7b2d5ebc16305cb9b3227741a/src/inspector/v8-debugger-agent-impl.cc#L1412
  */
-function getStackFrames() {
+function getStackFrames({ noContents = false } = {}) {
   // NOTE: this is a custom command we added in `src/inspector/v8-debugger-agent-impl.cc`
   try {
     if (!isReplayScriptAlive()) {
       return [];
     }
     const { callFrames } = sendCDPMessage("Debugger.getCallFrames", {
-      objectGroup: REPLAY_CDT_PAUSE_OBJECT_GROUP
+      objectGroup: REPLAY_CDT_PAUSE_OBJECT_GROUP,
+      noContents,
     });
     return callFrames;
   } catch (e) {
@@ -729,17 +731,49 @@ function buildEvalResult(cdpResult) {
   return buildRrpObjectResult(cdpResult);
 }
 
-function Pause_getAllFrames() {
-  const frames = getStackFrames().map((frame, index) => {
+// The linker asks for a bookmark's stack with forBookmark. What reads that
+// stack uses only the frames' names and locations, and a client pauses at the
+// bookmark for anything more, so these frames have no scopes or receiver.
+function Pause_getAllFrames({ forBookmark = false } = {}) {
+  const cdpFrames = forBookmark ? getBookmarkStackFrames() : getStackFrames();
+  const frames = cdpFrames.map((frame, index) => {
     // Use our own IDs for frames.
     const id = (index++).toString();
-    const topmost = id == 0;
+    // A return value belongs to the live top frame, which a thrown error's
+    // captured frames need not start with.
+    const topmost = id == 0 && !forBookmark;
     return createProtocolFrame(id, frame, topmost);
   });
   return {
     frames: frames.map(f => f.frameId),
     data: { frames },
   };
+}
+
+// A thrown error's frames are the ones V8 already captured for it, which
+// saves walking the stack again. Anything else, a thrown non-error or a
+// network request, walks it.
+function getBookmarkStackFrames() {
+  const exceptionFrames = fromJsGetBookmarkExceptionFrames();
+  if (!exceptionFrames) {
+    // A network request's bookmark takes these frames too, although the
+    // backend only checks whether its stack is empty.
+    return getStackFrames({ noContents: true });
+  }
+  return exceptionFrames.map(frame => ({
+    functionName: frame.functionName,
+    location: {
+      scriptId: String(frame.scriptId),
+      lineNumber: frame.lineNumber,
+      columnNumber: frame.columnNumber,
+    },
+    functionLocation: {
+      scriptId: String(frame.scriptId),
+      lineNumber: frame.functionLineNumber,
+      columnNumber: frame.functionColumnNumber,
+    },
+    scopeChain: EmptyArray,
+  }));
 }
 
 function Pause_getExceptionValue() {
