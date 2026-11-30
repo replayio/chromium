@@ -191,7 +191,10 @@ class BASE_EXPORT JobTaskSource : public TaskSource {
     bool ShouldWorkerSignal();
 
    private:
-    std::atomic<uint32_t> value_{kNotWaiting};
+    // [RecordReplay] Ordered: a worker in ShouldYield() reads the flag without
+    // |worker_lock_|, and whether it yields decides when it next takes that
+    // lock.
+    recordreplay::OrderedAtomic<uint32_t> value_{kNotWaiting};
   };
 
   ~JobTaskSource() override;
