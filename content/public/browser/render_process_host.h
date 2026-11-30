@@ -301,6 +301,10 @@ class CONTENT_EXPORT RenderProcessHost : public IPC::Listener,
   // recording was started for the WebContents it was launched for.
   virtual bool IsRecordReplayForRecording() = 0;
 
+  // [RecordReplay] Whether this process hosts the PDF viewer extension, the
+  // browser's UI around a PDF, which is never recorded.
+  virtual bool IsRecordReplayPdfViewer() = 0;
+
   // Returns the storage partition associated with this process.
   virtual StoragePartition* GetStoragePartition() = 0;
 
