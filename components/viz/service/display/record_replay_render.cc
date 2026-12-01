@@ -18,6 +18,7 @@
 #include "base/no_destructor.h"
 #include "base/record_replay.h"
 #include "base/record_replay_isolated_draw_asserts.h"
+#include "base/record_replay_gpu_raster.h"
 #include "base/record_replay_paint_surface.h"
 #include "base/record_replay_render_interface.h"
 #include "base/strings/stringprintf.h"
@@ -31,6 +32,7 @@
 #include "cc/paint/paint_filter.h"
 #include "cc/paint/record_replay_image_capture.h"
 #include "cc/paint/record_replay_isolated_draw.h"
+#include "cc/raster/record_replay_gpu_tiles.h"
 #include "cc/trees/compositor_commit_data.h"
 #include "components/viz/common/display/renderer_settings.h"
 #include "components/viz/common/quads/aggregated_render_pass_draw_quad.h"
@@ -236,7 +238,11 @@ class RecordReplayCapturedImageProvider : public cc::ImageProvider {
     sk_sp<SkImage> image =
         cc::RecordReplayFindCapturedImage(draw_image.paint_image());
     if (!image) {
-      return ScopedResult();
+      // An image a GPU-raster recording uploaded instead of sending it with
+      // the frame.
+      return IsRecordingOrReplayingWithGpuRaster()
+                 ? cc::RecordReplayUploadedImageContent(draw_image)
+                 : ScopedResult();
     }
     return ScopedResult(cc::DecodedDrawImage(
         std::move(image), nullptr, SkSize::Make(0, 0), SkSize::Make(1, 1),
@@ -419,6 +425,17 @@ bool PopulateSkBitmapWithResource(SkBitmap* sk_bitmap, viz::ResourceId resource_
 
   if (!transferable) {
     return false;
+  }
+
+  // A renderer recorded with GPU raster rastered its tiles and canvases in the
+  // GPU process, so their pixels are made here again from what they were
+  // rastered from.
+  if (!transferable->GetIsSoftware() && transferable->shared_image() &&
+      IsRecordingOrReplayingWithGpuRaster()) {
+    RecordReplayCapturedImageProvider image_provider;
+    return cc::RecordReplayRasterGpuResource(
+        transferable->mailbox(), transferable->shared_image()->size(),
+        &image_provider, sk_bitmap);
   }
 
   // A software resource's pixels are in the shared image the resource itself

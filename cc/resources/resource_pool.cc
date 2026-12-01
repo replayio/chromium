@@ -27,6 +27,7 @@
 #include "build/build_config.h"
 #include "cc/base/container_util.h"
 #include "cc/base/features.h"
+#include "cc/raster/record_replay_gpu_tiles.h"
 #include "components/viz/client/client_resource_provider.h"
 #include "components/viz/common/gpu/raster_context_provider.h"
 #include "components/viz/common/resources/shared_image_format_utils.h"
@@ -36,6 +37,7 @@
 #include "gpu/command_buffer/common/mailbox.h"
 
 #include "base/record_replay.h"
+#include "base/record_replay_gpu_raster.h"
 
 using base::trace_event::MemoryAllocatorDump;
 using base::trace_event::MemoryDumpLevelOfDetail;
@@ -53,6 +55,9 @@ ResourcePool::Backing::Backing(const gfx::Size& size,
 ResourcePool::Backing::~Backing() {
   if (!shared_image_) {
     return;
+  }
+  if (recordreplay::IsRecordingOrReplayingWithGpuRaster()) {
+    RecordReplayForgetGpuTile(shared_image_->mailbox());
   }
   if (returned_sync_token.HasData()) {
     shared_image_->UpdateDestructionSyncToken(returned_sync_token);
