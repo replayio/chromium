@@ -1252,9 +1252,11 @@ static const uint64_t RepaintSequenceNumber = UINT32_MAX;
 
 void ProxyImpl::RecordReplayRepaintPending(
     scoped_refptr<gpu::SharedImageInterface> shared_image_interface) {
-  // A pause can come before the page's first frame sink was made, and a
+  // A pause can come before the page's first frame sink was made, or after
+  // the GPU channel the last one made shared images with was lost, and a
   // repaint then has the renderer's stand-in to make tiles with.
-  if (!record_replay_shared_image_interface_) {
+  if (!record_replay_shared_image_interface_ ||
+      record_replay_shared_image_interface_->IsLost()) {
     record_replay_shared_image_interface_ = std::move(shared_image_interface);
   }
   // The compositor of a page that isn't visible has no frame sink and asks for
@@ -1267,14 +1269,29 @@ void ProxyImpl::RecordReplayRepaintPending(
   // (an evicted surface no longer counts), and nothing tells the scheduler so.
   scheduler_->SetCanDraw(host_impl_->CanDraw());
   // A replay recorded with GPU raster has no GPU process once it diverges, to
-  // raster the repaint's tiles or to draw with. Its frame sink is dropped for
-  // the repaint's own, which rasters and draws in this process, in software.
-  // Every tile is rastered again.
+  // raster the repaint's tiles or to draw with. Its frame sink is swapped for
+  // the repaint's own, which rasters and draws in this process, in software,
+  // and every tile is rastered again. The swap happens here rather than
+  // through the scheduler's lost frame sink: the scheduler makes no new one
+  // until the repaint's commit has activated, which needs its tiles, and it
+  // draws the tree it has meanwhile, whose tiles went with the old frame sink.
   if (recordreplay::IsRecordingOrReplayingWithGpuRaster() &&
-      !record_replay_frame_sink_ && host_impl_->layer_tree_frame_sink() &&
+      !record_replay_frame_sink_ && record_replay_shared_image_interface_ &&
+      host_impl_->layer_tree_frame_sink() &&
       host_impl_->layer_tree_frame_sink()->context_provider()) {
-    scheduler_->DidLoseLayerTreeFrameSink();
-    host_impl_->ReleaseLayerTreeFrameSink();
+    auto frame_sink = std::make_unique<RecordReplayRepaintFrameSink>(
+        task_runner_provider_->ImplThreadTaskRunner(),
+        record_replay_shared_image_interface_);
+    if (host_impl_->InitializeFrameSink(frame_sink.get())) {
+      record_replay_frame_sink_ = std::move(frame_sink);
+      if (scheduler_->RecordReplayCreatingFrameSink()) {
+        scheduler_->DidCreateAndInitializeLayerTreeFrameSink();
+      }
+      host_impl_->SetFullViewportDamage();
+      scheduler_->SetNeedsPrepareTiles();
+    } else {
+      scheduler_->DidLoseLayerTreeFrameSink();
+    }
   }
   // A frame sink the main thread gave before the repaint was initialized
   // first, since its task was posted first. A frame sink lost while frames
