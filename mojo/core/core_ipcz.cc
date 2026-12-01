@@ -56,19 +56,23 @@ class MappingTable {
   }
 
   MojoResult Remove(void* address) {
+    // [RecordReplay] Declared before the lock, so the mapping is dropped after
+    // unlocking. Dropping it takes the ordered ObjectBase reference count lock,
+    // and waiting for that while holding this unordered one can deadlock a
+    // replay.
+    scoped_refptr<ipcz_driver::SharedBufferMapping> mapping;
     base::AutoLock lock(lock_);
-    if (!mappings_.erase(address)) {
+    auto it = mappings_.find(address);
+    if (it == mappings_.end()) {
       return MOJO_RESULT_INVALID_ARGUMENT;
     }
+    mapping = std::move(it->second);
+    mappings_.erase(it);
     return MOJO_RESULT_OK;
   }
 
  private:
-  // [RecordReplay] Ordered, because Remove() drops a mapping's last reference
-  // while holding it, which takes the ordered ObjectBase reference count lock.
-  // Threads would otherwise get this lock in a different order when replaying
-  // and wait on each other for good.
-  base::Lock lock_{"MappingTable.lock_"};
+  base::Lock lock_;
   std::map<void*, scoped_refptr<ipcz_driver::SharedBufferMapping>> mappings_
       GUARDED_BY(lock_);
 };
