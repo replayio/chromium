@@ -12,8 +12,6 @@
 #include "third_party/blink/renderer/platform/heap/persistent.h"
 #include "third_party/blink/renderer/platform/platform_export.h"
 #include "third_party/blink/renderer/platform/wtf/functional.h"
-#include "third_party/blink/renderer/platform/wtf/hash_map.h"
-#include "third_party/blink/renderer/platform/wtf/vector.h"
 #include "v8/include/replayio.h"
 
 namespace blink {
@@ -39,9 +37,12 @@ namespace blink {
 // The GC poll runs at microtask checkpoints which had work to do. Code which
 // reads state the GC changes can call ForcePoll() first, which runs the
 // releases at once, also inside script.
+//
+// V8 keeps the releases (v8::replayio::ReplayGCRelease). This only adapts
+// them to Blink's callbacks and drops them when the isolate's per-isolate data
+// is destroyed.
 class PLATFORM_EXPORT RecordReplayGCRelease final
-    : public V8PerIsolateData::UserData,
-      public v8::replayio::ReplayGCPollParticipant {
+    : public V8PerIsolateData::UserData {
  public:
   // Returns the id to pass to OnCollected(), or 0 when the object is left to
   // the GC: when not recording or replaying, or at a point which does not
@@ -70,29 +71,12 @@ class PLATFORM_EXPORT RecordReplayGCRelease final
   // V8PerIsolateData::UserData:
   void WillBeDestroyed() override;
 
-  // v8::replayio::ReplayGCPollParticipant:
-  bool IsActive() const override { return !releases_.empty(); }
-  bool HasPending() const override { return !collected_.empty(); }
-  void Poll() override;
-
  private:
-  struct Release {
-    base::OnceClosure release;
-    // When replaying: keeps the object alive.
-    base::OnceClosure keep_alive;
-  };
-
-  static RecordReplayGCRelease* From(v8::Isolate* isolate);
   static int TrackRelease(v8::Isolate* isolate,
                           base::OnceClosure release,
                           base::OnceClosure keep_alive);
 
   const raw_ptr<v8::Isolate> isolate_;
-  int next_id_ = 1;
-  HashMap<int, Release> releases_;
-  // When recording: the objects the GC collected since the last poll.
-  Vector<int> collected_;
-  bool polling_ = false;
 };
 
 }  // namespace blink

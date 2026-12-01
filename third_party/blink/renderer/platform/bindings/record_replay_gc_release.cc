@@ -4,8 +4,6 @@
 
 #include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 
-#include "base/auto_reset.h"
-#include "base/numerics/safe_conversions.h"
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
 
 namespace blink {
@@ -15,41 +13,43 @@ namespace {
 constexpr V8PerIsolateData::UserData::Key kKey =
     V8PerIsolateData::UserData::Key::kRecordReplayGCRelease;
 
+class Release final : public v8::replayio::ReplayGCRelease {
+ public:
+  Release(base::OnceClosure release, base::OnceClosure keep_alive)
+      : release_(std::move(release)), keep_alive_(std::move(keep_alive)) {}
+
+  void Run() override { std::move(release_).Run(); }
+
+ private:
+  base::OnceClosure release_;
+  // When replaying: keeps the object alive until this is deleted.
+  base::OnceClosure keep_alive_;
+};
+
 }  // namespace
 
 RecordReplayGCRelease::RecordReplayGCRelease(v8::Isolate* isolate)
     : isolate_(isolate) {}
 
 // static
-RecordReplayGCRelease* RecordReplayGCRelease::From(v8::Isolate* isolate) {
-  if (!isolate) {
-    return nullptr;
-  }
-  V8PerIsolateData* data = V8PerIsolateData::From(isolate);
-  return data ? static_cast<RecordReplayGCRelease*>(data->GetUserData(kKey))
-              : nullptr;
-}
-
-// static
 int RecordReplayGCRelease::TrackRelease(v8::Isolate* isolate,
                                         base::OnceClosure release,
                                         base::OnceClosure keep_alive) {
-  if (!isolate || recordreplay::AreEventsDisallowed()) {
+  if (!isolate) {
     return 0;
   }
   V8PerIsolateData* data = V8PerIsolateData::From(isolate);
   if (!data) {
     return 0;
   }
-  auto* releases = static_cast<RecordReplayGCRelease*>(data->GetUserData(kKey));
-  if (!releases) {
-    releases = MakeGarbageCollected<RecordReplayGCRelease>(isolate);
-    data->SetUserData(kKey, releases);
-    v8::replayio::AddReplayGCPollParticipant(isolate, releases);
+  int id = v8::replayio::TrackReplayGCRelease(
+      isolate,
+      std::make_unique<Release>(std::move(release), std::move(keep_alive)),
+      "RecordReplayGCRelease");
+  if (id && !data->GetUserData(kKey)) {
+    data->SetUserData(kKey,
+                      MakeGarbageCollected<RecordReplayGCRelease>(isolate));
   }
-  int id = releases->next_id_++;
-  releases->releases_.insert(
-      id, Release{std::move(release), std::move(keep_alive)});
   return id;
 }
 
@@ -58,10 +58,8 @@ bool RecordReplayGCRelease::OnCollected(int id) {
   if (!id) {
     return false;
   }
-  if (recordreplay::IsRecording()) {
-    if (RecordReplayGCRelease* releases = From(v8::Isolate::TryGetCurrent())) {
-      releases->collected_.push_back(id);
-    }
+  if (v8::Isolate* isolate = v8::Isolate::TryGetCurrent()) {
+    v8::replayio::NoteReplayGCReleaseCollected(isolate, id);
   }
   return true;
 }
@@ -71,41 +69,13 @@ void RecordReplayGCRelease::ForcePoll(v8::Isolate* isolate) {
   // Only the releases, not V8's GC poll: that one also clears WeakRefs, which
   // only happens between script jobs, and a task nested in script (e.g. one a
   // paused debugger runs) has to see the releases too.
-  RecordReplayGCRelease* releases = From(isolate);
-  if (releases && releases->IsActive() &&
-      !recordreplay::AreEventsDisallowed()) {
-    releases->Poll();
+  if (isolate) {
+    v8::replayio::PollReplayGCReleases(isolate);
   }
 }
 
 void RecordReplayGCRelease::WillBeDestroyed() {
-  v8::replayio::RemoveReplayGCPollParticipant(isolate_, this);
-  releases_.clear();
-  collected_.clear();
-}
-
-void RecordReplayGCRelease::Poll() {
-  // A release can reach ForcePoll(), whose poll does nothing on both sides.
-  if (polling_) {
-    return;
-  }
-  base::AutoReset<bool> polling(&polling_, true);
-  Vector<int> ids;
-  ids.swap(collected_);
-  ids.resize(base::checked_cast<wtf_size_t>(
-      recordreplay::RecordReplayValue("GC releases", ids.size())));
-  recordreplay::RecordReplayBytes("GC releases", ids.data(),
-                                  ids.size() * sizeof(int));
-
-  for (int id : ids) {
-    auto it = releases_.find(id);
-    if (it == releases_.end()) {
-      continue;
-    }
-    Release release = std::move(it->value);
-    releases_.erase(it);
-    std::move(release.release).Run();
-  }
+  v8::replayio::ClearReplayGCReleases(isolate_);
 }
 
 }  // namespace blink
