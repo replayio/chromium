@@ -64,7 +64,11 @@ class MappingTable {
   }
 
  private:
-  base::Lock lock_;
+  // [RecordReplay] Ordered, because Remove() drops a mapping's last reference
+  // while holding it, which takes the ordered ObjectBase reference count lock.
+  // Threads would otherwise get this lock in a different order when replaying
+  // and wait on each other for good.
+  base::Lock lock_{"MappingTable.lock_"};
   std::map<void*, scoped_refptr<ipcz_driver::SharedBufferMapping>> mappings_
       GUARDED_BY(lock_);
 };
