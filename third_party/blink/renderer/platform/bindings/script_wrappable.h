@@ -141,13 +141,16 @@ class PLATFORM_EXPORT ScriptWrappable : public v8::Object::Wrappable {
   bool RecordReplayKeepWrapper() const { return record_replay_keep_wrapper_; }
   void SetRecordReplayKeepWrapper() { record_replay_keep_wrapper_ = true; }
 
-  // Returns whether |script_state| is the main world realm of a local root
-  // frame's current window. When recording or replaying, the wrappers of
-  // objects other than nodes can only be dropped in one such realm, and are
-  // created there again (see ScriptWrappable::AssociateWithWrapper).
+  // When recording or replaying, the wrappers of objects other than nodes can
+  // only be dropped in one page realm, and are created there again (see
+  // ScriptWrappable::AssociateWithWrapper). Core supplies whether a realm is
+  // the main world realm of a local root frame's current window, and whether
+  // one realm's origin can access another's, without side effects.
   using RecordReplayIsPageRealmFunction = bool (*)(ScriptState*);
-  static void SetRecordReplayIsPageRealmFunction(
-      RecordReplayIsPageRealmFunction);
+  using RecordReplayCanAccessRealmFunction = bool (*)(ScriptState* accessing,
+                                                      ScriptState* target);
+  static void SetRecordReplayRealmFunctions(RecordReplayIsPageRealmFunction,
+                                            RecordReplayCanAccessRealmFunction);
 
  protected:
   ScriptWrappable() {

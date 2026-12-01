@@ -3046,19 +3046,28 @@ static Document& RecordReplayHomeDocument(const Node& node) {
 }
 
 // Returns the script state for node wrappers in the world of |script_state|:
-// that of the home document's wrapper there, or of its window's frame without
-// one. Returns null when there is neither, for |script_state| itself.
+// that of the home document's wrapper there, setting |anchored|, or in the
+// main world without one, that of the document's frame. Returns null when
+// there is neither, for |script_state| itself.
 static ScriptState* RecordReplayNodeWrapperScriptState(
     const Node& node,
-    ScriptState* script_state) {
+    ScriptState* script_state,
+    bool* anchored) {
+  *anchored = false;
   v8::Isolate* isolate = script_state->GetIsolate();
   Document& document = RecordReplayHomeDocument(node);
   v8::Local<v8::Object> document_wrapper;
   if (&document != &node &&
       DOMDataStore::GetWrapper(script_state, &document)
           .ToLocal(&document_wrapper)) {
+    *anchored = true;
     return ScriptState::From(
         isolate, document_wrapper->GetCreationContextChecked(isolate));
+  }
+  // Other worlds' window proxies are created on demand, which this must not
+  // do.
+  if (!script_state->World().IsMainWorld()) {
+    return nullptr;
   }
   auto* window = DynamicTo<LocalDOMWindow>(document.GetExecutionContext());
   LocalFrame* frame = window ? window->GetFrame() : nullptr;
@@ -3073,8 +3082,10 @@ static ScriptState* RecordReplayNodeWrapperScriptState(
 
 v8::Local<v8::Value> Node::Wrap(ScriptState* script_state) {
   if (recordreplay::IsRecordingOrReplaying("wrapper-realms")) {
+    bool anchored;
     if (ScriptState* node_script_state =
-            RecordReplayNodeWrapperScriptState(*this, script_state)) {
+            RecordReplayNodeWrapperScriptState(*this, script_state,
+                                               &anchored)) {
       script_state = node_script_state;
     }
   }
@@ -3088,9 +3099,12 @@ v8::Local<v8::Object> Node::AssociateWithWrapper(
   if (recordreplay::IsRecordingOrReplaying("wrapper-realms")) {
     ScriptState* script_state =
         ScriptState::From(isolate, wrapper->GetCreationContextChecked(isolate));
-    if (IsA<Document>(this) ||
-        RecordReplayNodeWrapperScriptState(*this, script_state) !=
-            script_state) {
+    // A wrapper that isn't anchored on its home document's wrapper is kept,
+    // because that document's frame can go away before a new one is created.
+    bool anchored;
+    if (RecordReplayNodeWrapperScriptState(*this, script_state, &anchored) !=
+            script_state ||
+        !anchored) {
       SetRecordReplayKeepWrapper();
     }
   }
@@ -3099,16 +3113,24 @@ v8::Local<v8::Object> Node::AssociateWithWrapper(
 }
 
 // static
+bool Node::RecordReplayCanAccessRealm(ScriptState* accessing,
+                                      ScriptState* target) {
+  ExecutionContext* accessing_context = ExecutionContext::From(accessing);
+  ExecutionContext* target_context = ExecutionContext::From(target);
+  return accessing_context && target_context &&
+         accessing_context->GetSecurityOrigin()->CanAccess(
+             target_context->GetSecurityOrigin());
+}
+
+// static
 bool Node::RecordReplayIsPageRealm(ScriptState* script_state) {
   auto* window =
       DynamicTo<LocalDOMWindow>(ExecutionContext::From(script_state));
   LocalFrame* frame = window ? window->GetFrame() : nullptr;
-  // A page in the back/forward cache stops being the page realm, so that the
-  // page that replaced it can drop its wrappers.
-  return frame && frame->IsLocalRoot() &&
-         script_state->World().IsMainWorld() &&
-         !(frame->GetPage()->GetPageLifecycleState() &&
-           frame->GetPage()->GetPageLifecycleState()->is_in_back_forward_cache);
+  // A page in the back/forward cache stays the page realm, because it can be
+  // restored. Until it is evicted, the page that replaced it in the same
+  // renderer keeps its wrappers.
+  return frame && frame->IsLocalRoot() && script_state->World().IsMainWorld();
 }
 
 const AtomicString& Node::InterfaceName() const {

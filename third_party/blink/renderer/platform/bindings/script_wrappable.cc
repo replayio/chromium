@@ -46,11 +46,15 @@ v8::Local<v8::Value> ScriptWrappable::ToV8(
 
 static ScriptWrappable::RecordReplayIsPageRealmFunction
     g_record_replay_is_page_realm_function = nullptr;
+static ScriptWrappable::RecordReplayCanAccessRealmFunction
+    g_record_replay_can_access_realm_function = nullptr;
 
 // static
-void ScriptWrappable::SetRecordReplayIsPageRealmFunction(
-    RecordReplayIsPageRealmFunction function) {
-  g_record_replay_is_page_realm_function = function;
+void ScriptWrappable::SetRecordReplayRealmFunctions(
+    RecordReplayIsPageRealmFunction is_page_realm,
+    RecordReplayCanAccessRealmFunction can_access_realm) {
+  g_record_replay_is_page_realm_function = is_page_realm;
+  g_record_replay_can_access_realm_function = can_access_realm;
 }
 
 static bool RecordReplayWrapperRealmsEnabled() {
@@ -60,9 +64,8 @@ static bool RecordReplayWrapperRealmsEnabled() {
 
 // The page realm whose wrappers of objects other than nodes can be dropped:
 // the first local root frame realm such a wrapper is created in, replaced once
-// it is no longer one by the next. A requester that isn't known to have access
-// without a full access check, which can count use counters, gets the wrapper
-// in its own realm, and that wrapper is kept.
+// it is no longer one by the next. A requester whose origin can't access it
+// gets the wrapper in its own realm, and that wrapper is kept.
 static Persistent<ScriptState>& RecordReplayPageRealm() {
   DEFINE_STATIC_LOCAL(Persistent<ScriptState>, page_realm, ());
   return page_realm;
@@ -78,8 +81,7 @@ v8::Local<v8::Value> ScriptWrappable::Wrap(ScriptState* script_state) {
       RecordReplayWrapperRealmsEnabled()) {
     ScriptState* page_realm = RecordReplayPageRealm().Get();
     if (page_realm && page_realm->ContextIsValid() &&
-        script_state->GetContext()->GetSecurityToken()->StrictEquals(
-            page_realm->GetContext()->GetSecurityToken())) {
+        g_record_replay_can_access_realm_function(script_state, page_realm)) {
       script_state = page_realm;
     }
   }
