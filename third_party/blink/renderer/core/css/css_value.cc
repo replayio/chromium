@@ -706,13 +706,13 @@ uint32_t CSSValue::Hash() const {
     case kRepeatClass:
     case kUnresolvedColorClass:
     case kTriggerAttachmentClass:
+      if (recordreplay::IsRecordingOrReplaying("pointer-ids")) {
+        return HashInts(GetClassType(), RecordReplayContentHash(*this));
+      }
       // For rare or complicated CSSValue types, we simply use the pointer value
       // as hash; it will definitely give false negatives, but those are fine.
       // The lower 32 bits should be fine, as we live inside a 4G Oilpan cage
       // anyway.
-      if (recordreplay::IsRecordingOrReplaying("pointer-ids")) {
-        return HashInts(GetClassType(), RecordReplayContentHash(*this));
-      }
       return static_cast<unsigned>(reinterpret_cast<uintptr_t>(this));
   }
 }
