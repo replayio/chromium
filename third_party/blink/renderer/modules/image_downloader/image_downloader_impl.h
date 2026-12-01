@@ -7,6 +7,7 @@
 
 #include "third_party/blink/public/mojom/image_downloader/image_downloader.mojom-blink.h"
 #include "third_party/blink/renderer/core/execution_context/execution_context_lifecycle_observer.h"
+#include "third_party/blink/renderer/platform/heap/self_keep_alive.h"
 #include "third_party/blink/renderer/platform/mojo/heap_mojo_receiver.h"
 #include "third_party/blink/renderer/platform/mojo/heap_mojo_wrapper_mode.h"
 #include "third_party/blink/renderer/platform/supplementable.h"
@@ -110,6 +111,14 @@ class ImageDownloaderImpl final : public GarbageCollected<ImageDownloaderImpl>,
                    ImageDownloaderImpl,
                    HeapMojoWrapperMode::kForceWithoutContextObserver>
       receiver_;
+
+  // [RecordReplay] Nothing resets |receiver_| when its frame goes away, so its
+  // pipe closes either when the browser disconnects, which runs Dispose(), or
+  // when the GC collects this supplement, whichever comes first. After a GC
+  // closed it, the disconnect runs no handler at all. GC timing differs between
+  // a recording and its replay, so while recording or replaying this stays
+  // alive until Dispose().
+  SelfKeepAlive<ImageDownloaderImpl> replay_strong_self_{{}};
 };
 
 }  // namespace blink

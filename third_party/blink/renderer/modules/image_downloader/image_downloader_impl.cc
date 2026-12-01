@@ -31,6 +31,7 @@
 #include "ui/gfx/geometry/size.h"
 
 #include "base/json/json_writer.h"
+#include "base/record_replay.h"
 
 namespace {
 
@@ -178,6 +179,10 @@ void ImageDownloaderImpl::CreateMojoService(
                  GetSupplementable()->GetTaskRunner(TaskType::kNetworking));
   receiver_.set_disconnect_handler(
       BindOnce(&ImageDownloaderImpl::Dispose, WrapWeakPersistent(this)));
+  if (recordreplay::IsRecordingOrReplaying("leak-references",
+                                           "ImageDownloaderImpl")) {
+    replay_strong_self_ = this;
+  }
 }
 
 // ImageDownloader methods:
@@ -287,6 +292,7 @@ void ImageDownloaderImpl::DidDownloadImage(uint32_t max_image_size,
 
 void ImageDownloaderImpl::Dispose() {
   receiver_.reset();
+  replay_strong_self_.Clear();
 }
 
 void ImageDownloaderImpl::FetchImage(const KURL& image_url,
