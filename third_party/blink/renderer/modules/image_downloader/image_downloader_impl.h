@@ -112,12 +112,14 @@ class ImageDownloaderImpl final : public GarbageCollected<ImageDownloaderImpl>,
                    HeapMojoWrapperMode::kForceWithoutContextObserver>
       receiver_;
 
-  // [RecordReplay] Nothing resets |receiver_| when its frame goes away, so its
-  // pipe closes either when the browser disconnects, which runs Dispose(), or
-  // when the GC collects this supplement, whichever comes first. After a GC
-  // closed it, the disconnect runs no handler at all. GC timing differs between
-  // a recording and its replay, so while recording or replaying this stays
-  // alive until Dispose().
+  // [RecordReplay] Nothing resets |receiver_| when its frame detaches and drops
+  // its supplements, so its pipe closes either when the browser disconnects,
+  // which runs Dispose(), or when the GC collects this supplement, whichever
+  // comes first. After a GC closed it, the disconnect runs no handler at all.
+  // GC timing differs between a recording and its replay, so while recording or
+  // replaying this stays alive until Dispose(). A disconnect that arrives after
+  // the detached frame's task queue shut down never runs Dispose(), which keeps
+  // this and its frame alive until shutdown, the same way on both sides.
   SelfKeepAlive<ImageDownloaderImpl> replay_strong_self_{{}};
 };
 
