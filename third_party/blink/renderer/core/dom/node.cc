@@ -3020,9 +3020,9 @@ Element* Node::EnclosingLinkEventParentOrSelf() const {
 // realm of its home document's wrapper instead (see
 // RecordReplayNodeWrapperScriptState). The home document is the node document,
 // or for a node adopted from a document of another or a detached window, the
-// first such document. Document wrappers, and node wrappers that could be
-// created again in another realm, are never dropped. An adopted node keeps its
-// first document, and that document's realm, alive.
+// first such document. The wrapper of a window's document, and node wrappers
+// that could be created again in another realm, are never dropped. An adopted
+// node keeps its first document, and that document's realm, alive.
 using RecordReplayAdoptedNodeDocumentMap =
     GCedHeapHashMap<WeakMember<Node>, Member<Document>>;
 static RecordReplayAdoptedNodeDocumentMap& RecordReplayAdoptedNodeDocuments() {
@@ -3046,9 +3046,9 @@ static Document& RecordReplayHomeDocument(const Node& node) {
 }
 
 // Returns the script state for node wrappers in the world of |script_state|:
-// that of the home document's wrapper there, or without one, of the wrapper of
-// its window's document (the realm a template's or DOMParser's document would
-// get), setting |anchored|. In the main world it falls back to the realm of
+// that of the home document's wrapper there, or without one, in the main
+// world, of the wrapper of its window's document (the realm a template's or
+// DOMParser's document would get), setting |anchored|. In the main world it falls back to the realm of
 // the document's frame. Returns null when there is none, for |script_state|
 // itself.
 static ScriptState* RecordReplayNodeWrapperScriptState(
@@ -3059,7 +3059,11 @@ static ScriptState* RecordReplayNodeWrapperScriptState(
   v8::Isolate* isolate = script_state->GetIsolate();
   Document& document = RecordReplayHomeDocument(node);
   auto* window = DynamicTo<LocalDOMWindow>(document.GetExecutionContext());
-  for (Document* anchor : {&document, window ? window->document() : nullptr}) {
+  // Only the main world creates a wrapper for each document a window gets.
+  Document* window_document = window && script_state->World().IsMainWorld()
+                                  ? window->document()
+                                  : nullptr;
+  for (Document* anchor : {&document, window_document}) {
     v8::Local<v8::Object> anchor_wrapper;
     if (anchor && anchor != &node &&
         DOMDataStore::GetWrapper(script_state, anchor)
