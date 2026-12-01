@@ -7,6 +7,7 @@
 #include "third_party/blink/renderer/platform/bindings/dom_data_store.h"
 #include "third_party/blink/renderer/platform/bindings/script_state.h"
 #include "third_party/blink/renderer/platform/bindings/v8_dom_wrapper.h"
+#include "third_party/blink/renderer/platform/heap/persistent.h"
 #include "third_party/blink/renderer/platform/heap/visitor.h"
 #include "third_party/blink/renderer/platform/wtf/size_assertions.h"
 #include "third_party/blink/renderer/platform/wtf/wtf.h"
@@ -43,31 +44,39 @@ v8::Local<v8::Value> ScriptWrappable::ToV8(
   return Wrap(script_state);
 }
 
-static ScriptWrappable::RecordReplayPageRealmFunction
-    g_record_replay_page_realm_function = nullptr;
+static ScriptWrappable::RecordReplayIsPageRealmFunction
+    g_record_replay_is_page_realm_function = nullptr;
 
 // static
-void ScriptWrappable::SetRecordReplayPageRealmFunction(
-    RecordReplayPageRealmFunction function) {
-  g_record_replay_page_realm_function = function;
+void ScriptWrappable::SetRecordReplayIsPageRealmFunction(
+    RecordReplayIsPageRealmFunction function) {
+  g_record_replay_is_page_realm_function = function;
 }
 
 static bool RecordReplayWrapperRealmsEnabled() {
-  return g_record_replay_page_realm_function && IsMainThread() &&
+  return g_record_replay_is_page_realm_function && IsMainThread() &&
          recordreplay::IsRecordingOrReplaying("wrapper-realms");
+}
+
+// The page realm whose wrappers of objects other than nodes can be dropped:
+// the first outermost main frame realm such a wrapper is created in, replaced
+// once it is no longer one by the next.
+static Persistent<ScriptState>& RecordReplayPageRealm() {
+  DEFINE_STATIC_LOCAL(Persistent<ScriptState>, page_realm, ());
+  return page_realm;
 }
 
 v8::Local<v8::Value> ScriptWrappable::Wrap(ScriptState* script_state) {
   // A missing wrapper is created in the realm of whatever hands the object
   // out, which after a minor GC dropped the old wrapper could be another realm
-  // than the one it had. Only wrappers in the page's realm can be dropped, so
+  // than the one it had. Only wrappers in the page realm can be dropped, so
   // they are created there again.
   if (record_replay_page_realm_wrapper_ &&
       script_state->World().IsMainWorld() &&
       RecordReplayWrapperRealmsEnabled()) {
-    if (ScriptState* page_script_state =
-            g_record_replay_page_realm_function(script_state)) {
-      script_state = page_script_state;
+    ScriptState* page_realm = RecordReplayPageRealm().Get();
+    if (page_realm && page_realm->ContextIsValid()) {
+      script_state = page_realm;
     }
   }
 
@@ -86,19 +95,26 @@ v8::Local<v8::Object> ScriptWrappable::AssociateWithWrapper(
     const WrapperTypeInfo* wrapper_type_info,
     v8::Local<v8::Object> wrapper) {
   // Nodes find their realm themselves (see Node::AssociateWithWrapper). Any
-  // other wrapper a minor GC drops would be created again in the page's realm,
-  // so a wrapper in another realm or world is kept instead. Wrappers that
-  // replay-only code creates are left as they would be without recording.
+  // other wrapper a minor GC drops would be created again in the page realm,
+  // so a wrapper in another realm or world is kept instead. Replay-only code
+  // never picks the page realm, which would change it for the replay only.
   if (wrapper_type_info->wrapper_class_id != WrapperTypeInfo::kNodeClassId &&
-      RecordReplayWrapperRealmsEnabled() &&
-      !recordreplay::AreEventsDisallowed()) {
+      RecordReplayWrapperRealmsEnabled()) {
     v8::Local<v8::Context> context;
     ScriptState* script_state =
         wrapper->GetCreationContext(isolate).ToLocal(&context)
             ? ScriptState::MaybeFrom(isolate, context)
             : nullptr;
+    Persistent<ScriptState>& page_realm = RecordReplayPageRealm();
     if (script_state && script_state->World().IsMainWorld() &&
-        g_record_replay_page_realm_function(script_state) == script_state) {
+        script_state != page_realm.Get() &&
+        g_record_replay_is_page_realm_function(script_state) &&
+        (!page_realm ||
+         !g_record_replay_is_page_realm_function(page_realm.Get())) &&
+        !recordreplay::AreEventsDisallowed()) {
+      page_realm = script_state;
+    }
+    if (script_state && script_state == page_realm.Get()) {
       record_replay_page_realm_wrapper_ = true;
     } else {
       record_replay_keep_wrapper_ = true;

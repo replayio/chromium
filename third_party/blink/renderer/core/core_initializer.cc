@@ -171,8 +171,8 @@ void CoreInitializer::Initialize() {
 
   BindingSecurity::Init();
 
-  ScriptWrappable::SetRecordReplayPageRealmFunction(
-      &Node::RecordReplayPageRealm);
+  ScriptWrappable::SetRecordReplayIsPageRealmFunction(
+      &Node::RecordReplayIsPageRealm);
 
   TimeZoneController::Init();
 

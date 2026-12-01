@@ -1026,8 +1026,8 @@ class CORE_EXPORT Node : public EventTarget {
       const WrapperTypeInfo*,
       v8::Local<v8::Object> wrapper) override;
 
-  // See ScriptWrappable::SetRecordReplayPageRealmFunction.
-  static ScriptState* RecordReplayPageRealm(ScriptState*);
+  // See ScriptWrappable::SetRecordReplayIsPageRealmFunction.
+  static bool RecordReplayIsPageRealm(ScriptState*);
 
   void RemoveAllEventListeners() override;
   void RemoveAllEventListenersRecursively();

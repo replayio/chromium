@@ -3020,6 +3020,7 @@ Element* Node::EnclosingLinkEventParentOrSelf() const {
 // realm of its home document's wrapper instead: its node document, or for a
 // node adopted from a document with another context, the first such document.
 // Document wrappers, and node wrappers in any other realm, are never dropped.
+// An adopted node keeps its first document, and that document's realm, alive.
 using RecordReplayAdoptedNodeDocumentMap =
     GCedHeapHashMap<WeakMember<Node>, Member<Document>>;
 static RecordReplayAdoptedNodeDocumentMap& RecordReplayAdoptedNodeDocuments() {
@@ -3079,8 +3080,7 @@ v8::Local<v8::Object> Node::AssociateWithWrapper(
     v8::Isolate* isolate,
     const WrapperTypeInfo* wrapper_type_info,
     v8::Local<v8::Object> wrapper) {
-  if (recordreplay::IsRecordingOrReplaying("wrapper-realms") &&
-      !recordreplay::AreEventsDisallowed()) {
+  if (recordreplay::IsRecordingOrReplaying("wrapper-realms")) {
     ScriptState* script_state =
         ScriptState::From(isolate, wrapper->GetCreationContextChecked(isolate));
     if (IsA<Document>(this) ||
@@ -3094,23 +3094,12 @@ v8::Local<v8::Object> Node::AssociateWithWrapper(
 }
 
 // static
-ScriptState* Node::RecordReplayPageRealm(ScriptState* script_state) {
+bool Node::RecordReplayIsPageRealm(ScriptState* script_state) {
   auto* window =
       DynamicTo<LocalDOMWindow>(ExecutionContext::From(script_state));
   LocalFrame* frame = window ? window->GetFrame() : nullptr;
-  if (!frame) {
-    return nullptr;
-  }
-  auto* top = DynamicTo<LocalFrame>(frame->Tree().Top());
-  if (!top || !top->IsOutermostMainFrame()) {
-    return nullptr;
-  }
-  v8::Local<v8::Context> context =
-      top->WindowProxyMaybeUninitialized(script_state->World())
-          ->ContextIfInitialized();
-  return context.IsEmpty()
-             ? nullptr
-             : ScriptState::From(script_state->GetIsolate(), context);
+  return frame && frame->IsOutermostMainFrame() &&
+         script_state->World().IsMainWorld();
 }
 
 const AtomicString& Node::InterfaceName() const {
@@ -3163,12 +3152,15 @@ void Node::DidMoveToNewDocument(Document& old_document) {
   TreeScopeAdopter::EnsureDidMoveToNewDocumentWasCalled(old_document);
 
   // Wrappers keep the realm of the document the node was in first. Documents
-  // of detached frames have no context, but their wrappers' realms differ.
-  if (recordreplay::IsRecordingOrReplaying("wrapper-realms") &&
-      (!old_document.GetExecutionContext() ||
-       old_document.GetExecutionContext() !=
-           GetDocument().GetExecutionContext())) {
-    RecordReplayAdoptedNodeDocuments().insert(this, &old_document);
+  // of a detached window can have wrappers in different realms, because the
+  // window has no realm for them.
+  if (recordreplay::IsRecordingOrReplaying("wrapper-realms")) {
+    auto* old_window =
+        DynamicTo<LocalDOMWindow>(old_document.GetExecutionContext());
+    if (!old_window || !old_window->GetFrame() ||
+        old_window != GetDocument().GetExecutionContext()) {
+      RecordReplayAdoptedNodeDocuments().insert(this, &old_document);
+    }
   }
   DCHECK_NE(&GetDocument(), &old_document);
 

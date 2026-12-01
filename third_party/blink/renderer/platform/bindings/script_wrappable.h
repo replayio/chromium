@@ -141,16 +141,22 @@ class PLATFORM_EXPORT ScriptWrappable : public v8::Object::Wrappable {
   bool RecordReplayKeepWrapper() const { return record_replay_keep_wrapper_; }
   void SetRecordReplayKeepWrapper() { record_replay_keep_wrapper_ = true; }
 
-  // When recording or replaying, returns the main world realm of the
-  // outermost main frame of the page |script_state| belongs to, or null. The
-  // wrappers of objects other than nodes can only be dropped in that realm,
-  // and are created there again (see ScriptWrappable::AssociateWithWrapper).
-  using RecordReplayPageRealmFunction = ScriptState* (*)(ScriptState*);
-  static void SetRecordReplayPageRealmFunction(RecordReplayPageRealmFunction);
+  // Returns whether |script_state| is the main world realm of an outermost
+  // main frame's current window. When recording or replaying, the wrappers of
+  // objects other than nodes can only be dropped in one such realm, and are
+  // created there again (see ScriptWrappable::AssociateWithWrapper).
+  using RecordReplayIsPageRealmFunction = bool (*)(ScriptState*);
+  static void SetRecordReplayIsPageRealmFunction(
+      RecordReplayIsPageRealmFunction);
 
  protected:
   ScriptWrappable() {
-    record_replay_id_ = recordreplay::NewIdAnyThread("ScriptWrappable");
+    int id = recordreplay::NewIdAnyThread("ScriptWrappable");
+    record_replay_id_ = id;
+    // Ids past the bit field's range wrap around, but must not become zero.
+    if (id && !record_replay_id_) {
+      record_replay_id_ = 1;
+    }
   }
 
  private:
