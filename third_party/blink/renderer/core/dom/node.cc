@@ -3017,9 +3017,11 @@ Element* Node::EnclosingLinkEventParentOrSelf() const {
 // so an object whose wrapper a minor GC dropped gets the prototypes of the
 // realm that asks for it next. Minor GCs happen at different points when
 // replaying, so when recording or replaying a node's wrapper is created in the
-// realm of its home document's wrapper instead: its node document, or for a
-// node adopted from a document with another context, the first such document.
-// Document wrappers, and node wrappers in any other realm, are never dropped.
+// realm of its home document's wrapper instead, or of that document's frame
+// before it has one. The home document is the node document, or for a node
+// adopted from a document of another or a detached window, the first such
+// document. Document wrappers, and node wrappers in any other realm, are never
+// dropped.
 // An adopted node keeps its first document, and that document's realm, alive.
 using RecordReplayAdoptedNodeDocumentMap =
     GCedHeapHashMap<WeakMember<Node>, Member<Document>>;
@@ -3043,18 +3045,20 @@ static Document& RecordReplayHomeDocument(const Node& node) {
   return node.GetDocument();
 }
 
-// Returns the script state for node wrappers in the world of |script_state|,
-// or null when it is |script_state| itself because the node is a document
-// whose window has no frame or context there.
+// Returns the script state for node wrappers in the world of |script_state|:
+// that of the home document's wrapper there, or of its window's frame without
+// one. Returns null when there is neither, for |script_state| itself.
 static ScriptState* RecordReplayNodeWrapperScriptState(
     const Node& node,
     ScriptState* script_state) {
   v8::Isolate* isolate = script_state->GetIsolate();
   Document& document = RecordReplayHomeDocument(node);
-  if (&document != &node) {
-    v8::Local<v8::Value> wrapper = document.ToV8(script_state);
+  v8::Local<v8::Object> document_wrapper;
+  if (&document != &node &&
+      DOMDataStore::GetWrapper(script_state, &document)
+          .ToLocal(&document_wrapper)) {
     return ScriptState::From(
-        isolate, wrapper.As<v8::Object>()->GetCreationContextChecked(isolate));
+        isolate, document_wrapper->GetCreationContextChecked(isolate));
   }
   auto* window = DynamicTo<LocalDOMWindow>(document.GetExecutionContext());
   LocalFrame* frame = window ? window->GetFrame() : nullptr;
@@ -3099,7 +3103,12 @@ bool Node::RecordReplayIsPageRealm(ScriptState* script_state) {
   auto* window =
       DynamicTo<LocalDOMWindow>(ExecutionContext::From(script_state));
   LocalFrame* frame = window ? window->GetFrame() : nullptr;
-  return frame && frame->IsLocalRoot() && script_state->World().IsMainWorld();
+  // A page in the back/forward cache stops being the page realm, so that the
+  // page that replaced it can drop its wrappers.
+  return frame && frame->IsLocalRoot() &&
+         script_state->World().IsMainWorld() &&
+         !(frame->GetPage()->GetPageLifecycleState() &&
+           frame->GetPage()->GetPageLifecycleState()->is_in_back_forward_cache);
 }
 
 const AtomicString& Node::InterfaceName() const {
