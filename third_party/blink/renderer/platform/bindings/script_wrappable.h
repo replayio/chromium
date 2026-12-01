@@ -141,8 +141,8 @@ class PLATFORM_EXPORT ScriptWrappable : public v8::Object::Wrappable {
   bool RecordReplayKeepWrapper() const { return record_replay_keep_wrapper_; }
   void SetRecordReplayKeepWrapper() { record_replay_keep_wrapper_ = true; }
 
-  // Returns whether |script_state| is the main world realm of an outermost
-  // main frame's current window. When recording or replaying, the wrappers of
+  // Returns whether |script_state| is the main world realm of a local root
+  // frame's current window. When recording or replaying, the wrappers of
   // objects other than nodes can only be dropped in one such realm, and are
   // created there again (see ScriptWrappable::AssociateWithWrapper).
   using RecordReplayIsPageRealmFunction = bool (*)(ScriptState*);

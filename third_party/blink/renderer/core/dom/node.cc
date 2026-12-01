@@ -3031,9 +3031,10 @@ static RecordReplayAdoptedNodeDocumentMap& RecordReplayAdoptedNodeDocuments() {
 }
 
 static Document& RecordReplayHomeDocument(const Node& node) {
+  // Nodes that replay-only code creates have no id, which hashing them needs.
   RecordReplayAdoptedNodeDocumentMap& adopted =
       RecordReplayAdoptedNodeDocuments();
-  if (!adopted.empty()) {
+  if (!adopted.empty() && node.RecordReplayId()) {
     auto it = adopted.find(const_cast<Node*>(&node));
     if (it != adopted.end()) {
       return *it->value;
@@ -3098,8 +3099,7 @@ bool Node::RecordReplayIsPageRealm(ScriptState* script_state) {
   auto* window =
       DynamicTo<LocalDOMWindow>(ExecutionContext::From(script_state));
   LocalFrame* frame = window ? window->GetFrame() : nullptr;
-  return frame && frame->IsOutermostMainFrame() &&
-         script_state->World().IsMainWorld();
+  return frame && frame->IsLocalRoot() && script_state->World().IsMainWorld();
 }
 
 const AtomicString& Node::InterfaceName() const {
@@ -3154,7 +3154,8 @@ void Node::DidMoveToNewDocument(Document& old_document) {
   // Wrappers keep the realm of the document the node was in first. Documents
   // of a detached window can have wrappers in different realms, because the
   // window has no realm for them.
-  if (recordreplay::IsRecordingOrReplaying("wrapper-realms")) {
+  if (recordreplay::IsRecordingOrReplaying("wrapper-realms") &&
+      RecordReplayId()) {
     auto* old_window =
         DynamicTo<LocalDOMWindow>(old_document.GetExecutionContext());
     if (!old_window || !old_window->GetFrame() ||

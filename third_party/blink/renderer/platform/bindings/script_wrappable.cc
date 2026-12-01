@@ -4,6 +4,7 @@
 
 #include "third_party/blink/renderer/platform/bindings/script_wrappable.h"
 
+#include "third_party/blink/renderer/platform/bindings/binding_security_for_platform.h"
 #include "third_party/blink/renderer/platform/bindings/dom_data_store.h"
 #include "third_party/blink/renderer/platform/bindings/script_state.h"
 #include "third_party/blink/renderer/platform/bindings/v8_dom_wrapper.h"
@@ -59,8 +60,9 @@ static bool RecordReplayWrapperRealmsEnabled() {
 }
 
 // The page realm whose wrappers of objects other than nodes can be dropped:
-// the first outermost main frame realm such a wrapper is created in, replaced
-// once it is no longer one by the next.
+// the first local root frame realm such a wrapper is created in, replaced once
+// it is no longer one by the next. A requester that can't access it gets the
+// wrapper in its own realm, and that wrapper is kept.
 static Persistent<ScriptState>& RecordReplayPageRealm() {
   DEFINE_STATIC_LOCAL(Persistent<ScriptState>, page_realm, ());
   return page_realm;
@@ -75,7 +77,9 @@ v8::Local<v8::Value> ScriptWrappable::Wrap(ScriptState* script_state) {
       script_state->World().IsMainWorld() &&
       RecordReplayWrapperRealmsEnabled()) {
     ScriptState* page_realm = RecordReplayPageRealm().Get();
-    if (page_realm && page_realm->ContextIsValid()) {
+    if (page_realm && page_realm->ContextIsValid() &&
+        BindingSecurityForPlatform::ShouldAllowAccessToV8Context(
+            script_state->GetContext(), page_realm->GetContext())) {
       script_state = page_realm;
     }
   }
