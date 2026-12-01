@@ -31,7 +31,6 @@
 
 #include "third_party/blink/public/common/dom/dom_node_id.h"
 #include "third_party/blink/public/mojom/input/focus_type.mojom-blink.h"
-#include "third_party/blink/renderer/bindings/core/v8/binding_security.h"
 #include "third_party/blink/renderer/bindings/core/v8/local_window_proxy.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_get_root_node_options.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_union_node_string_trustedscript.h"
@@ -3014,76 +3013,63 @@ Element* Node::EnclosingLinkEventParentOrSelf() const {
   return nullptr;
 }
 
-// A missing wrapper is created in the realm of whatever hands the node out, so
-// a node whose wrapper a minor GC dropped gets the prototypes of the realm that
-// asks for it next. Minor GCs happen at different points when replaying, so
-// node wrappers are created in the realm of the node's document instead, the
-// document it was in before any adoption into another window's document. A
-// wrapper a new one could differ from is never dropped: one in another realm,
-// and one whose realm can go away while the node stays reachable, which is any
-// realm outside an outermost main frame. Nodes of an outermost main frame that
-// another page reaches (an opener or a popup) can still change realms after
-// that frame navigates or closes.
-using RecordReplayAdoptedNodeExecutionContextMap =
-    GCedHeapHashMap<WeakMember<Node>, WeakMember<ExecutionContext>>;
-static RecordReplayAdoptedNodeExecutionContextMap&
-RecordReplayAdoptedNodeExecutionContexts() {
+// A missing wrapper is created in the realm of whatever hands the object out,
+// so an object whose wrapper a minor GC dropped gets the prototypes of the
+// realm that asks for it next. Minor GCs happen at different points when
+// replaying, so when recording or replaying a node's wrapper is created in the
+// realm of its home document's wrapper instead: its node document, or for a
+// node adopted from a document with another context, the first such document.
+// Document wrappers, and node wrappers in any other realm, are never dropped.
+using RecordReplayAdoptedNodeDocumentMap =
+    GCedHeapHashMap<WeakMember<Node>, Member<Document>>;
+static RecordReplayAdoptedNodeDocumentMap& RecordReplayAdoptedNodeDocuments() {
   DEFINE_STATIC_LOCAL(
-      Persistent<RecordReplayAdoptedNodeExecutionContextMap>, map,
-      (MakeGarbageCollected<RecordReplayAdoptedNodeExecutionContextMap>()));
+      Persistent<RecordReplayAdoptedNodeDocumentMap>, map,
+      (MakeGarbageCollected<RecordReplayAdoptedNodeDocumentMap>()));
   return *map;
 }
 
-// Returns the script state for node wrappers in the world of |script_state|,
-// or null when that realm has no usable context or the current context can't
-// access it. |droppable| is set when such wrappers can be dropped.
-static ScriptState* RecordReplayNodeWrapperScriptState(
-    const Node& node,
-    ScriptState* script_state,
-    bool* droppable) {
-  *droppable = false;
-  ExecutionContext* execution_context =
-      node.GetDocument().GetExecutionContext();
-  RecordReplayAdoptedNodeExecutionContextMap& adopted =
-      RecordReplayAdoptedNodeExecutionContexts();
+static Document& RecordReplayHomeDocument(const Node& node) {
+  RecordReplayAdoptedNodeDocumentMap& adopted =
+      RecordReplayAdoptedNodeDocuments();
   if (!adopted.empty()) {
     auto it = adopted.find(const_cast<Node*>(&node));
     if (it != adopted.end()) {
-      execution_context = it->value.Get();
+      return *it->value;
     }
   }
-  auto* window = DynamicTo<LocalDOMWindow>(execution_context);
+  return node.GetDocument();
+}
+
+// Returns the script state for node wrappers in the world of |script_state|,
+// or null when it is |script_state| itself because the node is a document
+// whose window has no frame or context there.
+static ScriptState* RecordReplayNodeWrapperScriptState(
+    const Node& node,
+    ScriptState* script_state) {
+  v8::Isolate* isolate = script_state->GetIsolate();
+  Document& document = RecordReplayHomeDocument(node);
+  if (&document != &node) {
+    v8::Local<v8::Value> wrapper = document.ToV8(script_state);
+    return ScriptState::From(
+        isolate, wrapper.As<v8::Object>()->GetCreationContextChecked(isolate));
+  }
+  auto* window = DynamicTo<LocalDOMWindow>(document.GetExecutionContext());
   LocalFrame* frame = window ? window->GetFrame() : nullptr;
   if (!frame) {
     return nullptr;
   }
-  ScriptState* document_script_state = script_state;
-  if (ExecutionContext::From(script_state) != execution_context) {
-    v8::Isolate* isolate = script_state->GetIsolate();
-    v8::Local<v8::Context> context =
-        frame->WindowProxyMaybeUninitialized(script_state->World())
-            ->ContextIfInitialized();
-    if (context.IsEmpty()) {
-      return nullptr;
-    }
-    document_script_state = ScriptState::From(isolate, context);
-    if (!document_script_state->ContextIsValid() ||
-        !BindingSecurity::ShouldAllowAccessToV8Context(
-            isolate->GetCurrentContext(), context)) {
-      return nullptr;
-    }
-  }
-  *droppable = frame->IsOutermostMainFrame();
-  return document_script_state;
+  v8::Local<v8::Context> context =
+      frame->WindowProxyMaybeUninitialized(script_state->World())
+          ->ContextIfInitialized();
+  return context.IsEmpty() ? nullptr : ScriptState::From(isolate, context);
 }
 
 v8::Local<v8::Value> Node::Wrap(ScriptState* script_state) {
-  if (recordreplay::IsRecordingOrReplaying("node-wrapper-realms")) {
-    bool droppable;
-    if (ScriptState* document_script_state =
-            RecordReplayNodeWrapperScriptState(*this, script_state,
-                                               &droppable)) {
-      script_state = document_script_state;
+  if (recordreplay::IsRecordingOrReplaying("wrapper-realms")) {
+    if (ScriptState* node_script_state =
+            RecordReplayNodeWrapperScriptState(*this, script_state)) {
+      script_state = node_script_state;
     }
   }
   return EventTarget::Wrap(script_state);
@@ -3093,18 +3079,38 @@ v8::Local<v8::Object> Node::AssociateWithWrapper(
     v8::Isolate* isolate,
     const WrapperTypeInfo* wrapper_type_info,
     v8::Local<v8::Object> wrapper) {
-  if (recordreplay::IsRecordingOrReplaying("node-wrapper-realms")) {
+  if (recordreplay::IsRecordingOrReplaying("wrapper-realms") &&
+      !recordreplay::AreEventsDisallowed()) {
     ScriptState* script_state =
         ScriptState::From(isolate, wrapper->GetCreationContextChecked(isolate));
-    bool droppable;
-    if (RecordReplayNodeWrapperScriptState(*this, script_state, &droppable) !=
-            script_state ||
-        !droppable) {
+    if (IsA<Document>(this) ||
+        RecordReplayNodeWrapperScriptState(*this, script_state) !=
+            script_state) {
       SetRecordReplayKeepWrapper();
     }
   }
   return EventTarget::AssociateWithWrapper(isolate, wrapper_type_info,
                                            wrapper);
+}
+
+// static
+ScriptState* Node::RecordReplayPageRealm(ScriptState* script_state) {
+  auto* window =
+      DynamicTo<LocalDOMWindow>(ExecutionContext::From(script_state));
+  LocalFrame* frame = window ? window->GetFrame() : nullptr;
+  if (!frame) {
+    return nullptr;
+  }
+  auto* top = DynamicTo<LocalFrame>(frame->Tree().Top());
+  if (!top || !top->IsOutermostMainFrame()) {
+    return nullptr;
+  }
+  v8::Local<v8::Context> context =
+      top->WindowProxyMaybeUninitialized(script_state->World())
+          ->ContextIfInitialized();
+  return context.IsEmpty()
+             ? nullptr
+             : ScriptState::From(script_state->GetIsolate(), context);
 }
 
 const AtomicString& Node::InterfaceName() const {
@@ -3156,12 +3162,13 @@ void Node::WillMoveToNewDocument(Document& new_document) {
 void Node::DidMoveToNewDocument(Document& old_document) {
   TreeScopeAdopter::EnsureDidMoveToNewDocumentWasCalled(old_document);
 
-  // Wrappers keep the realm of the document the node was in first.
-  if (recordreplay::IsRecordingOrReplaying("node-wrapper-realms") &&
-      old_document.GetExecutionContext() !=
-          GetDocument().GetExecutionContext()) {
-    RecordReplayAdoptedNodeExecutionContexts().insert(
-        this, old_document.GetExecutionContext());
+  // Wrappers keep the realm of the document the node was in first. Documents
+  // of detached frames have no context, but their wrappers' realms differ.
+  if (recordreplay::IsRecordingOrReplaying("wrapper-realms") &&
+      (!old_document.GetExecutionContext() ||
+       old_document.GetExecutionContext() !=
+           GetDocument().GetExecutionContext())) {
+    RecordReplayAdoptedNodeDocuments().insert(this, &old_document);
   }
   DCHECK_NE(&GetDocument(), &old_document);
 

@@ -141,6 +141,13 @@ class PLATFORM_EXPORT ScriptWrappable : public v8::Object::Wrappable {
   bool RecordReplayKeepWrapper() const { return record_replay_keep_wrapper_; }
   void SetRecordReplayKeepWrapper() { record_replay_keep_wrapper_ = true; }
 
+  // When recording or replaying, returns the main world realm of the
+  // outermost main frame of the page |script_state| belongs to, or null. The
+  // wrappers of objects other than nodes can only be dropped in that realm,
+  // and are created there again (see ScriptWrappable::AssociateWithWrapper).
+  using RecordReplayPageRealmFunction = ScriptState* (*)(ScriptState*);
+  static void SetRecordReplayPageRealmFunction(RecordReplayPageRealmFunction);
+
  protected:
   ScriptWrappable() {
     record_replay_id_ = recordreplay::NewIdAnyThread("ScriptWrappable");
@@ -161,9 +168,13 @@ class PLATFORM_EXPORT ScriptWrappable : public v8::Object::Wrappable {
   // ScriptWrappables in many places.
   // Bit fields share the ID's four bytes, so that subclasses don't move their
   // fields out of this class's tail padding.
-  unsigned record_replay_id_ : 31 = 0;
+  unsigned record_replay_id_ : 30 = 0;
 
   unsigned record_replay_keep_wrapper_ : 1 = false;
+
+  // Set for an object other than a node whose wrapper was created in its
+  // page's realm, so that a minor GC may drop it.
+  unsigned record_replay_page_realm_wrapper_ : 1 = false;
 
   friend class DOMDataStore;
 };

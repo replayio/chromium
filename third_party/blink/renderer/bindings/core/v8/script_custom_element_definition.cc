@@ -147,7 +147,7 @@ bool ScriptCustomElementDefinition::RunConstructor(Element& element) {
   // Without a wrapper, the constructor creates one in this definition's realm
   // instead of the element's document's (see Node::Wrap), so the realm would
   // depend on whether a minor GC dropped an earlier wrapper.
-  if (recordreplay::IsRecordingOrReplaying("node-wrapper-realms")) {
+  if (recordreplay::IsRecordingOrReplaying("wrapper-realms")) {
     element.ToV8(script_state_);
   }
 
