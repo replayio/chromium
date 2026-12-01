@@ -3017,12 +3017,12 @@ Element* Node::EnclosingLinkEventParentOrSelf() const {
 // so an object whose wrapper a minor GC dropped gets the prototypes of the
 // realm that asks for it next. Minor GCs happen at different points when
 // replaying, so when recording or replaying a node's wrapper is created in the
-// realm of its home document's wrapper instead, or of that document's frame
-// before it has one. The home document is the node document, or for a node
-// adopted from a document of another or a detached window, the first such
-// document. Document wrappers, and node wrappers in any other realm, are never
-// dropped.
-// An adopted node keeps its first document, and that document's realm, alive.
+// realm of its home document's wrapper instead (see
+// RecordReplayNodeWrapperScriptState). The home document is the node document,
+// or for a node adopted from a document of another or a detached window, the
+// first such document. Document wrappers, and node wrappers that could be
+// created again in another realm, are never dropped. An adopted node keeps its
+// first document, and that document's realm, alive.
 using RecordReplayAdoptedNodeDocumentMap =
     GCedHeapHashMap<WeakMember<Node>, Member<Document>>;
 static RecordReplayAdoptedNodeDocumentMap& RecordReplayAdoptedNodeDocuments() {
@@ -3046,9 +3046,11 @@ static Document& RecordReplayHomeDocument(const Node& node) {
 }
 
 // Returns the script state for node wrappers in the world of |script_state|:
-// that of the home document's wrapper there, setting |anchored|, or in the
-// main world without one, that of the document's frame. Returns null when
-// there is neither, for |script_state| itself.
+// that of the home document's wrapper there, or without one, of the wrapper of
+// its window's document (the realm a template's or DOMParser's document would
+// get), setting |anchored|. In the main world it falls back to the realm of
+// the document's frame. Returns null when there is none, for |script_state|
+// itself.
 static ScriptState* RecordReplayNodeWrapperScriptState(
     const Node& node,
     ScriptState* script_state,
@@ -3056,22 +3058,21 @@ static ScriptState* RecordReplayNodeWrapperScriptState(
   *anchored = false;
   v8::Isolate* isolate = script_state->GetIsolate();
   Document& document = RecordReplayHomeDocument(node);
-  v8::Local<v8::Object> document_wrapper;
-  if (&document != &node &&
-      DOMDataStore::GetWrapper(script_state, &document)
-          .ToLocal(&document_wrapper)) {
-    *anchored = true;
-    return ScriptState::From(
-        isolate, document_wrapper->GetCreationContextChecked(isolate));
+  auto* window = DynamicTo<LocalDOMWindow>(document.GetExecutionContext());
+  for (Document* anchor : {&document, window ? window->document() : nullptr}) {
+    v8::Local<v8::Object> anchor_wrapper;
+    if (anchor && anchor != &node &&
+        DOMDataStore::GetWrapper(script_state, anchor)
+            .ToLocal(&anchor_wrapper)) {
+      *anchored = true;
+      return ScriptState::From(
+          isolate, anchor_wrapper->GetCreationContextChecked(isolate));
+    }
   }
   // Other worlds' window proxies are created on demand, which this must not
   // do.
-  if (!script_state->World().IsMainWorld()) {
-    return nullptr;
-  }
-  auto* window = DynamicTo<LocalDOMWindow>(document.GetExecutionContext());
   LocalFrame* frame = window ? window->GetFrame() : nullptr;
-  if (!frame) {
+  if (!frame || !script_state->World().IsMainWorld()) {
     return nullptr;
   }
   v8::Local<v8::Context> context =
@@ -3099,8 +3100,9 @@ v8::Local<v8::Object> Node::AssociateWithWrapper(
   if (recordreplay::IsRecordingOrReplaying("wrapper-realms")) {
     ScriptState* script_state =
         ScriptState::From(isolate, wrapper->GetCreationContextChecked(isolate));
-    // A wrapper that isn't anchored on its home document's wrapper is kept,
-    // because that document's frame can go away before a new one is created.
+    // A wrapper that isn't anchored on a document wrapper is kept, because the
+    // document's frame can go away before a new one is created. The mark is
+    // per node, so one kept in another world keeps its main world one too.
     bool anchored;
     if (RecordReplayNodeWrapperScriptState(*this, script_state, &anchored) !=
             script_state ||
