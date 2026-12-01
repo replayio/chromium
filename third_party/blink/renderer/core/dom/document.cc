@@ -3372,6 +3372,20 @@ void Document::ScheduleSVGResourceInvalidation(LocalSVGResource& resource) {
 void Document::InvalidatePendingSVGResources() {
   HeapHashSet<Member<LocalSVGResource>> pending_resources;
   svg_resources_needing_invalidation_.swap(pending_resources);
+  // Heap addresses differ between the machine that records and the one that
+  // replays, so when recording or replaying this notifies the resources in the
+  // order they were created rather than in the set's address order.
+  if (recordreplay::IsRecordingOrReplaying("pointer-ids")) {
+    HeapVector<Member<LocalSVGResource>> sorted(pending_resources);
+    std::sort(sorted.begin(), sorted.end(),
+              recordreplay::CompareMemberByPointerId<
+                  Member<LocalSVGResource>>());
+    for (LocalSVGResource* resource : sorted) {
+      resource->NotifyContentChanged();
+    }
+    DCHECK(svg_resources_needing_invalidation_.empty());
+    return;
+  }
   for (LocalSVGResource* resource : pending_resources) {
     resource->NotifyContentChanged();
   }
