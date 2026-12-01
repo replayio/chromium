@@ -376,7 +376,8 @@ bool DOMDataStore::SetWrapperInInlineStorage(
     wrapper = ref.Get(isolate);
     return false;
   }
-  if (wrapper_type_info->SupportsDroppingWrapper()) {
+  if (wrapper_type_info->SupportsDroppingWrapper() &&
+      !object->RecordReplayKeepWrapper()) {
     ref.Reset(isolate, wrapper,
               TraceWrapperV8Reference<v8::Object>::IsDroppable{});
   } else {
@@ -398,7 +399,8 @@ bool DOMDataStore::Set(v8::Isolate* isolate,
         isolate, object, wrapper_type_info, wrapper);
   }
   auto result = wrapper_map_.insert(
-      object, wrapper_type_info->SupportsDroppingWrapper()
+      object, wrapper_type_info->SupportsDroppingWrapper() &&
+                      !object->RecordReplayKeepWrapper()
                   ? TraceWrapperV8Reference<v8::Object>(
                         isolate, wrapper,
                         TraceWrapperV8Reference<v8::Object>::IsDroppable{})

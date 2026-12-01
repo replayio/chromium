@@ -142,8 +142,10 @@ void V8HTMLConstructor::HtmlConstructor(
     }
   }
   const WrapperTypeInfo* wrapper_type = element->GetWrapperTypeInfo();
-  v8::Local<v8::Object> wrapper = V8DOMWrapper::AssociateObjectWithWrapper(
-      isolate, element, wrapper_type, info.This());
+  // Through the virtual, which decides whether a minor GC may drop the
+  // wrapper when recording or replaying (see Node::AssociateWithWrapper).
+  v8::Local<v8::Object> wrapper =
+      element->AssociateWithWrapper(isolate, wrapper_type, info.This());
   // If the element had a wrapper, we now update and return that
   // instead.
   bindings::V8SetReturnValue(info, wrapper);

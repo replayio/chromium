@@ -136,6 +136,11 @@ class PLATFORM_EXPORT ScriptWrappable : public v8::Object::Wrappable {
 
   int RecordReplayId() const { return record_replay_id_; }
 
+  // Set when recording or replaying for an object whose wrapper a minor GC
+  // must not drop, because a new one could be created in another realm.
+  bool RecordReplayKeepWrapper() const { return record_replay_keep_wrapper_; }
+  void SetRecordReplayKeepWrapper() { record_replay_keep_wrapper_ = true; }
+
  protected:
   ScriptWrappable() {
     record_replay_id_ = recordreplay::NewIdAnyThread("ScriptWrappable");
@@ -154,7 +159,11 @@ class PLATFORM_EXPORT ScriptWrappable : public v8::Object::Wrappable {
 
   // A deterministic ID is used for deterministically iterating collections of
   // ScriptWrappables in many places.
-  int record_replay_id_ = 0;
+  // Bit fields share the ID's four bytes, so that subclasses don't move their
+  // fields out of this class's tail padding.
+  unsigned record_replay_id_ : 31 = 0;
+
+  unsigned record_replay_keep_wrapper_ : 1 = false;
 
   friend class DOMDataStore;
 };
