@@ -451,7 +451,8 @@ SiteProcessMap* GetSiteProcessMapForBrowserContext(BrowserContext* context) {
 // (chrome/app/record_replay_main.cc), so the browser reaches the same answer
 // from the same inputs.
 static bool RecordReplayRendererRecords(RenderProcessHost* process) {
-  if (recordreplay::RecordingDisabled() || process->IsPdf()) {
+  if (recordreplay::RecordingDisabled() || process->IsPdf() ||
+      process->IsForTopChromeWebUI() || process->IsRecordReplayPdfViewer()) {
     return false;
   }
   return recordreplay::RecordsAllContent() ||
@@ -1691,6 +1692,13 @@ RenderProcessHost* RenderProcessHostImpl::CreateRenderProcessHost(
     }
     if (site_instance->RecordReplayIsForRecording()) {
       flags |= RenderProcessFlags::kRecordReplayForRecording;
+    }
+    // [RecordReplay] A copy of extension_misc::kPdfExtensionId, which //content
+    // cannot depend on.
+    const GURL& site_url = site_instance->GetSiteInfo().site_url();
+    if (site_url.SchemeIs("chrome-extension") &&
+        site_url.host() == "mhjfbmdgcfjbbpaeojofohoefgiehjai") {
+      flags |= RenderProcessFlags::kRecordReplayPdfViewer;
     }
   }
 
@@ -3773,6 +3781,10 @@ bool RenderProcessHostImpl::IsRecordReplayForRecording() {
   return !!(flags_ & RenderProcessFlags::kRecordReplayForRecording);
 }
 
+bool RenderProcessHostImpl::IsRecordReplayPdfViewer() {
+  return !!(flags_ & RenderProcessFlags::kRecordReplayPdfViewer);
+}
+
 bool RenderProcessHostImpl::ShouldPauseChannelUntilProcessLaunched() {
   if (IsForGuestsOnly()) {
     // GuestView initialization requires WebViewRendererState, which is created
@@ -3858,6 +3870,10 @@ void RenderProcessHostImpl::AppendRendererCommandLine(
 
   if (IsRecordReplayForRecording()) {
     command_line->AppendSwitch("--record-replay-for-recording");
+  }
+
+  if (IsRecordReplayPdfViewer()) {
+    command_line->AppendSwitch("--record-replay-pdf-viewer");
   }
 
 #if BUILDFLAG(IS_WIN)

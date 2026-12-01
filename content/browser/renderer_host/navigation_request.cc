@@ -1174,11 +1174,12 @@ EmbedderIsolationInfo ResolveEmbedderIsolationInfo(
 // to reach the same answer from the same inputs: a run that records all
 // content records every renderer, a recording started from the toolbar marks
 // only the process it records, which reaches that process as
-// RenderProcessFlags::kRecordReplayForRecording, and a pdf renderer records
-// nothing however it was asked for.
+// RenderProcessFlags::kRecordReplayForRecording, and a pdf, pdf viewer or
+// top-chrome WebUI renderer records nothing however it was asked for.
 bool RendererRecords(RenderFrameHostImpl* render_frame_host) {
   RenderProcessHost* process = render_frame_host->GetProcess();
-  if (recordreplay::RecordingDisabled() || process->IsPdf()) {
+  if (recordreplay::RecordingDisabled() || process->IsPdf() ||
+      process->IsForTopChromeWebUI() || process->IsRecordReplayPdfViewer()) {
     return false;
   }
   return recordreplay::RecordsAllContent() ||

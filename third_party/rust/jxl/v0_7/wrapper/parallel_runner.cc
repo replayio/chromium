@@ -9,6 +9,7 @@
 
 #include "base/functional/bind.h"
 #include "base/location.h"
+#include "base/record_replay_ordered_atomic.h"
 #include "base/system/sys_info.h"
 #include "base/task/post_job.h"
 #include "base/task/task_traits.h"
@@ -18,7 +19,7 @@ namespace blink::jxl_rs {
 
 namespace {
 
-void RunTasksUntilDone(std::atomic<size_t>* next_task_index,
+void RunTasksUntilDone(recordreplay::OrderedAtomic<size_t>* next_task_index,
                        size_t num_tasks,
                        void* context,
                        rust::Fn<void(void*, size_t)> task,
@@ -33,7 +34,7 @@ void RunTasksUntilDone(std::atomic<size_t>* next_task_index,
   }
 }
 
-size_t MaxConcurrency(std::atomic<size_t>* next_task_index,
+size_t MaxConcurrency(recordreplay::OrderedAtomic<size_t>* next_task_index,
                       size_t num_tasks,
                       size_t max_workers,
                       size_t /*worker_count*/) {
@@ -60,7 +61,9 @@ void RunParallelTasks(size_t num_tasks,
 
   // Every worker (and the joining thread) claims the next unclaimed task
   // index until all tasks have been claimed.
-  std::atomic<size_t> next_task_index{0};
+  // [RecordReplay] Ordered: the index a worker claims decides whether it
+  // returns from the job, and the job's max concurrency is read from it.
+  recordreplay::OrderedAtomic<size_t> next_task_index{0};
   const size_t max_workers =
       static_cast<size_t>(base::SysInfo::NumberOfProcessors());
   base::CreateJob(FROM_HERE, {base::TaskPriority::USER_BLOCKING},

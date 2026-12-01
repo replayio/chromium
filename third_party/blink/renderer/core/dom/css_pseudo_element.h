@@ -198,6 +198,12 @@ class CSSPseudoElementsCacheData
  private:
   HeapHashMap<PseudoElementCacheKey, WeakMember<CSSPseudoElement>>
       pseudo_elements_map_;
+
+  // The map above only holds its objects weakly, so whether a later lookup gets
+  // the cached object or a new one depends on when the GC ran. GC timing
+  // differs between recording and replaying, so while recording or replaying
+  // the cache keeps every object it caches for as long as it lives.
+  HeapHashSet<Member<CSSPseudoElement>> replay_strong_pseudo_elements_;
 };
 
 }  // namespace blink

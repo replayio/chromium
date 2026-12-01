@@ -13,6 +13,7 @@
 #include "base/metrics/histogram_functions.h"
 #include "base/not_fatal_until.h"
 #include "base/numerics/safe_conversions.h"
+#include "base/record_replay.h"
 #include "build/build_config.h"
 #include "cc/layers/heads_up_display_layer.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_binding_for_core.h"
@@ -244,6 +245,7 @@ void SoftNavigationHeuristics::Shutdown() {
   interaction_effects_monitors_.clear();
 
   interaction_id_to_context_.clear();
+  replay_strong_contexts_.clear();
 
   CHECK(window_->document());
   PaintTimingDetector::From(*window_->document())
@@ -677,6 +679,7 @@ void SoftNavigationHeuristics::Trace(Visitor* visitor) const {
   visitor->Trace(contexts_waiting_for_paint_timestamp_);
   visitor->Trace(interaction_effects_monitors_);
   visitor->Trace(interaction_id_to_context_);
+  visitor->Trace(replay_strong_contexts_);
 }
 
 void SoftNavigationHeuristics::OnContextDisposed(
@@ -712,6 +715,10 @@ SoftNavigationHeuristics::MaybeCreateTaskScopeForEvent(
     context = MakeGarbageCollected<SoftNavigationContext>(*window_, entry);
     interaction_id_to_context_.insert(interaction_id.non_web_exposed_id,
                                       context);
+    if (recordreplay::IsRecordingOrReplaying("leak-references",
+                                             "SoftNavigationHeuristics")) {
+      replay_strong_contexts_.insert(context);
+    }
   }
 
   auto* tracker =

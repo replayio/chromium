@@ -296,6 +296,9 @@ inline constexpr char kChromeVoxExtensionId[] =
 #endif
 
 // The extension id of the PDF extension.
+// [RecordReplay] RenderProcessHostImpl::CreateRenderProcessHost in
+// content/browser/renderer_host/render_process_host_impl.cc keeps a copy of
+// this id, to leave the PDF viewer's renderer unrecorded. Change both together.
 inline constexpr char kPdfExtensionId[] = "mhjfbmdgcfjbbpaeojofohoefgiehjai";
 
 #if BUILDFLAG(IS_CHROMEOS)
