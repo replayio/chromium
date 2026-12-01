@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 #include "third_party/blink/renderer/core/dom/css_pseudo_element.h"
 
+#include "base/record_replay.h"
 #include "third_party/blink/public/mojom/input/focus_type.mojom-blink.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_box_quad_options.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_convert_coordinate_options.h"
@@ -447,6 +448,10 @@ void CSSPseudoElementsCacheData::CacheCSSPseudoElement(
   // insert() keeps any existing entry, so the first cached pseudo-element for
   // a key stays cached.
   pseudo_elements_map_.insert(key, &pseudo_element);
+  if (recordreplay::IsRecordingOrReplaying("leak-references",
+                                           "CSSPseudoElementsCacheData")) {
+    replay_strong_pseudo_elements_.insert(pseudo_elements_map_.at(key));
+  }
 }
 
 CSSPseudoElement* CSSPseudoElementsCacheData::GetCSSPseudoElement(
@@ -462,6 +467,7 @@ CSSPseudoElement* CSSPseudoElementsCacheData::GetCSSPseudoElement(
 
 void CSSPseudoElementsCacheData::Trace(Visitor* v) const {
   v->Trace(pseudo_elements_map_);
+  v->Trace(replay_strong_pseudo_elements_);
   NodeRareDataField::Trace(v);
 }
 
