@@ -1864,7 +1864,7 @@ static void fromJsGetElementAttributes(
         "[RuntimeError] must be called with a single value");
 
   v8::Isolate* isolate = args.GetIsolate();
-  Element* element = V8Element::ToImplWithTypeCheck(isolate, args[0]);
+  Element* element = V8Element::ToWrappable(isolate, args[0]);
   CHECK(element && "[RuntimeError] must be called with an element");
 
   v8::Local<v8::Context> context = isolate->GetCurrentContext();
@@ -1894,7 +1894,7 @@ static void fromJsGetElementInlineStyle(
         "[RuntimeError] must be called with a single value");
 
   v8::Isolate* isolate = args.GetIsolate();
-  Element* element = V8Element::ToImplWithTypeCheck(isolate, args[0]);
+  Element* element = V8Element::ToWrappable(isolate, args[0]);
   CHECK(element && "[RuntimeError] must be called with an element");
   if (!element->IsStyledElement())
     return;
@@ -1904,8 +1904,7 @@ static void fromJsGetElementInlineStyle(
   v8::Local<v8::Array> properties = v8::Array::New(isolate);
   uint32_t index = 0;
   for (unsigned i = 0; inline_style && i < inline_style->PropertyCount(); i++) {
-    CSSPropertyValueSet::PropertyReference property =
-        inline_style->PropertyAt(i);
+    const CSSPropertyValue& property = inline_style->PropertyAt(i);
     String value = property.Value().CssText();
     if (value.empty())
       continue;
