@@ -90,6 +90,41 @@
 namespace blink {
 namespace {
 
+// Removes a listener added with an abort signal, holding its target and the
+// listener for as long as the signal holds this, which when recording or
+// replaying is until the algorithm is removed or the signal settles (see
+// AbortSignal::AddAlgorithm()). The collector, whose timing differs between
+// recording and replaying, can't be left to decide whether an unreachable
+// target is still there to remove the listener from.
+class RecordReplayRemoveListenerAlgorithm final
+    : public AbortSignal::Algorithm {
+ public:
+  RecordReplayRemoveListenerAlgorithm(EventTarget* event_target,
+                                      const AtomicString& event_type,
+                                      const EventListener* listener,
+                                      bool capture)
+      : event_target_(event_target),
+        event_type_(event_type),
+        listener_(listener),
+        capture_(capture) {}
+
+  void Run() override {
+    event_target_->removeEventListener(event_type_, listener_.Get(), capture_);
+  }
+
+  void Trace(Visitor* visitor) const override {
+    visitor->Trace(event_target_);
+    visitor->Trace(listener_);
+    AbortSignal::Algorithm::Trace(visitor);
+  }
+
+ private:
+  Member<EventTarget> event_target_;
+  AtomicString event_type_;
+  Member<const EventListener> listener_;
+  bool capture_;
+};
+
 enum PassiveForcedListenerResultType {
   kPreventDefaultNotCalled,
   kDocumentLevelTouchPreventDefaultCalled,
@@ -692,6 +727,12 @@ bool EventTarget::AddEventListenerInternal(
       // Capture only the boolean that removeEventListener uses instead of the
       // temporary options object.
       AbortSignal::AlgorithmHandle* handle =
+          recordreplay::IsRecordingOrReplaying("leak-references",
+                                               "EventTarget abort algorithm")
+              ? options.Signal()->AddAlgorithm(
+                    MakeGarbageCollected<RecordReplayRemoveListenerAlgorithm>(
+                        this, event_type, listener, options.Capture()))
+              :
           options.Signal()->AddAlgorithm(BindOnce(
               [](EventTarget* event_target, const AtomicString& event_type,
                  const EventListener* listener, bool capture) {
