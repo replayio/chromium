@@ -2995,6 +2995,73 @@ void Node::ShowTreeForThisAcrossFrame() const {
 
 // --------
 
+// The documents that nodes adopted from the document of another window, or of a
+// detached one, were created in (see DidMoveToNewDocument). An adopted node
+// keeps that document alive.
+using CreationDocumentMap = GCedHeapHashMap<WeakMember<Node>, Member<Document>>;
+static CreationDocumentMap& CreationDocuments() {
+  DEFINE_STATIC_LOCAL(Persistent<CreationDocumentMap>, map,
+                      (MakeGarbageCollected<CreationDocumentMap>()));
+  return *map;
+}
+
+// When recording or replaying, nodes are hashed by their id, which nodes that
+// Replay's own code creates don't have. Those are never adopted.
+static bool CanHashNode(const Node& node) {
+  return node.RecordReplayId() ||
+         !recordreplay::IsRecordingOrReplaying("pointer-ids");
+}
+
+// A node's relevant realm is that of the document it was created in. Its
+// wrapper is created in the realm of that document's wrapper in the same
+// world, or, in the main world, of the wrapper of the document's window's
+// document, which a template's or a DOMParser's document shares a realm with.
+// Document wrappers are never dropped, so the realm stays the same for as long
+// as the node lives.
+//
+// Without such a wrapper, a main world wrapper is created in the realm of the
+// document's frame, and otherwise in the requester's. Neither is stable,
+// because the frame can go away before a new wrapper is created.
+ScriptState* Node::GetWrapperRealm(ScriptState* script_state, bool* stable) {
+  *stable = false;
+  v8::Isolate* isolate = script_state->GetIsolate();
+  Document* document = &GetDocument();
+  CreationDocumentMap& creation_documents = CreationDocuments();
+  if (!creation_documents.empty() && CanHashNode(*this)) {
+    auto it = creation_documents.find(this);
+    if (it != creation_documents.end()) {
+      document = it->value;
+    }
+  }
+  auto* window = DynamicTo<LocalDOMWindow>(document->GetExecutionContext());
+  bool main_world = script_state->World().IsMainWorld();
+  Document* window_document =
+      window && main_world ? window->document() : nullptr;
+  for (Document* anchor : {document, window_document}) {
+    v8::Local<v8::Object> anchor_wrapper;
+    // The world of |script_state| need not be the current one.
+    if (anchor && anchor != this &&
+        script_state->World()
+            .DomDataStore()
+            .Get</*entered_context=*/false>(isolate, anchor)
+            .ToLocal(&anchor_wrapper)) {
+      *stable = !IsDocumentNode();
+      return ScriptState::From(
+          isolate, anchor_wrapper->GetCreationContextChecked(isolate));
+    }
+  }
+  // Other worlds' window proxies are created on demand, which this must not
+  // do.
+  LocalFrame* frame = window ? window->GetFrame() : nullptr;
+  if (!frame || !main_world) {
+    return nullptr;
+  }
+  v8::Local<v8::Context> context =
+      frame->WindowProxyMaybeUninitialized(script_state->World())
+          ->ContextIfInitialized();
+  return context.IsEmpty() ? nullptr : ScriptState::From(isolate, context);
+}
+
 Element* Node::EnclosingLinkEventParentOrSelf() const {
   // https://crbug.com/784492
   DCHECK(this);
@@ -3011,132 +3078,6 @@ Element* Node::EnclosingLinkEventParentOrSelf() const {
   }
 
   return nullptr;
-}
-
-// A missing wrapper is created in the realm of whatever hands the object out,
-// so an object whose wrapper a minor GC dropped gets the prototypes of the
-// realm that asks for it next. Minor GCs happen at different points when
-// replaying, so when recording or replaying a node's wrapper is created in the
-// realm of its home document's wrapper instead (see
-// RecordReplayNodeWrapperScriptState). The home document is the node document,
-// or for a node adopted from a document of another or a detached window, the
-// first such document. The wrapper of a window's document, and node wrappers
-// that could be created again in another realm, are never dropped. An adopted
-// node keeps its first document, and that document's realm, alive.
-using RecordReplayAdoptedNodeDocumentMap =
-    GCedHeapHashMap<WeakMember<Node>, Member<Document>>;
-static RecordReplayAdoptedNodeDocumentMap& RecordReplayAdoptedNodeDocuments() {
-  DEFINE_STATIC_LOCAL(
-      Persistent<RecordReplayAdoptedNodeDocumentMap>, map,
-      (MakeGarbageCollected<RecordReplayAdoptedNodeDocumentMap>()));
-  return *map;
-}
-
-static Document& RecordReplayHomeDocument(const Node& node) {
-  // Nodes that replay-only code creates have no id, which hashing them needs.
-  RecordReplayAdoptedNodeDocumentMap& adopted =
-      RecordReplayAdoptedNodeDocuments();
-  if (!adopted.empty() && node.RecordReplayId()) {
-    auto it = adopted.find(const_cast<Node*>(&node));
-    if (it != adopted.end()) {
-      return *it->value;
-    }
-  }
-  return node.GetDocument();
-}
-
-// Returns the script state for node wrappers in the world of |script_state|:
-// that of the home document's wrapper there, or without one, in the main
-// world, of the wrapper of its window's document (the realm a template's or
-// DOMParser's document would get), setting |anchored|. In the main world it falls back to the realm of
-// the document's frame. Returns null when there is none, for |script_state|
-// itself.
-static ScriptState* RecordReplayNodeWrapperScriptState(
-    const Node& node,
-    ScriptState* script_state,
-    bool* anchored) {
-  *anchored = false;
-  v8::Isolate* isolate = script_state->GetIsolate();
-  Document& document = RecordReplayHomeDocument(node);
-  auto* window = DynamicTo<LocalDOMWindow>(document.GetExecutionContext());
-  // Only the main world creates a wrapper for each document a window gets.
-  Document* window_document = window && script_state->World().IsMainWorld()
-                                  ? window->document()
-                                  : nullptr;
-  for (Document* anchor : {&document, window_document}) {
-    v8::Local<v8::Object> anchor_wrapper;
-    if (anchor && anchor != &node &&
-        DOMDataStore::GetWrapper(script_state, anchor)
-            .ToLocal(&anchor_wrapper)) {
-      *anchored = true;
-      return ScriptState::From(
-          isolate, anchor_wrapper->GetCreationContextChecked(isolate));
-    }
-  }
-  // Other worlds' window proxies are created on demand, which this must not
-  // do.
-  LocalFrame* frame = window ? window->GetFrame() : nullptr;
-  if (!frame || !script_state->World().IsMainWorld()) {
-    return nullptr;
-  }
-  v8::Local<v8::Context> context =
-      frame->WindowProxyMaybeUninitialized(script_state->World())
-          ->ContextIfInitialized();
-  return context.IsEmpty() ? nullptr : ScriptState::From(isolate, context);
-}
-
-v8::Local<v8::Value> Node::Wrap(ScriptState* script_state) {
-  if (recordreplay::IsRecordingOrReplaying("wrapper-realms")) {
-    bool anchored;
-    if (ScriptState* node_script_state =
-            RecordReplayNodeWrapperScriptState(*this, script_state,
-                                               &anchored)) {
-      script_state = node_script_state;
-    }
-  }
-  return EventTarget::Wrap(script_state);
-}
-
-v8::Local<v8::Object> Node::AssociateWithWrapper(
-    v8::Isolate* isolate,
-    const WrapperTypeInfo* wrapper_type_info,
-    v8::Local<v8::Object> wrapper) {
-  if (recordreplay::IsRecordingOrReplaying("wrapper-realms")) {
-    ScriptState* script_state =
-        ScriptState::From(isolate, wrapper->GetCreationContextChecked(isolate));
-    // A wrapper that isn't anchored on a document wrapper is kept, because the
-    // document's frame can go away before a new one is created. The mark is
-    // per node, so one kept in another world keeps its main world one too.
-    bool anchored;
-    if (RecordReplayNodeWrapperScriptState(*this, script_state, &anchored) !=
-            script_state ||
-        !anchored) {
-      SetRecordReplayKeepWrapper();
-    }
-  }
-  return EventTarget::AssociateWithWrapper(isolate, wrapper_type_info,
-                                           wrapper);
-}
-
-// static
-bool Node::RecordReplayCanAccessRealm(ScriptState* accessing,
-                                      ScriptState* target) {
-  ExecutionContext* accessing_context = ExecutionContext::From(accessing);
-  ExecutionContext* target_context = ExecutionContext::From(target);
-  return accessing_context && target_context &&
-         accessing_context->GetSecurityOrigin()->CanAccess(
-             target_context->GetSecurityOrigin());
-}
-
-// static
-bool Node::RecordReplayIsPageRealm(ScriptState* script_state) {
-  auto* window =
-      DynamicTo<LocalDOMWindow>(ExecutionContext::From(script_state));
-  LocalFrame* frame = window ? window->GetFrame() : nullptr;
-  // A page in the back/forward cache stays the page realm, because it can be
-  // restored. Until it is evicted, the page that replaced it in the same
-  // renderer keeps its wrappers.
-  return frame && frame->IsLocalRoot() && script_state->World().IsMainWorld();
 }
 
 const AtomicString& Node::InterfaceName() const {
@@ -3187,20 +3128,17 @@ void Node::WillMoveToNewDocument(Document& new_document) {
 
 void Node::DidMoveToNewDocument(Document& old_document) {
   TreeScopeAdopter::EnsureDidMoveToNewDocumentWasCalled(old_document);
-
-  // Wrappers keep the realm of the document the node was in first. Documents
-  // of a detached window can have wrappers in different realms, because the
-  // window has no realm for them.
-  if (recordreplay::IsRecordingOrReplaying("wrapper-realms") &&
-      RecordReplayId()) {
-    auto* old_window =
-        DynamicTo<LocalDOMWindow>(old_document.GetExecutionContext());
-    if (!old_window || !old_window->GetFrame() ||
-        old_window != GetDocument().GetExecutionContext()) {
-      RecordReplayAdoptedNodeDocuments().insert(this, &old_document);
-    }
-  }
   DCHECK_NE(&GetDocument(), &old_document);
+
+  // A node keeps the realm it was created in when it is adopted into the
+  // document of another window, or from a document whose window is detached.
+  auto* old_window =
+      DynamicTo<LocalDOMWindow>(old_document.GetExecutionContext());
+  if ((!old_window || !old_window->GetFrame() ||
+       old_window != GetDocument().GetExecutionContext()) &&
+      CanHashNode(*this)) {
+    CreationDocuments().insert(this, &old_document);
+  }
 
   if (auto* text_node = DynamicTo<Text>(this)) {
     old_document.Markers().RemoveMarkersForNode(*text_node);

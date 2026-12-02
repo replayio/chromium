@@ -4,7 +4,6 @@
 
 #include "third_party/blink/renderer/bindings/core/v8/script_custom_element_definition.h"
 
-#include "base/record_replay.h"
 #include "third_party/blink/renderer/bindings/core/v8/script_custom_element_definition_data.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_binding_for_core.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_custom_element_adopted_callback.h"
@@ -145,9 +144,11 @@ bool ScriptCustomElementDefinition::RunConstructor(Element& element) {
   element.SetCustomElementState(CustomElementState::kPreCustomized);
 
   // Without a wrapper, the constructor creates one in this definition's realm
-  // instead of the element's document's (see Node::Wrap), so the realm would
-  // depend on whether a minor GC dropped an earlier wrapper.
-  if (recordreplay::IsRecordingOrReplaying("wrapper-realms")) {
+  // instead of the realm the element names (see Node::GetWrapperRealm), so
+  // the realm would depend on whether a minor GC dropped an earlier wrapper.
+  bool stable;
+  ScriptState* element_realm = element.GetWrapperRealm(script_state_, &stable);
+  if (element_realm && element_realm != script_state_) {
     element.ToV8(script_state_);
   }
 

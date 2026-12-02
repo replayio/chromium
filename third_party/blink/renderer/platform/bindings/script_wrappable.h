@@ -134,32 +134,26 @@ class PLATFORM_EXPORT ScriptWrappable : public v8::Object::Wrappable {
       const WrapperTypeInfo*,
       v8::Local<v8::Object> wrapper);
 
+  // Returns the realm in the world of |script_state| that this object's wrapper
+  // is created in whichever realm asks for it, or null to create it in the
+  // realm of |script_state|. Sets |stable| when the object always names that
+  // realm, so that a minor GC may drop a wrapper created there.
+  virtual ScriptState* GetWrapperRealm(ScriptState* script_state,
+                                       bool* stable);
+
+  // Whether a minor GC may drop |wrapper|, this object's wrapper, once script
+  // no longer references it and never modified it. A dropped wrapper is
+  // created again in the realm of whatever hands the object out next, so only
+  // one in the stable realm the object names can be dropped. Any other wrapper
+  // is kept until the object dies, so that the object's prototypes don't
+  // depend on when minor GCs ran.
+  bool CanDropWrapper(v8::Isolate*, v8::Local<v8::Object> wrapper);
+
   int RecordReplayId() const { return record_replay_id_; }
-
-  // Set when recording or replaying for an object whose wrapper a minor GC
-  // must not drop, because a new one could be created in another realm.
-  bool RecordReplayKeepWrapper() const { return record_replay_keep_wrapper_; }
-  void SetRecordReplayKeepWrapper() { record_replay_keep_wrapper_ = true; }
-
-  // When recording or replaying, the wrappers of objects other than nodes can
-  // only be dropped in one page realm, and are created there again (see
-  // ScriptWrappable::AssociateWithWrapper). Core supplies whether a realm is
-  // the main world realm of a local root frame's current window, and whether
-  // one realm's origin can access another's, without side effects.
-  using RecordReplayIsPageRealmFunction = bool (*)(ScriptState*);
-  using RecordReplayCanAccessRealmFunction = bool (*)(ScriptState* accessing,
-                                                      ScriptState* target);
-  static void SetRecordReplayRealmFunctions(RecordReplayIsPageRealmFunction,
-                                            RecordReplayCanAccessRealmFunction);
 
  protected:
   ScriptWrappable() {
-    int id = recordreplay::NewIdAnyThread("ScriptWrappable");
-    record_replay_id_ = id;
-    // Ids past the bit field's range wrap around, but must not become zero.
-    if (id && !record_replay_id_) {
-      record_replay_id_ = 1;
-    }
+    record_replay_id_ = recordreplay::NewIdAnyThread("ScriptWrappable");
   }
 
  private:
@@ -175,15 +169,7 @@ class PLATFORM_EXPORT ScriptWrappable : public v8::Object::Wrappable {
 
   // A deterministic ID is used for deterministically iterating collections of
   // ScriptWrappables in many places.
-  // Bit fields share the ID's four bytes, so that subclasses don't move their
-  // fields out of this class's tail padding.
-  unsigned record_replay_id_ : 30 = 0;
-
-  unsigned record_replay_keep_wrapper_ : 1 = false;
-
-  // Set for an object other than a node whose wrapper was created in its
-  // page's realm, so that a minor GC may drop it.
-  unsigned record_replay_page_realm_wrapper_ : 1 = false;
+  int record_replay_id_ = 0;
 
   friend class DOMDataStore;
 };
