@@ -15,6 +15,7 @@
 #include "third_party/blink/renderer/platform/platform_export.h"
 #include "third_party/blink/renderer/platform/wtf/functional.h"
 #include "v8/include/replayio.h"
+#include "v8/include/v8-isolate.h"
 
 namespace blink {
 
@@ -106,6 +107,15 @@ class PLATFORM_EXPORT RecordReplayGCReleaseToken final
         isolate, object,
         blink::BindOnce(std::move(release), WrapWeakPersistent(token)));
     return token->release_id_ ? token : nullptr;
+  }
+
+  // Drops the release, and with it the replay's reference to the object, for
+  // an object which no longer needs it. The collection is still noted, which
+  // lets a poll forget an id V8 had to keep.
+  void Untrack() {
+    if (v8::Isolate* isolate = v8::Isolate::TryGetCurrent()) {
+      v8::replayio::UntrackReplayGCRelease(isolate, release_id_);
+    }
   }
 
   void Dispose() { RecordReplayGCRelease::OnCollected(release_id_); }
