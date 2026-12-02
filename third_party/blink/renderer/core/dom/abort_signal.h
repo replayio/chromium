@@ -208,6 +208,13 @@ class CORE_EXPORT AbortSignal : public EventTarget,
   // ScriptValue::IsEmpty does not.
   ScriptValue abort_reason_;
   HeapLinkedHashSet<WeakMember<AbortSignal::AlgorithmHandle>> abort_algorithms_;
+  // When recording or replaying, what's in `abort_algorithms_`, held until it
+  // is removed or this settles. An algorithm stays only as long as its owner
+  // holds the handle, and the collector, whose timing differs between recording
+  // and replaying, can't be left to decide which algorithms aborting runs: a
+  // listener added with this signal goes once its target is unreachable.
+  HeapVector<Member<AbortSignal::AlgorithmHandle>>
+      record_replay_abort_algorithms_;
   SignalType signal_type_;
 
   // This is set to a DependentSignalCompositionManager for composite signals or
