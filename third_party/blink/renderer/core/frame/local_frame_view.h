@@ -177,16 +177,19 @@ class CORE_EXPORT LocalFrameView final
     // Document::Shutdown).
     virtual void WillDisposeView() {}
 
+    // [RecordReplay] Not named RecordReplayId() because elements also inherit
+    // ScriptWrappable::RecordReplayId(), and the ambiguity would silently turn
+    // off id hashing for every container of those elements. Zero when not
+    // recording or replaying, or when events were disallowed.
     int RecordReplayObserverId() const { return record_replay_observer_id_; }
 
-   private:
-    friend class LocalFrameView;
+   protected:
+    LifecycleNotificationObserver()
+        : record_replay_observer_id_(
+              recordreplay::NewIdMainThread("LifecycleNotificationObserver")) {}
 
-    // [RecordReplay] Assigned at the observer's first registration when
-    // recording or replaying, and never changed after it, so the observer's
-    // hash stays the same while it is in a map. -1 when that registration got
-    // no id, as when events were disallowed, and 0 before it.
-    int record_replay_observer_id_ = 0;
+   private:
+    const int record_replay_observer_id_;
   };
 
   explicit LocalFrameView(LocalFrame&);
@@ -1130,12 +1133,12 @@ class CORE_EXPORT LocalFrameView final
   void ForAllChildViewsAndPlugins(
       base::FunctionRef<void(EmbeddedContentView&)>);
 
-  // [RecordReplay] Hashes observers by their registration id when recording or
-  // replaying, so the frame view notifies them in the same order on both sides
-  // rather than in the order of their addresses' hashes. The GC still drops
-  // collected observers' entries at points a replay does not repeat, and the
-  // slots those leave can change where later observers land, which this does
-  // not order.
+  // [RecordReplay] Hashes observers by their id when recording or replaying, so
+  // the frame view notifies them in the same order on both sides rather than in
+  // the order of their addresses' hashes. This does not cover an observer that
+  // becomes garbage while still registered: the GC drops its entry at a point a
+  // replay does not repeat, and until then it is still notified on the side
+  // that has not collected it.
   struct LifecycleObserverHashTraits
       : WeakMemberHashTraits<LifecycleNotificationObserver> {
     static unsigned GetHash(const LifecycleNotificationObserver* key) {
@@ -1155,7 +1158,6 @@ class CORE_EXPORT LocalFrameView final
       HeapHashMap<WeakMember<LifecycleNotificationObserver>,
                   PostLifecycleNotificationBehavior,
                   LifecycleObserverHashTraits>;
-  static void AssignRecordReplayObserverId(LifecycleNotificationObserver*);
   void NotifyPostLifecycleObservers();
 
   enum TraversalOrder { kPreOrder, kPostOrder };
