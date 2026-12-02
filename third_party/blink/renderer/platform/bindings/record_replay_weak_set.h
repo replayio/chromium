@@ -110,9 +110,9 @@ class RecordReplayWeakMembers final
 };
 
 // A HeapLinkedHashSet<WeakMember<T>> whose members, while recording or
-// replaying, leave it at the GC poll after the recording's GC collected them
-// instead of whenever a GC does (see RecordReplayWeakMembers). Without
-// recording it is a plain weak set.
+// replaying, leave it at the first RecordReplayForEach() after the recording's
+// GC collected them, instead of whenever a GC does (see
+// RecordReplayWeakMembers). Without recording it is a plain weak set.
 template <typename T>
 class RecordReplayWeakSet final {
   DISALLOW_NEW();
@@ -150,11 +150,11 @@ class RecordReplayWeakSet final {
   }
 
   // Iterates like a range-based for loop, except while recording or
-  // replaying. Both sides then call `callable` for the same members, in
-  // insertion order: it runs over a strong copy, made before the GC poll which
-  // releases the members the recording's GC collected, and skips those that
-  // left the set since. The copy also keeps the iteration safe from members
-  // which a callback adds or removes.
+  // replaying. Both sides then call `callable` for the same members: it runs
+  // over a strong copy in insertion order, made before the GC poll which
+  // releases the members the recording's GC collected, and calls back for
+  // those still in the set at their turn. Members a callback adds are not
+  // visited.
   template <typename Callable>
   void RecordReplayForEach(const Callable& callable) {
     if (!members_) {
@@ -177,9 +177,8 @@ class RecordReplayWeakSet final {
     }
   }
 
-  bool Contains(T* value) const { return set_.Contains(value); }
-  bool empty() const { return set_.empty(); }
-  wtf_size_t size() const { return set_.size(); }
+  // While replaying, an iteration which doesn't go through
+  // RecordReplayForEach() also finds members the recording's GC collected.
   iterator begin() { return set_.begin(); }
   iterator end() { return set_.end(); }
   const_iterator begin() const { return set_.begin(); }
