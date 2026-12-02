@@ -144,11 +144,9 @@ bool ScriptCustomElementDefinition::RunConstructor(Element& element) {
   element.SetCustomElementState(CustomElementState::kPreCustomized);
 
   // Without a wrapper, the constructor creates one in this definition's realm
-  // instead of the realm the element names (see Node::GetWrapperRealm), so
+  // instead of the element's (see ScriptWrappable::GetRealmForNewWrapper), so
   // the realm would depend on whether a minor GC dropped an earlier wrapper.
-  bool stable;
-  ScriptState* element_realm = element.GetWrapperRealm(script_state_, &stable);
-  if (element_realm && element_realm != script_state_) {
+  if (element.GetRealmForNewWrapper(script_state_) != script_state_) {
     element.ToV8(script_state_);
   }
 

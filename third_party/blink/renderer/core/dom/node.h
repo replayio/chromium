@@ -1020,7 +1020,7 @@ class CORE_EXPORT Node : public EventTarget {
   const AtomicString& InterfaceName() const override;
   ExecutionContext* GetExecutionContext() const override;
 
-  ScriptState* GetWrapperRealm(ScriptState*, bool* stable) override;
+  ScriptState* GetWrapperRealm(ScriptState*) override;
 
   void RemoveAllEventListeners() override;
   void RemoveAllEventListenersRecursively();

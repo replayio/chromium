@@ -26,7 +26,7 @@ v8::Local<v8::Value> ScriptWrappable::ToV8(ScriptState* script_state) {
       [[likely]] {
     return wrapper;
   }
-  return Wrap(script_state);
+  return Wrap(GetRealmForNewWrapper(script_state));
 }
 
 v8::Local<v8::Value> ScriptWrappable::ToV8(
@@ -39,33 +39,24 @@ v8::Local<v8::Value> ScriptWrappable::ToV8(
   CHECK(!creation_context_object.IsEmpty());
   ScriptState* script_state =
       ScriptState::ForRelevantRealm(isolate, creation_context_object);
-  return Wrap(script_state);
+  return Wrap(GetRealmForNewWrapper(script_state));
 }
 
-ScriptState* ScriptWrappable::GetWrapperRealm(ScriptState* script_state,
-                                              bool* stable) {
-  *stable = false;
+ScriptState* ScriptWrappable::GetWrapperRealm(ScriptState*) {
   return nullptr;
 }
 
-bool ScriptWrappable::CanDropWrapper(v8::Isolate* isolate,
-                                     v8::Local<v8::Object> wrapper) {
-  v8::Local<v8::Context> context;
-  if (!wrapper->GetCreationContext(isolate).ToLocal(&context)) {
-    return false;
+ScriptState* ScriptWrappable::GetRealmForNewWrapper(ScriptState* script_state) {
+  if (ScriptState* realm = DOMDataStore::GetWrapperRealm(script_state, this)) {
+    return realm;
   }
-  ScriptState* script_state = ScriptState::MaybeFrom(isolate, context);
-  bool stable;
-  return script_state && GetWrapperRealm(script_state, &stable) == script_state &&
-         stable;
+  if (ScriptState* realm = GetWrapperRealm(script_state)) {
+    return realm;
+  }
+  return script_state;
 }
 
 v8::Local<v8::Value> ScriptWrappable::Wrap(ScriptState* script_state) {
-  bool stable;
-  if (ScriptState* realm = GetWrapperRealm(script_state, &stable)) {
-    script_state = realm;
-  }
-
   const WrapperTypeInfo* wrapper_type_info = ToWrapperTypeInfo(this);
 
   DCHECK(!DOMDataStore::ContainsWrapper(script_state->GetIsolate(), this));

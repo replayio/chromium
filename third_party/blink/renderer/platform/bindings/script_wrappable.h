@@ -134,20 +134,16 @@ class PLATFORM_EXPORT ScriptWrappable : public v8::Object::Wrappable {
       const WrapperTypeInfo*,
       v8::Local<v8::Object> wrapper);
 
-  // Returns the realm in the world of |script_state| that this object's wrapper
-  // is created in whichever realm asks for it, or null to create it in the
-  // realm of |script_state|. Sets |stable| when the object always names that
-  // realm, so that a minor GC may drop a wrapper created there.
-  virtual ScriptState* GetWrapperRealm(ScriptState* script_state,
-                                       bool* stable);
+  // Returns the realm in the world of |script_state| to create this object's
+  // first wrapper in, whichever realm asks for it, or null to create it in the
+  // realm of |script_state|.
+  virtual ScriptState* GetWrapperRealm(ScriptState* script_state);
 
-  // Whether a minor GC may drop |wrapper|, this object's wrapper, once script
-  // no longer references it and never modified it. A dropped wrapper is
-  // created again in the realm of whatever hands the object out next, so only
-  // one in the stable realm the object names can be dropped. Any other wrapper
-  // is kept until the object dies, so that the object's prototypes don't
-  // depend on when minor GCs ran.
-  bool CanDropWrapper(v8::Isolate*, v8::Local<v8::Object> wrapper);
+  // Returns the realm to create a wrapper in when |script_state| asks for one
+  // and this object has none in that world. A wrapper that a minor GC dropped
+  // is created again in the realm it was in, so that the object's prototypes
+  // don't depend on when minor GCs ran.
+  ScriptState* GetRealmForNewWrapper(ScriptState* script_state);
 
   int RecordReplayId() const { return record_replay_id_; }
 

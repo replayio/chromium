@@ -3015,22 +3015,15 @@ static bool CanHashNode(const Node& node) {
 }
 
 // A node's relevant realm is that of the window of the document it was created
-// in. Its wrapper is created in the realm of its node document's wrapper in the
-// same world, or, in the main world, of the wrapper of the window's document,
-// which a template's or a DOMParser's document shares a realm with. An adopted
-// node uses the document recorded when it was adopted instead. Document
-// wrappers are never dropped, so in the main world the realm stays the same
-// for as long as the node lives.
-//
-// Other worlds don't create a wrapper for each document a window gets, so
-// whether a node's documents have wrappers there, and in which realm, can
-// change while it lives. Its wrappers there are never dropped. Without an
-// anchor, a main world wrapper is created in the realm of the document's frame,
-// and otherwise in the requester's. Neither is stable either, because the frame
-// can go away before a new wrapper is created.
-ScriptState* Node::GetWrapperRealm(ScriptState* script_state, bool* stable) {
-  *stable = false;
-  v8::Isolate* isolate = script_state->GetIsolate();
+// in. Its first wrapper in a world is created in the realm of its node
+// document's wrapper in that world, or, in the main world, of the wrapper of
+// the window's document, which a template's or a DOMParser's document shares a
+// realm with. An adopted node uses the document recorded when it was adopted
+// instead. Without such a wrapper, a main world wrapper is created in the realm
+// of the document's frame, and otherwise in the requester's. Other worlds don't
+// create a wrapper for each document a window gets, so their wrappers can end
+// up in the requester's realm.
+ScriptState* Node::GetWrapperRealm(ScriptState* script_state) {
   Document* document = &GetDocument();
   auto* window = DynamicTo<LocalDOMWindow>(document->GetExecutionContext());
   CreationDocumentMap& creation_documents = CreationDocuments();
@@ -3045,16 +3038,11 @@ ScriptState* Node::GetWrapperRealm(ScriptState* script_state, bool* stable) {
   Document* window_document =
       window && main_world ? window->document() : nullptr;
   for (Document* anchor : {document, window_document}) {
-    v8::Local<v8::Object> anchor_wrapper;
-    // The world of |script_state| need not be the current one.
-    if (anchor && anchor != this &&
-        script_state->World()
-            .DomDataStore()
-            .Get</*entered_context=*/false>(isolate, anchor)
-            .ToLocal(&anchor_wrapper)) {
-      *stable = main_world && !IsDocumentNode();
-      return ScriptState::From(
-          isolate, anchor_wrapper->GetCreationContextChecked(isolate));
+    if (anchor && anchor != this) {
+      if (ScriptState* realm =
+              DOMDataStore::GetWrapperRealm(script_state, anchor)) {
+        return realm;
+      }
     }
   }
   // Other worlds' window proxies are created on demand, which this must not
@@ -3066,7 +3054,9 @@ ScriptState* Node::GetWrapperRealm(ScriptState* script_state, bool* stable) {
   v8::Local<v8::Context> context =
       frame->WindowProxyMaybeUninitialized(script_state->World())
           ->ContextIfInitialized();
-  return context.IsEmpty() ? nullptr : ScriptState::From(isolate, context);
+  return context.IsEmpty()
+             ? nullptr
+             : ScriptState::From(script_state->GetIsolate(), context);
 }
 
 Element* Node::EnclosingLinkEventParentOrSelf() const {
