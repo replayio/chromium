@@ -142,15 +142,14 @@ void MediaQueryMatcher::MediaFeaturesChanged() {
         /*update_theme_color_cache=*/false);
   }
 
-  media_lists_.RecordReplayUpdate();
   HeapVector<Member<MediaQueryListListener>> listeners_to_notify;
-  for (const auto& list : media_lists_) {
+  media_lists_.RecordReplayForEach([&](MediaQueryList* list) {
     if (list->MediaFeaturesChanged(&listeners_to_notify)) {
       auto* event = MakeGarbageCollected<MediaQueryListEvent>(list);
       event->SetTarget(list);
       document_->EnqueueUniqueAnimationFrameEvent(event);
     }
-  }
+  });
   document_->EnqueueMediaQueryChangeListeners(listeners_to_notify);
 }
 

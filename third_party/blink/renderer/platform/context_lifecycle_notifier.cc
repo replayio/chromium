@@ -90,7 +90,6 @@ ContextLifecycleNotifier::RecordReplaySnapshot() {
       });
     }
   }
-  // The list's order depends on which observers the GC removed.
   std::sort(observers.begin(), observers.end(),
             recordreplay::CompareMemberByPointerId<
                 Member<ContextLifecycleObserver>>());
