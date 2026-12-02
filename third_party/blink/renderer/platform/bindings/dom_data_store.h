@@ -236,6 +236,14 @@ class DOMDataStore final : public GarbageCollected<DOMDataStore> {
 
   using WrapperRefType = decltype(ScriptWrappable::wrapper_);
 
+  // A dropped wrapper keeps its realm (see HasWrapper()), so that its
+  // replacement is created there. The realm then stays alive as long as the
+  // object does, as it would with the wrapper, so an object that outlives a
+  // removed frame or another world it was once wrapped in keeps that realm
+  // alive.
+  static constexpr WrapperRefType::IsDroppable kDroppable{
+      .keep_creation_context = true};
+
   // A minor GC that drops a wrapper leaves its reference holding the wrapper's
   // creation context (see v8::TracedReferenceBase::IsDropped()), which is not
   // a wrapper.
@@ -398,8 +406,7 @@ bool DOMDataStore::SetWrapperInInlineStorage(
     return false;
   }
   if (wrapper_type_info->SupportsDroppingWrapper()) {
-    ref.Reset(isolate, wrapper,
-              TraceWrapperV8Reference<v8::Object>::IsDroppable{});
+    ref.Reset(isolate, wrapper, kDroppable);
   } else {
     ref.Reset(isolate, wrapper);
   }
@@ -418,28 +425,19 @@ bool DOMDataStore::Set(v8::Isolate* isolate,
     return SetWrapperInInlineStorage<entered_context>(
         isolate, object, wrapper_type_info, wrapper);
   }
-  auto result = wrapper_map_.insert(
-      object, wrapper_type_info->SupportsDroppingWrapper()
-                  ? TraceWrapperV8Reference<v8::Object>(
-                        isolate, wrapper,
-                        TraceWrapperV8Reference<v8::Object>::IsDroppable{})
-                  : TraceWrapperV8Reference<v8::Object>(isolate, wrapper));
   // TODO(mlippautz): Check whether there's still recursive cases of
   // Wrap()/AssociateWithWrapper() that can run into the case of an existing
-  // entry.
-  if (!result.is_new_entry) [[unlikely]] {
-    auto& ref = result.stored_value->value;
-    CHECK(!ref.IsEmpty());
-    if (HasWrapper(ref)) {
-      wrapper = ref.Get(isolate);
-      return false;
-    }
-    if (wrapper_type_info->SupportsDroppingWrapper()) {
-      ref.Reset(isolate, wrapper,
-                TraceWrapperV8Reference<v8::Object>::IsDroppable{});
-    } else {
-      ref.Reset(isolate, wrapper);
-    }
+  // entry. A dropped wrapper leaves its entry too (see HasWrapper()).
+  auto& ref = wrapper_map_.insert(object, TraceWrapperV8Reference<v8::Object>())
+                  .stored_value->value;
+  if (HasWrapper(ref)) [[unlikely]] {
+    wrapper = ref.Get(isolate);
+    return false;
+  }
+  if (wrapper_type_info->SupportsDroppingWrapper()) {
+    ref.Reset(isolate, wrapper, kDroppable);
+  } else {
+    ref.Reset(isolate, wrapper);
   }
   return true;
 }

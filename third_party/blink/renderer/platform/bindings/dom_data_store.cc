@@ -38,7 +38,9 @@ ScriptState* DOMDataStore::GetWrapperRealm(ScriptState* script_state,
   v8::Local<v8::Context> context =
       ref->IsDropped() ? ref->GetDroppedObjectCreationContext(isolate)
                        : ref->Get(isolate)->GetCreationContextChecked(isolate);
-  return ScriptState::From(isolate, context);
+  // A worker's or a shadow realm's context outlives its ScriptState while
+  // they are torn down, when no script runs in it anymore.
+  return ScriptState::MaybeFrom(isolate, context);
 }
 
 void DOMDataStore::Trace(Visitor* visitor) const {
