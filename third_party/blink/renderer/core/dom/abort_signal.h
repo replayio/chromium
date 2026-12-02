@@ -6,6 +6,7 @@
 #define THIRD_PARTY_BLINK_RENDERER_CORE_DOM_ABORT_SIGNAL_H_
 
 #include "base/functional/callback_forward.h"
+#include "base/location.h"
 #include "third_party/blink/renderer/bindings/core/v8/script_value.h"
 #include "third_party/blink/renderer/core/core_export.h"
 #include "third_party/blink/renderer/core/dom/abort_signal_composition_type.h"
@@ -72,6 +73,11 @@ class CORE_EXPORT AbortSignal : public EventTarget,
 
    private:
     Member<Algorithm> algorithm_;
+
+   public:
+    base::Location diag_location_;
+
+   private:
     // A reference to the signal the algorithm is associated with. This ensures
     // the associated signal stays alive while it has pending algorithms, which
     // is necessary for composite signals.
@@ -115,11 +121,15 @@ class CORE_EXPORT AbortSignal : public EventTarget,
   // The "add an algorithm" algorithm from the standard:
   // https://dom.spec.whatwg.org/#abortsignal-add for dependent features to call
   // to be notified when abort has been signalled.
-  [[nodiscard]] AlgorithmHandle* AddAlgorithm(Algorithm* algorithm);
+  [[nodiscard]] AlgorithmHandle* AddAlgorithm(
+      Algorithm* algorithm,
+      const base::Location& diag_location = base::Location::Current());
 
   // Same with above but with a base::OnceClosure. Use this only when you're
   // sure the objects attached to the callback don't form a reference cycle.
-  [[nodiscard]] AlgorithmHandle* AddAlgorithm(base::OnceClosure algorithm);
+  [[nodiscard]] AlgorithmHandle* AddAlgorithm(
+      base::OnceClosure algorithm,
+      const base::Location& diag_location = base::Location::Current());
 
   // The "remove an algorithm" algorithm from the standard:
   // https://dom.spec.whatwg.org/#abortsignal-remove.

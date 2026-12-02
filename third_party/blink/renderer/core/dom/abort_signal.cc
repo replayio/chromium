@@ -211,7 +211,9 @@ ExecutionContext* AbortSignal::GetExecutionContext() const {
   return ExecutionContextLifecycleObserver::GetExecutionContext();
 }
 
-AbortSignal::AlgorithmHandle* AbortSignal::AddAlgorithm(Algorithm* algorithm) {
+AbortSignal::AlgorithmHandle* AbortSignal::AddAlgorithm(
+    Algorithm* algorithm,
+    const base::Location& diag_location) {
   recordreplay::Assert("[RUN-1182] AbortSignal::AddAlgorithm v1 %d %d",
                        recordreplay::PointerId(this), aborted());
 
@@ -222,12 +224,14 @@ AbortSignal::AlgorithmHandle* AbortSignal::AddAlgorithm(Algorithm* algorithm) {
   auto* handle = MakeGarbageCollected<AlgorithmHandle>(algorithm, this);
   CHECK(!abort_algorithms_.Contains(handle));
   // This always appends since `handle` is not already in the collection.
+  handle->diag_location_ = diag_location;
   abort_algorithms_.insert(handle);
   return handle;
 }
 
 AbortSignal::AlgorithmHandle* AbortSignal::AddAlgorithm(
-    base::OnceClosure algorithm) {
+    base::OnceClosure algorithm,
+    const base::Location& diag_location) {
   recordreplay::Assert("[RUN-1182] AbortSignal::AddAlgorithm v2 %d %d",
                        recordreplay::PointerId(this), aborted());
 
@@ -241,6 +245,7 @@ AbortSignal::AlgorithmHandle* AbortSignal::AddAlgorithm(
       MakeGarbageCollected<AlgorithmHandle>(callback_algorithm, this);
   CHECK(!abort_algorithms_.Contains(handle));
   // This always appends since `handle` is not already in the collection.
+  handle->diag_location_ = diag_location;
   abort_algorithms_.insert(handle);
   return handle;
 }
@@ -332,6 +337,9 @@ void AbortSignal::RunAbortSteps() {
     CHECK(handle);
     CHECK(handle->GetAlgorithm());
     recordreplay::Assert("[RUN-1182] AbortSignal::SignalAbort #4");
+    recordreplay::Assert("[diag] RunAbortSteps %s:%d",
+                         handle->diag_location_.file_name(),
+                         handle->diag_location_.line_number());
     handle->GetAlgorithm()->Run();
   }
 

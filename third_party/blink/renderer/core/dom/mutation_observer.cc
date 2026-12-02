@@ -40,6 +40,9 @@
 #include "third_party/blink/renderer/core/dom/mutation_observer_registration.h"
 #include "third_party/blink/renderer/core/dom/mutation_record.h"
 #include "third_party/blink/renderer/core/dom/node.h"
+#include "third_party/blink/renderer/core/dom/static_node_list.h"
+#include "third_party/blink/renderer/platform/bindings/dom_data_store.h"
+#include "base/record_replay.h"
 #include "third_party/blink/renderer/core/execution_context/agent.h"
 #include "third_party/blink/renderer/core/execution_context/execution_context.h"
 #include "third_party/blink/renderer/core/html/html_slot_element.h"
@@ -198,6 +201,25 @@ class MutationObserver::V8DelegateImpl final
                MutationObserver& observer) override {
     // https://dom.spec.whatwg.org/#notify-mutation-observers
     // step 5-4. specifies that the callback this value is a MutationObserver.
+    if (recordreplay::IsRecordingOrReplaying() &&
+        callback_->CallbackRelevantScriptState()->ContextIsValid()) {
+      ScriptState::Scope scope(callback_->CallbackRelevantScriptState());
+      v8::Isolate* isolate = callback_->GetIsolate();
+      for (const auto& record : records) {
+        if (record->type() != "childList") {
+          continue;
+        }
+        StaticNodeList* added = record->addedNodes();
+        for (unsigned i = 0; added && i < added->length(); i++) {
+          Node* node = added->item(i);
+          recordreplay::Assert(
+              "[diag] MutationObserver::Deliver %s wrapper %d same context %d",
+              node->nodeName().Utf8().c_str(),
+              DOMDataStore::ContainsWrapper(isolate, node),
+              node->GetExecutionContext() == GetExecutionContext());
+        }
+      }
+    }
     callback_->InvokeAndReportException(&observer, records, &observer);
   }
 
