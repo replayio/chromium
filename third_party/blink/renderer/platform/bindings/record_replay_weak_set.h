@@ -10,6 +10,7 @@
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_map.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_set.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_linked_hash_set.h"
+#include "third_party/blink/renderer/platform/heap/collection_support/heap_vector.h"
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
 #include "third_party/blink/renderer/platform/heap/member.h"
 #include "third_party/blink/renderer/platform/heap/persistent.h"
@@ -148,13 +149,30 @@ class RecordReplayWeakSet final {
     }
   }
 
-  // Removes the members the recording's GC collected, so that an iteration
-  // started right after finds the same members on both sides. The iterator
-  // keeps the members alive, so a GC during the iteration drops none.
-  void RecordReplayUpdate() {
-    if (members_) {
-      for (T* value : members_->TakeReleased()) {
-        set_.erase(value);
+  // Iterates like a range-based for loop, except while recording or
+  // replaying. Both sides then call `callable` for the same members, in
+  // insertion order: it runs over a strong copy, made before the GC poll which
+  // releases the members the recording's GC collected, and skips those that
+  // left the set since. The copy also keeps the iteration safe from members
+  // which a callback adds or removes.
+  template <typename Callable>
+  void RecordReplayForEach(const Callable& callable) {
+    if (!members_) {
+      for (T* value : set_) {
+        callable(value);
+      }
+      return;
+    }
+    HeapVector<Member<T>> values;
+    for (T* value : set_) {
+      values.push_back(value);
+    }
+    for (T* value : members_->TakeReleased()) {
+      set_.erase(value);
+    }
+    for (T* value : values) {
+      if (set_.Contains(value)) {
+        callable(value);
       }
     }
   }

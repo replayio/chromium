@@ -830,10 +830,10 @@ void Page::SetVisibilityState(
   if (is_initial_state)
     return;
 
-  page_visibility_observer_set_.RecordReplayUpdate();
-  for (auto& observer : page_visibility_observer_set_) {
-    observer->PageVisibilityChanged();
-  }
+  page_visibility_observer_set_.RecordReplayForEach(
+      [](PageVisibilityObserver* observer) {
+        observer->PageVisibilityChanged();
+      });
 
   if (main_frame_) {
     if (lifecycle_state_->visibility ==
