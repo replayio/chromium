@@ -5398,8 +5398,8 @@ bool LocalFrameView::LifecycleUpdatePending() const {
 void LocalFrameView::AssignRecordReplayObserverId(
     LifecycleNotificationObserver* observer) {
   if (!observer->record_replay_observer_id_) {
-    observer->record_replay_observer_id_ =
-        recordreplay::NewIdMainThread("LifecycleNotificationObserver");
+    int id = recordreplay::NewIdMainThread("LifecycleNotificationObserver");
+    observer->record_replay_observer_id_ = id ? id : -1;
   }
 }
 

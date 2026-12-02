@@ -183,7 +183,9 @@ class CORE_EXPORT LocalFrameView final
     friend class LocalFrameView;
 
     // [RecordReplay] Assigned at the observer's first registration when
-    // recording or replaying, and 0 otherwise.
+    // recording or replaying, and never changed after it, so the observer's
+    // hash stays the same while it is in a map. -1 when that registration got
+    // no id, as when events were disallowed, and 0 before it.
     int record_replay_observer_id_ = 0;
   };
 
@@ -1130,13 +1132,14 @@ class CORE_EXPORT LocalFrameView final
 
   // [RecordReplay] Hashes observers by their registration id when recording or
   // replaying, so the frame view notifies them in the same order on both sides
-  // rather than in the order of their addresses' hashes. An observer the GC
-  // found unreachable keeps its entry until it is collected, which a replay
-  // does at other points, and this does not order that.
+  // rather than in the order of their addresses' hashes. The GC still drops
+  // collected observers' entries at points a replay does not repeat, and the
+  // slots those leave can change where later observers land, which this does
+  // not order.
   struct LifecycleObserverHashTraits
       : WeakMemberHashTraits<LifecycleNotificationObserver> {
     static unsigned GetHash(const LifecycleNotificationObserver* key) {
-      if (int id = key->RecordReplayObserverId()) {
+      if (int id = key->RecordReplayObserverId(); id > 0) {
         return blink::GetHash(id);
       }
       return WeakMemberHashTraits<LifecycleNotificationObserver>::GetHash(key);
