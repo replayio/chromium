@@ -94,7 +94,7 @@ class PageScaleConstraintsSet;
 class PluginData;
 class PointerLockController;
 class PreferenceOverrides;
-class RecordReplayVisibilityObserverCollection;
+class RecordReplayGCReleaseToken;
 class ScopedPagePauser;
 class ScrollingCoordinator;
 class ScrollbarTheme;
@@ -623,7 +623,7 @@ class CORE_EXPORT Page final : public GarbageCollected<Page>,
       page_visibility_observer_set_;
   // Each observer's entry dies with it, and its value reports the collection.
   HeapHashMap<WeakMember<PageVisibilityObserver>,
-              Member<RecordReplayVisibilityObserverCollection>>
+              Member<RecordReplayGCReleaseToken>>
       replay_page_visibility_observer_collections_;
   // Observers registered where RecordReplayGCRelease can't track them.
   HeapHashSet<Member<PageVisibilityObserver>>

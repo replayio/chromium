@@ -101,7 +101,6 @@
 #include "third_party/blink/renderer/platform/graphics/paint/drawing_recorder.h"
 #include "third_party/blink/renderer/platform/heap/disallow_new_wrapper.h"
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
-#include "third_party/blink/renderer/platform/heap/prefinalizer.h"
 #include "third_party/blink/renderer/platform/loader/fetch/resource_fetcher.h"
 #include "third_party/blink/renderer/platform/runtime_enabled_features.h"
 #include "third_party/blink/renderer/platform/scheduler/public/agent_group_scheduler.h"
@@ -1336,52 +1335,37 @@ void Page::AcceptLanguagesChanged() {
     frames[i]->DomWindow()->AcceptLanguagesChanged();
 }
 
-// Collected together with the one observer whose entry holds it.
-class RecordReplayVisibilityObserverCollection final
-    : public GarbageCollected<RecordReplayVisibilityObserverCollection> {
-  USING_PRE_FINALIZER(RecordReplayVisibilityObserverCollection, Dispose);
-
- public:
-  void Dispose() { RecordReplayGCRelease::OnCollected(release_id_); }
-  void Trace(Visitor*) const {}
-
-  int release_id_ = 0;
-};
-
 void Page::RecordReplayRetainVisibilityObserver(
     PageVisibilityObserver* observer) {
   if (!recordreplay::IsRecordingOrReplaying("leak-references",
                                             "PageVisibilityObserverSet")) {
     return;
   }
-  auto* collection =
-      MakeGarbageCollected<RecordReplayVisibilityObserverCollection>();
   // The observer is collected when recording and alive when replaying. The
-  // collection check skips an observer which left this page, and maybe came
-  // back with a new entry, before its old entry was collected.
-  collection->release_id_ = RecordReplayGCRelease::Track(
+  // token check skips an observer which left this page, and maybe came back
+  // with a new entry, before its old entry was collected.
+  auto* token = RecordReplayGCReleaseToken::Track(
       GetAgentGroupScheduler().Isolate(), observer,
       BindOnce(
           [](Page* page, PageVisibilityObserver* observer,
-             RecordReplayVisibilityObserverCollection* collection) {
+             RecordReplayGCReleaseToken* token) {
             if (!page || !observer) {
               return;
             }
             auto& collections =
                 page->replay_page_visibility_observer_collections_;
             auto it = collections.find(observer);
-            if (it != collections.end() && it->value == collection) {
+            if (it != collections.end() && it->value == token) {
               collections.erase(it);
               page->page_visibility_observer_set_.erase(observer);
             }
           },
-          WrapWeakPersistent(this), WrapWeakPersistent(observer),
-          WrapWeakPersistent(collection)));
-  if (!collection->release_id_) {
+          WrapWeakPersistent(this), WrapWeakPersistent(observer)));
+  if (!token) {
     replay_strong_page_visibility_observers_.insert(observer);
     return;
   }
-  replay_page_visibility_observer_collections_.Set(observer, collection);
+  replay_page_visibility_observer_collections_.Set(observer, token);
 }
 
 void Page::RecordReplayReleaseVisibilityObserver(

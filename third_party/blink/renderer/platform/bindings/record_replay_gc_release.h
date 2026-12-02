@@ -9,7 +9,9 @@
 #include "base/memory/raw_ptr.h"
 #include "base/record_replay.h"
 #include "third_party/blink/renderer/platform/bindings/v8_per_isolate_data.h"
+#include "third_party/blink/renderer/platform/heap/garbage_collected.h"
 #include "third_party/blink/renderer/platform/heap/persistent.h"
+#include "third_party/blink/renderer/platform/heap/prefinalizer.h"
 #include "third_party/blink/renderer/platform/platform_export.h"
 #include "third_party/blink/renderer/platform/wtf/functional.h"
 #include "v8/include/replayio.h"
@@ -77,6 +79,40 @@ class PLATFORM_EXPORT RecordReplayGCRelease final
                           base::OnceClosure keep_alive);
 
   const raw_ptr<v8::Isolate> isolate_;
+};
+
+// Tracks an object whose class has no pre-finalizer or weak callback to call
+// OnCollected() from, such as an observer in another class's weak list. Store
+// the token as the value of an entry keyed weakly by the object, so it is
+// collected together with the object and its pre-finalizer notes that.
+class PLATFORM_EXPORT RecordReplayGCReleaseToken final
+    : public GarbageCollected<RecordReplayGCReleaseToken> {
+  USING_PRE_FINALIZER(RecordReplayGCReleaseToken, Dispose);
+
+ public:
+  // Returns nullptr when the object is left to the GC (see
+  // RecordReplayGCRelease::Track()). The release gets the token weakly, so it
+  // is null when recording and still alive when replaying.
+  template <typename T>
+  static RecordReplayGCReleaseToken* Track(
+      v8::Isolate* isolate,
+      T* object,
+      base::OnceCallback<void(RecordReplayGCReleaseToken*)> release) {
+    if (!recordreplay::IsRecordingOrReplaying()) {
+      return nullptr;
+    }
+    auto* token = MakeGarbageCollected<RecordReplayGCReleaseToken>();
+    token->release_id_ = RecordReplayGCRelease::Track(
+        isolate, object,
+        blink::BindOnce(std::move(release), WrapWeakPersistent(token)));
+    return token->release_id_ ? token : nullptr;
+  }
+
+  void Dispose() { RecordReplayGCRelease::OnCollected(release_id_); }
+  void Trace(Visitor*) const {}
+
+ private:
+  int release_id_ = 0;
 };
 
 }  // namespace blink

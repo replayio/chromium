@@ -24,7 +24,7 @@ class Isolate;
 namespace blink {
 
 class ContextLifecycleObserver;
-class RecordReplayObserverCollection;
+class RecordReplayGCReleaseToken;
 
 // Notifier interface for ContextLifecycleObserver.
 class PLATFORM_EXPORT ContextLifecycleNotifier : public GarbageCollectedMixin {
@@ -99,7 +99,7 @@ class PLATFORM_EXPORT ContextLifecycleNotifier : public GarbageCollectedMixin {
   // Notes the collection of an observer for RecordReplayLetCollect(). A value
   // dies with its key, or with this notifier when that is collected first.
   HeapHashMap<WeakMember<ContextLifecycleObserver>,
-              Member<RecordReplayObserverCollection>>
+              Member<RecordReplayGCReleaseToken>>
       replay_observer_collections_;
 };
 
