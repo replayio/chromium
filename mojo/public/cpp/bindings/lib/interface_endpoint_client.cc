@@ -109,6 +109,32 @@ class ThreadSafeInterfaceEndpointClientProxy : public ThreadSafeProxy {
     base::WaitableEvent event{base::WaitableEvent::ResetPolicy::MANUAL,
                               base::WaitableEvent::InitialState::NOT_SIGNALED};
 
+    // [RecordReplay] The waiting caller and the SyncResponseSignaler on the
+    // remote's sequence hold the only references, and the signaler drops its
+    // own right after waking the caller, so either thread can drop the last
+    // one. Destroying the event is something a recording notes: on macOS it
+    // frees a Mach port. Both references are dropped on threads whose own
+    // course the recording settles, so ordering the decrements among threads
+    // makes the destroying thread the recorded one. Increments are left alone,
+    // for the reason given at recordreplay::AutoOrderedRelease, and the
+    // deleting itself is outside the lock.
+    //
+    // One drop is not settled. A pipe error makes the router forget pending
+    // requests on its own sequence (ForgetAsyncRequest()), and that destroys
+    // the signaler there if it wins async_responders_lock_, which is not
+    // ordered, against the reply arriving. Upstream that race already decides
+    // whether the caller sees a reply at all.
+    void Release() const {
+      bool last;
+      {
+        recordreplay::AutoOrderedRelease ordered;
+        last = base::subtle::RefCountedThreadSafeBase::Release();
+      }
+      if (last) {
+        delete this;
+      }
+    }
+
    private:
     friend class base::RefCountedThreadSafe<SyncResponseInfo>;
 
@@ -386,9 +412,10 @@ void ThreadSafeInterfaceEndpointClientProxy::SendMessageWithResponder(
 
   // [RecordReplay] Whichever thread drops the last reference to `response`
   // destroys the reply, and closing its handle takes ordered ipcz reference
-  // count operations. The thread that signalled the reply races this one for
-  // that last reference, so the reply is destroyed here, where the call was
-  // made, while this thread still holds its reference.
+  // count operations. SyncResponseInfo::Release() orders that last reference
+  // only where both threads drop theirs with events allowed, so the reply is
+  // destroyed here, where the call was made, while this thread still holds its
+  // reference.
   if (recordreplay::IsRecordingOrReplaying()) {
     response->message.Reset();
   }
