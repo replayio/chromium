@@ -31,6 +31,7 @@
 #include "cc/paint/paint_filter.h"
 #include "cc/paint/record_replay_image_capture.h"
 #include "cc/paint/record_replay_isolated_draw.h"
+#include "cc/paint/record_replay_raster_notes.h"
 #include "cc/trees/compositor_commit_data.h"
 #include "components/viz/common/display/renderer_settings.h"
 #include "components/viz/common/quads/aggregated_render_pass_draw_quad.h"
@@ -452,6 +453,9 @@ bool PopulateSkBitmapWithResource(SkBitmap* sk_bitmap, viz::ResourceId resource_
       memory.size() < info.computeByteSize(stride)) {
     return false;
   }
+  // With event-free raster, a replay rasters the tile when a draw first reads
+  // it.
+  cc::RecordReplayRasterNoteInto(image->mailbox(), memory.data(), stride);
   bool installed = sk_bitmap->installPixels(info, memory.data(), stride);
   gCurrentMappings->push_back(std::move(mapping));
   return installed;

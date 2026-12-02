@@ -54,6 +54,17 @@ class ZeroCopyRasterBufferImpl : public RasterBuffer {
   bool SupportsBackgroundThreadPriority() const override;
 
  private:
+  // [RecordReplay] Software raster with RECORD_REPLAY_EVENT_FREE_RASTER
+  // (cc/paint/record_replay_raster_notes.h).
+  void RecordReplayEventFreePlayback(
+      void* memory,
+      size_t stride,
+      const RasterSource* raster_source,
+      const gfx::Rect& raster_full_rect,
+      const gfx::Rect& playback_rect,
+      const gfx::AxisTransform2d& transform,
+      const RasterSource::PlaybackSettings& playback_settings);
+
   // These fields are safe to access on both the compositor and worker thread.
   raw_ptr<ResourcePool::Backing> backing_;
   const scoped_refptr<gpu::SharedImageInterface> sii_;
