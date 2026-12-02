@@ -5394,9 +5394,19 @@ bool LocalFrameView::LifecycleUpdatePending() const {
   return false;
 }
 
+// static
+void LocalFrameView::AssignRecordReplayObserverId(
+    LifecycleNotificationObserver* observer) {
+  if (!observer->record_replay_observer_id_) {
+    observer->record_replay_observer_id_ =
+        recordreplay::NewIdMainThread("LifecycleNotificationObserver");
+  }
+}
+
 void LocalFrameView::RegisterForLifecycleNotifications(
     LifecycleNotificationObserver* observer,
     PostLifecycleNotificationBehavior behavior) {
+  AssignRecordReplayObserverId(observer);
   lifecycle_observers_.Set(observer, behavior);
 }
 
@@ -5408,6 +5418,7 @@ void LocalFrameView::UnregisterFromLifecycleNotifications(
 void LocalFrameView::RequestOneShotPostLifecycleNotification(
     LifecycleNotificationObserver* observer,
     PostLifecycleNotificationBehavior behavior) {
+  AssignRecordReplayObserverId(observer);
   queued_one_shot_observers_.Set(observer, behavior);
 }
 

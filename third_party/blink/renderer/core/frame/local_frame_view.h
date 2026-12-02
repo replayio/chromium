@@ -176,6 +176,15 @@ class CORE_EXPORT LocalFrameView final
     // Called when the LocalFrameView is being disposed (e.g. during
     // Document::Shutdown).
     virtual void WillDisposeView() {}
+
+    int RecordReplayObserverId() const { return record_replay_observer_id_; }
+
+   private:
+    friend class LocalFrameView;
+
+    // [RecordReplay] Assigned at the observer's first registration when
+    // recording or replaying, and 0 otherwise.
+    int record_replay_observer_id_ = 0;
   };
 
   explicit LocalFrameView(LocalFrame&);
@@ -1119,9 +1128,29 @@ class CORE_EXPORT LocalFrameView final
   void ForAllChildViewsAndPlugins(
       base::FunctionRef<void(EmbeddedContentView&)>);
 
+  // [RecordReplay] Hashes observers by their registration id when recording or
+  // replaying, so the frame view notifies them in the same order on both sides
+  // rather than in the order of their addresses' hashes.
+  struct LifecycleObserverHashTraits
+      : WeakMemberHashTraits<LifecycleNotificationObserver> {
+    static unsigned GetHash(const LifecycleNotificationObserver* key) {
+      if (int id = key->RecordReplayObserverId()) {
+        return blink::GetHash(id);
+      }
+      return WeakMemberHashTraits<LifecycleNotificationObserver>::GetHash(key);
+    }
+    template <typename Member>
+      requires(IsAnyMemberType<Member>::value)
+    static unsigned GetHash(const Member& m) {
+      return GetHash(m.Get());
+    }
+    static constexpr bool kIsRecordReplayDeterministicHash = true;
+  };
   using LifecycleObserverMap =
       HeapHashMap<WeakMember<LifecycleNotificationObserver>,
-                  PostLifecycleNotificationBehavior>;
+                  PostLifecycleNotificationBehavior,
+                  LifecycleObserverHashTraits>;
+  static void AssignRecordReplayObserverId(LifecycleNotificationObserver*);
   void NotifyPostLifecycleObservers();
 
   enum TraversalOrder { kPreOrder, kPostOrder };
