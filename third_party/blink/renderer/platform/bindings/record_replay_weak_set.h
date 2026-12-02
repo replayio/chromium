@@ -10,7 +10,6 @@
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_map.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_set.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_linked_hash_set.h"
-#include "third_party/blink/renderer/platform/heap/collection_support/heap_vector.h"
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
 #include "third_party/blink/renderer/platform/heap/member.h"
 #include "third_party/blink/renderer/platform/heap/persistent.h"
@@ -33,12 +32,10 @@ template <typename T>
 class RecordReplayWeakMembers final
     : public GarbageCollected<RecordReplayWeakMembers<T>> {
  public:
-  void Pin(T* value) {
-    Forget(value);
-    strong_.insert(value);
-  }
+  void Pin(T* value) { strong_.insert(value); }
 
-  // Pins the member where the release can't be tracked.
+  // Lets the GC collect the member, or pins it where the release can't be
+  // tracked.
   void Track(v8::Isolate* isolate, T* value) {
     Forget(value);
     auto* token = RecordReplayGCReleaseToken::Track(
@@ -63,10 +60,10 @@ class RecordReplayWeakMembers final
     }
   }
 
+  // Leaves the releases to run as usual, as some of these members are
+  // collected when recording but not when replaying, and untracking a release
+  // changes the GC polls on one side only.
   void Clear() {
-    for (auto& entry : tokens_) {
-      entry.value->Untrack();
-    }
     tokens_.clear();
     strong_.clear();
     released_.clear();
@@ -91,11 +88,17 @@ class RecordReplayWeakMembers final
   // replaying.
   static void Release(RecordReplayWeakMembers* members,
                       T* value,
-                      RecordReplayGCReleaseToken*) {
+                      RecordReplayGCReleaseToken* token) {
     if (!members || !value) {
       return;
     }
-    members->tokens_.erase(value);
+    // Skips the release of a registration which was cleared, as the member
+    // may have been added again since.
+    auto it = members->tokens_.find(value);
+    if (it == members->tokens_.end() || it->value != token) {
+      return;
+    }
+    members->tokens_.erase(it);
     members->released_.insert(value);
   }
 
@@ -146,30 +149,14 @@ class RecordReplayWeakSet final {
   }
 
   // Removes the members the recording's GC collected, so that an iteration
-  // right after finds the same members on both sides. Prefer
-  // RecordReplaySnapshot() where the iteration allocates, as a GC then could
-  // drop more members when recording.
+  // started right after finds the same members on both sides. The iterator
+  // keeps the members alive, so a GC during the iteration drops none.
   void RecordReplayUpdate() {
     if (members_) {
       for (T* value : members_->TakeReleased()) {
         set_.erase(value);
       }
     }
-  }
-
-  // Copies the members for an iteration whose result other code sees. The
-  // copy holds them strongly before the update, so a GC while copying can't
-  // make the sides differ.
-  HeapVector<Member<T>> RecordReplaySnapshot() {
-    HeapVector<Member<T>> values;
-    for (T* value : set_) {
-      values.push_back(value);
-    }
-    if (members_) {
-      RecordReplayUpdate();
-      EraseIf(values, [&](T* value) { return !set_.Contains(value); });
-    }
-    return values;
   }
 
   bool Contains(T* value) const { return set_.Contains(value); }

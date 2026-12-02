@@ -830,12 +830,10 @@ void Page::SetVisibilityState(
   if (is_initial_state)
     return;
 
-  HeapVector<Member<PageVisibilityObserver>> observers =
-      page_visibility_observer_set_.RecordReplaySnapshot();
-  std::sort(observers.begin(), observers.end(),
-            recordreplay::CompareMemberByPointerId<Member<PageVisibilityObserver>>());
-  for (PageVisibilityObserver* observer : observers)
+  page_visibility_observer_set_.RecordReplayUpdate();
+  for (auto& observer : page_visibility_observer_set_) {
     observer->PageVisibilityChanged();
+  }
 
   if (main_frame_) {
     if (lifecycle_state_->visibility ==
