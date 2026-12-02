@@ -947,9 +947,10 @@ const MojoSystemThunks2* GetMojoIpczImpl() {
   if (recordreplay::IsRecordingOrReplaying("eager-initialization",
                                            "MappingTable")) {
     // The table is a lazily created static with an ordered lock, and replay's
-    // |__cxa_guard_acquire| is unordered, so when threads map their first
-    // buffers at the same time, the thread that creates it differs between
-    // recording and replaying. Create it here, while Mojo is initialized.
+    // |__cxa_guard_acquire| is unordered, so when threads map or unmap their
+    // first buffers at the same time, the thread that creates it differs
+    // between recording and replaying. Create it here, on the main thread while
+    // Mojo is being initialized.
     GetMappingTable();
   }
   return &g_mojo_ipcz_thunks;
