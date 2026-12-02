@@ -1523,7 +1523,17 @@ class FetchLaterManager::DeferredLoader final
     base::UmaHistogramBoolean("FetchLater.Renderer.Total", true);
     // `timer_` is started in `CreateLoader()` so that it won't end before a
     // request is created.
+    recordreplay::RegisterPointer("FetchLaterManager::DeferredLoader", this);
   }
+
+  ~DeferredLoader() { recordreplay::UnregisterPointer(this); }
+
+  // Hashes `FetchLaterManager::deferred_loaders_` by creation order when
+  // recording or replaying (see BaseMemberHashTraits). The manager sends each
+  // loader's request as it walks the set, and heap addresses, which order it
+  // otherwise, differ between the machine that records and the one that
+  // replays.
+  int RecordReplayId() const { return recordreplay::PointerId(this); }
 
   FetchLaterResult* fetch_later_result() { return fetch_later_result_.Get(); }
 
