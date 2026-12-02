@@ -2995,9 +2995,11 @@ void Node::ShowTreeForThisAcrossFrame() const {
 
 // --------
 
-// The documents that nodes adopted from the document of another window, or of a
-// detached one, were created in (see DidMoveToNewDocument). An adopted node
-// keeps that document alive.
+// For nodes adopted from the document of another window, or of a detached one
+// (see DidMoveToNewDocument), the document whose wrapper's realm they were
+// created in: the window's document, or without a window, the document itself.
+// An adopted node keeps that document alive, as its wrapper would keep its
+// realm alive.
 using CreationDocumentMap = GCedHeapHashMap<WeakMember<Node>, Member<Document>>;
 static CreationDocumentMap& CreationDocuments() {
   DEFINE_STATIC_LOCAL(Persistent<CreationDocumentMap>, map,
@@ -3012,28 +3014,33 @@ static bool CanHashNode(const Node& node) {
          !recordreplay::IsRecordingOrReplaying("pointer-ids");
 }
 
-// A node's relevant realm is that of the document it was created in. Its
-// wrapper is created in the realm of that document's wrapper in the same
-// world, or, in the main world, of the wrapper of the document's window's
-// document, which a template's or a DOMParser's document shares a realm with.
-// Document wrappers are never dropped, so the realm stays the same for as long
-// as the node lives.
+// A node's relevant realm is that of the window of the document it was created
+// in. Its wrapper is created in the realm of its node document's wrapper in the
+// same world, or, in the main world, of the wrapper of the window's document,
+// which a template's or a DOMParser's document shares a realm with. An adopted
+// node uses the document recorded when it was adopted instead. Document
+// wrappers are never dropped, so in the main world the realm stays the same
+// for as long as the node lives.
 //
-// Without such a wrapper, a main world wrapper is created in the realm of the
-// document's frame, and otherwise in the requester's. Neither is stable,
-// because the frame can go away before a new wrapper is created.
+// Other worlds don't create a wrapper for each document a window gets, so
+// whether a node's documents have wrappers there, and in which realm, can
+// change while it lives. Its wrappers there are never dropped. Without an
+// anchor, a main world wrapper is created in the realm of the document's frame,
+// and otherwise in the requester's. Neither is stable either, because the frame
+// can go away before a new wrapper is created.
 ScriptState* Node::GetWrapperRealm(ScriptState* script_state, bool* stable) {
   *stable = false;
   v8::Isolate* isolate = script_state->GetIsolate();
   Document* document = &GetDocument();
+  auto* window = DynamicTo<LocalDOMWindow>(document->GetExecutionContext());
   CreationDocumentMap& creation_documents = CreationDocuments();
   if (!creation_documents.empty() && CanHashNode(*this)) {
     auto it = creation_documents.find(this);
     if (it != creation_documents.end()) {
       document = it->value;
+      window = DynamicTo<LocalDOMWindow>(document->GetExecutionContext());
     }
   }
-  auto* window = DynamicTo<LocalDOMWindow>(document->GetExecutionContext());
   bool main_world = script_state->World().IsMainWorld();
   Document* window_document =
       window && main_world ? window->document() : nullptr;
@@ -3045,7 +3052,7 @@ ScriptState* Node::GetWrapperRealm(ScriptState* script_state, bool* stable) {
             .DomDataStore()
             .Get</*entered_context=*/false>(isolate, anchor)
             .ToLocal(&anchor_wrapper)) {
-      *stable = !IsDocumentNode();
+      *stable = main_world && !IsDocumentNode();
       return ScriptState::From(
           isolate, anchor_wrapper->GetCreationContextChecked(isolate));
     }
@@ -3132,12 +3139,14 @@ void Node::DidMoveToNewDocument(Document& old_document) {
 
   // A node keeps the realm it was created in when it is adopted into the
   // document of another window, or from a document whose window is detached.
+  // A node adopted again keeps its first document.
   auto* old_window =
       DynamicTo<LocalDOMWindow>(old_document.GetExecutionContext());
   if ((!old_window || !old_window->GetFrame() ||
        old_window != GetDocument().GetExecutionContext()) &&
       CanHashNode(*this)) {
-    CreationDocuments().insert(this, &old_document);
+    CreationDocuments().insert(
+        this, old_window ? old_window->document() : &old_document);
   }
 
   if (auto* text_node = DynamicTo<Text>(this)) {
