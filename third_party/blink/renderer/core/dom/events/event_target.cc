@@ -91,11 +91,11 @@ namespace blink {
 namespace {
 
 // Removes a listener added with an abort signal, holding its target and the
-// listener for as long as the signal holds this, which it does until it is
-// aborted when recording or replaying (see AbortSignal::AddAlgorithm()). The
-// collector, whose timing differs between recording and replaying, can't be
-// left to decide whether an unreachable target is still there to remove the
-// listener from.
+// listener for as long as the signal holds this, which when recording or
+// replaying is until the algorithm is removed or the signal settles (see
+// AbortSignal::AddAlgorithm()). The collector, whose timing differs between
+// recording and replaying, can't be left to decide whether an unreachable
+// target is still there to remove the listener from.
 class RecordReplayRemoveListenerAlgorithm final
     : public AbortSignal::Algorithm {
  public:
