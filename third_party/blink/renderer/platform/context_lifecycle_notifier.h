@@ -81,7 +81,8 @@ class PLATFORM_EXPORT ContextLifecycleNotifier : public GarbageCollectedMixin {
   HeapObserverList<ContextLifecycleObserver> observers_;
   bool context_destroyed_ = false;
 
-  // Keeps the observers alive while recording or replaying.
+  // While recording or replaying, keeps the observers alive, except those
+  // RecordReplayLetCollect() tracks.
   Member<RecordReplayWeakMembers<ContextLifecycleObserver>> replay_members_;
 };
 

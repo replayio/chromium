@@ -69,18 +69,26 @@ void ContextLifecycleNotifier::NotifyContextDestroyed() {
 
 HeapVector<Member<ContextLifecycleObserver>>
 ContextLifecycleNotifier::RecordReplaySnapshot() {
+  // Reserves the copy first, as a GC while iterating clears the slots of the
+  // observers it collects.
+  wtf_size_t count = 0;
+  observers_.ForEachObserver([&](ContextLifecycleObserver*) { count++; });
   HeapVector<Member<ContextLifecycleObserver>> observers;
+  observers.reserve(count);
   observers_.ForEachObserver([&](ContextLifecycleObserver* observer) {
     observers.push_back(observer);
   });
   if (replay_members_) {
-    for (ContextLifecycleObserver* observer :
-         replay_members_->TakeReleased()) {
-      observers_.RemoveObserver(observer);
+    HeapHashSet<WeakMember<ContextLifecycleObserver>> released =
+        replay_members_->TakeReleased();
+    if (!released.empty()) {
+      for (ContextLifecycleObserver* observer : released) {
+        observers_.RemoveObserver(observer);
+      }
+      EraseIf(observers, [&](ContextLifecycleObserver* observer) {
+        return released.Contains(observer);
+      });
     }
-    EraseIf(observers, [&](ContextLifecycleObserver* observer) {
-      return !observers_.HasObserver(observer);
-    });
   }
   // The list's order depends on which observers the GC removed.
   std::sort(observers.begin(), observers.end(),
@@ -90,19 +98,26 @@ ContextLifecycleNotifier::RecordReplaySnapshot() {
 }
 
 void ContextLifecycleNotifier::RecordReplayNotifyContextDestroyed() {
+  // Where events are disallowed, e.g. a page destroyed in a GC, no GC poll
+  // runs, so a tracked observer the recording's GC collected is notified when
+  // replaying only.
   HeapVector<Member<ContextLifecycleObserver>> observers =
       RecordReplaySnapshot();
-  observers_.Clear();
-  if (replay_members_) {
-    replay_members_->Clear();
-  }
   for (ContextLifecycleObserver* observer : observers) {
+    // An earlier callback may have removed it.
+    if (!observers_.HasObserver(observer)) {
+      continue;
+    }
     if (!recordreplay::AreEventsDisallowed()) {
       recordreplay::Assert(
           "ContextLifecycleNotifier::NotifyContextDestroyed #1 %d",
           recordreplay::PointerId(observer));
     }
     observer->NotifyContextDestroyed();
+  }
+  observers_.Clear();
+  if (replay_members_) {
+    replay_members_->Clear();
   }
 }
 
