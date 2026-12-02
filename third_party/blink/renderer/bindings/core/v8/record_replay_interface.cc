@@ -1684,9 +1684,7 @@ static bool getV8FromBlinkObject(
   // `ScriptState::Current` was removed; obtain the ScriptState for the
   // current realm instead.
   ScriptState* scriptState = ScriptState::ForCurrentRealm(isolate);
-  // `ScriptWrappable::Wrap` now returns `v8::Local<v8::Value>` directly
-  // (no MaybeLocal/ToLocal), so assign it straight to `result`.
-  result = blinkObject->Wrap(scriptState);
+  result = blinkObject->ToV8(scriptState);
   return true;
 }
 

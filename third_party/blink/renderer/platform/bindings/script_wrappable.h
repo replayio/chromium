@@ -134,6 +134,17 @@ class PLATFORM_EXPORT ScriptWrappable : public v8::Object::Wrappable {
       const WrapperTypeInfo*,
       v8::Local<v8::Object> wrapper);
 
+  // Returns the realm in the world of |script_state| to create this object's
+  // first wrapper in, whichever realm asks for it, or null to create it in the
+  // realm of |script_state|.
+  virtual ScriptState* GetWrapperRealm(ScriptState* script_state);
+
+  // Returns the realm to create a wrapper in when |script_state| asks for one
+  // and this object has none in that world. A wrapper that a minor GC dropped
+  // is created again in the realm it was in, so that the object's prototypes
+  // don't depend on when minor GCs ran.
+  ScriptState* GetRealmForNewWrapper(ScriptState* script_state);
+
   int RecordReplayId() const { return record_replay_id_; }
 
  protected:

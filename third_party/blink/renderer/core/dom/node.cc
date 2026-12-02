@@ -31,6 +31,7 @@
 
 #include "third_party/blink/public/common/dom/dom_node_id.h"
 #include "third_party/blink/public/mojom/input/focus_type.mojom-blink.h"
+#include "third_party/blink/renderer/bindings/core/v8/local_window_proxy.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_get_root_node_options.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_union_node_string_trustedscript.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_union_string_trustedscript.h"
@@ -2994,6 +2995,70 @@ void Node::ShowTreeForThisAcrossFrame() const {
 
 // --------
 
+// For nodes adopted from the document of another window, or of a detached one
+// (see DidMoveToNewDocument), the document whose wrapper's realm they were
+// created in: the window's document, or without a window, the document itself.
+// An adopted node keeps that document alive, as its wrapper would keep its
+// realm alive.
+using CreationDocumentMap = GCedHeapHashMap<WeakMember<Node>, Member<Document>>;
+static CreationDocumentMap& CreationDocuments() {
+  DEFINE_STATIC_LOCAL(Persistent<CreationDocumentMap>, map,
+                      (MakeGarbageCollected<CreationDocumentMap>()));
+  return *map;
+}
+
+// When recording or replaying, nodes are hashed by their id, which nodes that
+// Replay's own code creates don't have. Those are never adopted.
+static bool CanHashNode(const Node& node) {
+  return node.RecordReplayId() ||
+         !recordreplay::IsRecordingOrReplaying("pointer-ids");
+}
+
+// A node's relevant realm is that of the window of the document it was created
+// in. Its first wrapper in a world is created in the realm of its node
+// document's wrapper in that world, or, in the main world, of the wrapper of
+// the window's document, which a template's or a DOMParser's document shares a
+// realm with. An adopted node uses the document recorded when it was adopted
+// instead. Without such a wrapper, a main world wrapper is created in the realm
+// of the document's frame, and otherwise in the requester's. Other worlds don't
+// create a wrapper for each document a window gets, so their wrappers can end
+// up in the requester's realm.
+ScriptState* Node::GetWrapperRealm(ScriptState* script_state) {
+  Document* document = &GetDocument();
+  auto* window = DynamicTo<LocalDOMWindow>(document->GetExecutionContext());
+  CreationDocumentMap& creation_documents = CreationDocuments();
+  if (!creation_documents.empty() && CanHashNode(*this)) {
+    auto it = creation_documents.find(this);
+    if (it != creation_documents.end()) {
+      document = it->value;
+      window = DynamicTo<LocalDOMWindow>(document->GetExecutionContext());
+    }
+  }
+  bool main_world = script_state->World().IsMainWorld();
+  Document* window_document =
+      window && main_world ? window->document() : nullptr;
+  for (Document* anchor : {document, window_document}) {
+    if (anchor && anchor != this) {
+      if (ScriptState* realm =
+              DOMDataStore::GetWrapperRealm(script_state, anchor)) {
+        return realm;
+      }
+    }
+  }
+  // Other worlds' window proxies are created on demand, which this must not
+  // do.
+  LocalFrame* frame = window ? window->GetFrame() : nullptr;
+  if (!frame || !main_world) {
+    return nullptr;
+  }
+  v8::Local<v8::Context> context =
+      frame->WindowProxyMaybeUninitialized(script_state->World())
+          ->ContextIfInitialized();
+  return context.IsEmpty()
+             ? nullptr
+             : ScriptState::From(script_state->GetIsolate(), context);
+}
+
 Element* Node::EnclosingLinkEventParentOrSelf() const {
   // https://crbug.com/784492
   DCHECK(this);
@@ -3061,6 +3126,18 @@ void Node::WillMoveToNewDocument(Document& new_document) {
 void Node::DidMoveToNewDocument(Document& old_document) {
   TreeScopeAdopter::EnsureDidMoveToNewDocumentWasCalled(old_document);
   DCHECK_NE(&GetDocument(), &old_document);
+
+  // A node keeps the realm it was created in when it is adopted into the
+  // document of another window, or from a document whose window is detached.
+  // A node adopted again keeps its first document.
+  auto* old_window =
+      DynamicTo<LocalDOMWindow>(old_document.GetExecutionContext());
+  if ((!old_window || !old_window->GetFrame() ||
+       old_window != GetDocument().GetExecutionContext()) &&
+      CanHashNode(*this)) {
+    CreationDocuments().insert(
+        this, old_window ? old_window->document() : &old_document);
+  }
 
   if (auto* text_node = DynamicTo<Text>(this)) {
     old_document.Markers().RemoveMarkersForNode(*text_node);
