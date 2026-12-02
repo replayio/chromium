@@ -9,10 +9,10 @@
 #include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/bindings/script_forbidden_scope.h"
 #include "third_party/blink/renderer/platform/context_lifecycle_observer.h"
-#include "third_party/blink/renderer/platform/heap/prefinalizer.h"
 
 #include <vector>
 
+#include "base/functional/callback_helpers.h"
 #include "base/record_replay.h"
 
 namespace blink {
@@ -42,17 +42,6 @@ void ContextLifecycleNotifier::RemoveContextLifecycleObserver(
   replay_observers_.erase(observer);
 }
 
-class RecordReplayObserverCollection final
-    : public GarbageCollected<RecordReplayObserverCollection> {
-  USING_PRE_FINALIZER(RecordReplayObserverCollection, Dispose);
-
- public:
-  void Dispose() { RecordReplayGCRelease::OnCollected(release_id_); }
-  void Trace(Visitor*) const {}
-
-  int release_id_ = 0;
-};
-
 void ContextLifecycleNotifier::RecordReplayLetCollect(
     v8::Isolate* isolate,
     ContextLifecycleObserver* observer,
@@ -61,17 +50,17 @@ void ContextLifecycleNotifier::RecordReplayLetCollect(
                                             "HeapObserverList")) {
     return;
   }
-  auto* collection = MakeGarbageCollected<RecordReplayObserverCollection>();
   // The replay keeps the observer alive until the release runs, and filters it
   // out of the notifications in the meantime (see RecordReplayFilterObservers).
-  collection->release_id_ =
-      RecordReplayGCRelease::Track(isolate, observer, std::move(release));
-  if (!collection->release_id_) {
+  auto* token = RecordReplayGCReleaseToken::Track(
+      isolate, observer,
+      base::IgnoreArgs<RecordReplayGCReleaseToken*>(std::move(release)));
+  if (!token) {
     return;
   }
   observers_.RecordReplayLetCollect(observer);
   replay_observers_.erase(observer);
-  replay_observer_collections_.Set(observer, collection);
+  replay_observer_collections_.Set(observer, token);
 }
 
 void ContextLifecycleNotifier::NotifyContextDestroyed() {
