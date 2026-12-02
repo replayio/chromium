@@ -5486,6 +5486,15 @@ def _make_property_entry_location(property_):
     return "unsigned(IDLMemberInstaller::FlagLocation::kPrototype)"
 
 
+def _make_property_entry_replay_previewable(property_):
+    ext_attrs = property_.extended_attributes
+    if "ReplayPreviewable" not in ext_attrs:
+        return "unsigned(IDLMemberInstaller::FlagReplayPreviewable::kNo)"
+    if ext_attrs.value_of("ReplayPreviewable") == "Diverged":
+        return "unsigned(IDLMemberInstaller::FlagReplayPreviewable::kWhenDiverged)"
+    return "unsigned(IDLMemberInstaller::FlagReplayPreviewable::kAlways)"
+
+
 def _make_property_entry_receiver_check(property_):
     if (
         "LegacyLenientThis" in property_.extended_attributes
@@ -5590,7 +5599,8 @@ def _make_attribute_registration_table(table_name, attribute_entries):
         "{cross_origin_check_for_get}, "
         "{cross_origin_check_for_set}, "
         "{v8_side_effect}, "
-        "{v8_cached_accessor}"
+        "{v8_cached_accessor}, "
+        "{replay_previewable}"
         "}},"
     )
     if no_alloc_direct_call_enabled:
@@ -5634,6 +5644,9 @@ def _make_attribute_registration_table(table_name, attribute_entries):
             ),
             v8_side_effect=_make_property_entry_v8_side_effect(entry.property_),
             v8_cached_accessor=_make_property_entry_v8_cached_accessor(
+                entry.property_
+            ),
+            replay_previewable=_make_property_entry_replay_previewable(
                 entry.property_
             ),
             attr_set_nadc_callback_name=attr_set_nadc_callback_name,

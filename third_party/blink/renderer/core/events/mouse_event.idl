@@ -23,16 +23,16 @@
     Exposed=Window
 ] interface MouseEvent : UIEvent {
     [CallWith=ScriptState] constructor(DOMString type, optional MouseEventInit eventInitDict = {});
-    [MeasureAs=MouseEventScreenX] readonly attribute double screenX;
-    [MeasureAs=MouseEventScreenY] readonly attribute double screenY;
-    readonly attribute double           clientX;
-    readonly attribute double           clientY;
-    readonly attribute boolean          ctrlKey;
-    readonly attribute boolean          shiftKey;
-    readonly attribute boolean          altKey;
-    readonly attribute boolean          metaKey;
-    readonly attribute short            button;
-    readonly attribute unsigned short   buttons;
+    [MeasureAs=MouseEventScreenX, ReplayPreviewable] readonly attribute double screenX;
+    [MeasureAs=MouseEventScreenY, ReplayPreviewable] readonly attribute double screenY;
+    [ReplayPreviewable] readonly attribute double           clientX;
+    [ReplayPreviewable] readonly attribute double           clientY;
+    [ReplayPreviewable] readonly attribute boolean          ctrlKey;
+    [ReplayPreviewable] readonly attribute boolean          shiftKey;
+    [ReplayPreviewable] readonly attribute boolean          altKey;
+    [ReplayPreviewable] readonly attribute boolean          metaKey;
+    [ReplayPreviewable] readonly attribute short            button;
+    [ReplayPreviewable] readonly attribute unsigned short   buttons;
     readonly attribute EventTarget?     relatedTarget;
     boolean getModifierState(DOMString keyArg);
 
@@ -53,20 +53,24 @@
                                                         optional unsigned short button = 0,
                                                         optional EventTarget? relatedTarget = null);
 
-    readonly attribute double pageX;
-    readonly attribute double pageY;
-    [MeasureAs=MouseEventX] readonly attribute double x;
-    [MeasureAs=MouseEventY] readonly attribute double y;
-    [MeasureAs=MouseEventOffsetX] readonly attribute double offsetX;
-    [MeasureAs=MouseEventOffsetY] readonly attribute double offsetY;
+    [ReplayPreviewable] readonly attribute double pageX;
+    [ReplayPreviewable] readonly attribute double pageY;
+    [MeasureAs=MouseEventX, ReplayPreviewable] readonly attribute double x;
+    [MeasureAs=MouseEventY, ReplayPreviewable] readonly attribute double y;
+    // Replay: only in a pause. Reading these lays the document out and caches
+    // the position on the event, but the replay itself refuses to lay out for
+    // Replay's own work, so they'd cache a position from stale layout, which
+    // the page's own later read would then see.
+    [MeasureAs=MouseEventOffsetX, ReplayPreviewable=Diverged] readonly attribute double offsetX;
+    [MeasureAs=MouseEventOffsetY, ReplayPreviewable=Diverged] readonly attribute double offsetY;
 
     // Pointer Lock
     // https://w3c.github.io/pointerlock/#extensions-to-the-mouseevent-interface
-    [MeasureAs=MouseEventMovementX] readonly attribute long movementX;
-    [MeasureAs=MouseEventMovementY] readonly attribute long movementY;
+    [MeasureAs=MouseEventMovementX, ReplayPreviewable] readonly attribute long movementX;
+    [MeasureAs=MouseEventMovementY, ReplayPreviewable] readonly attribute long movementY;
 
     // Non-standard
-    [MeasureAs=MouseEventFromElement] readonly attribute Node fromElement;
+    [MeasureAs=MouseEventFromElement, ReplayPreviewable] readonly attribute Node fromElement;
     [MeasureAs=MouseEventToElement] readonly attribute Node toElement;
     [Measure] readonly attribute long layerX;
     [Measure] readonly attribute long layerY;
