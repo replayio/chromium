@@ -172,12 +172,12 @@ v8::Local<v8::FunctionTemplate> CreateFunctionTemplate(
       case IDLMemberInstaller::FlagReplayPreviewable::kNo:
         break;
       case IDLMemberInstaller::FlagReplayPreviewable::kAlways:
-        v8::replayio::AllowReplayPreviewableGetter(
-            isolate, callback, v8::replayio::ReplayPreviewable::kAlways);
+        v8::replayio::SetReplayPreviewable(
+            function_template, v8::replayio::ReplayPreviewable::kAlways);
         break;
       case IDLMemberInstaller::FlagReplayPreviewable::kWhenDiverged:
-        v8::replayio::AllowReplayPreviewableGetter(
-            isolate, callback, v8::replayio::ReplayPreviewable::kWhenDiverged);
+        v8::replayio::SetReplayPreviewable(
+            function_template, v8::replayio::ReplayPreviewable::kWhenDiverged);
         break;
     }
   }

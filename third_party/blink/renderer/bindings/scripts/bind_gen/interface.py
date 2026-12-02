@@ -5487,12 +5487,23 @@ def _make_property_entry_location(property_):
 
 
 def _make_property_entry_replay_previewable(property_):
+    # Replay's own previews may call a getter that returns a primitive
+    # everywhere, and any other getter only in a pause: reading it in the
+    # replay itself could create a Blink object the recording never made.
+    # [ReplayPreviewable] overrides that for a getter whose type doesn't tell.
     ext_attrs = property_.extended_attributes
-    if "ReplayPreviewable" not in ext_attrs:
-        return "unsigned(IDLMemberInstaller::FlagReplayPreviewable::kNo)"
-    if ext_attrs.value_of("ReplayPreviewable") == "Diverged":
-        return "unsigned(IDLMemberInstaller::FlagReplayPreviewable::kWhenDiverged)"
-    return "unsigned(IDLMemberInstaller::FlagReplayPreviewable::kAlways)"
+    if "ReplayPreviewable" in ext_attrs:
+        value = ext_attrs.value_of("ReplayPreviewable")
+        if value == "Never":
+            return "unsigned(IDLMemberInstaller::FlagReplayPreviewable::kNo)"
+        if value == "Diverged":
+            return "unsigned(IDLMemberInstaller::FlagReplayPreviewable::kWhenDiverged)"
+        return "unsigned(IDLMemberInstaller::FlagReplayPreviewable::kAlways)"
+    idl_type = property_.idl_type.unwrap()
+    if (idl_type.is_numeric or idl_type.is_boolean or idl_type.is_string
+            or idl_type.is_enumeration or idl_type.is_bigint):
+        return "unsigned(IDLMemberInstaller::FlagReplayPreviewable::kAlways)"
+    return "unsigned(IDLMemberInstaller::FlagReplayPreviewable::kWhenDiverged)"
 
 
 def _make_property_entry_receiver_check(property_):

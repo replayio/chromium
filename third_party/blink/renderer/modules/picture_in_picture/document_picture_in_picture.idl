@@ -8,7 +8,10 @@
     ImplementedAs=DocumentVideoPictureInPicture
 ]
 partial interface Document {
-    [Measure] readonly attribute boolean pictureInPictureEnabled;
+    // Replay: only in a pause, despite returning a boolean. The first read
+    // creates the document's PictureInPictureController, which the replay
+    // itself would then have made where the recording didn't.
+    [Measure, ReplayPreviewable=Diverged] readonly attribute boolean pictureInPictureEnabled;
 
     [CallWith=ScriptState, RaisesException, Measure, NewObject] Promise<undefined> exitPictureInPicture();
 };
