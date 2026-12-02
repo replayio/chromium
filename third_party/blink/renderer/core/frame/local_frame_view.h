@@ -1130,7 +1130,9 @@ class CORE_EXPORT LocalFrameView final
 
   // [RecordReplay] Hashes observers by their registration id when recording or
   // replaying, so the frame view notifies them in the same order on both sides
-  // rather than in the order of their addresses' hashes.
+  // rather than in the order of their addresses' hashes. An observer the GC
+  // found unreachable keeps its entry until it is collected, which a replay
+  // does at other points, and this does not order that.
   struct LifecycleObserverHashTraits
       : WeakMemberHashTraits<LifecycleNotificationObserver> {
     static unsigned GetHash(const LifecycleNotificationObserver* key) {
