@@ -797,7 +797,27 @@ void CompositorProxyDestroyed(cc::ProxyMain* proxy) {
 // When no live proxy owns the paint surface (its window was closed and no
 // frame has claimed the surface since), the current proxy is used and the
 // repaint still returns nothing, unless a paint surface reset is pending.
+static bool IsBlankWindow(cc::ProxyMain* proxy) {
+  return !proxy->RecordReplayIsVisible() && !proxy->RecordReplayHasRootLayer();
+}
+
 static cc::ProxyMain* RepaintCompositorProxy() {
+  if (!gCompositorProxies) {
+    return gCurrentCompositorProxy;
+  }
+  // A navigation's new page can be visible and not have painted yet, while the
+  // window it replaced is hidden and has no layers, and still owns the paint
+  // surface or is the current proxy. The new page is what the pause has to
+  // show: its repaint runs its first lifecycle update and draws it.
+  cc::ProxyMain* visible = nullptr;
+  for (cc::ProxyMain* proxy : *gCompositorProxies) {
+    if (proxy->RecordReplayIsVisible() &&
+        (!visible || proxy->RecordReplayHasRootLayer() ||
+         !visible->RecordReplayHasRootLayer())) {
+      visible = proxy;
+    }
+  }
+
   const base::UnguessableToken* embed_token = gSurfaceEmbedToken;
   // After a navigation has asked for the paint surface to change, the owner
   // on record is the page that was left until the new page's first frame is
@@ -807,11 +827,18 @@ static cc::ProxyMain* RepaintCompositorProxy() {
   if (IsPaintSurfaceResetPending()) {
     embed_token = nullptr;
   }
-  if (embed_token && gCompositorProxies) {
+  if (embed_token) {
     for (cc::ProxyMain* proxy : *gCompositorProxies) {
-      if (proxy->RecordReplayLocalSurfaceId().embed_token() == *embed_token) {
-        return proxy;
+      if (proxy->RecordReplayLocalSurfaceId().embed_token() != *embed_token) {
+        continue;
       }
+      if (visible && IsBlankWindow(proxy)) {
+        // The frame the repaint draws is of another window, and only takes
+        // the paint surface with a reset.
+        recordreplay::DoResetPaintSurface();
+        return visible;
+      }
+      return proxy;
     }
   }
   // No window owns the paint surface, or none has been drawn yet. The current
@@ -819,10 +846,9 @@ static cc::ProxyMain* RepaintCompositorProxy() {
   // hidden and has no layers, and its repaint draws nothing or an old blank
   // frame. A window with layers is the one to draw: a visible one if there is
   // one, and the newest of those.
-  if (gCompositorProxies &&
-      (!gCurrentCompositorProxy ||
-       !gCurrentCompositorProxy->RecordReplayHasRootLayer() ||
-       !gCurrentCompositorProxy->RecordReplayIsVisible())) {
+  if (!gCurrentCompositorProxy ||
+      !gCurrentCompositorProxy->RecordReplayHasRootLayer() ||
+      !gCurrentCompositorProxy->RecordReplayIsVisible()) {
     cc::ProxyMain* with_layers = nullptr;
     cc::ProxyMain* visible_with_layers = nullptr;
     for (cc::ProxyMain* proxy : *gCompositorProxies) {
@@ -840,6 +866,10 @@ static cc::ProxyMain* RepaintCompositorProxy() {
     if (with_layers && (!gCurrentCompositorProxy ||
                         !gCurrentCompositorProxy->RecordReplayHasRootLayer())) {
       return with_layers;
+    }
+    if (visible &&
+        (!gCurrentCompositorProxy || IsBlankWindow(gCurrentCompositorProxy))) {
+      return visible;
     }
   }
   return gCurrentCompositorProxy;
