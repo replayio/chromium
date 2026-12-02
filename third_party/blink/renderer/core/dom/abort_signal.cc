@@ -223,6 +223,10 @@ AbortSignal::AlgorithmHandle* AbortSignal::AddAlgorithm(Algorithm* algorithm) {
   CHECK(!abort_algorithms_.Contains(handle));
   // This always appends since `handle` is not already in the collection.
   abort_algorithms_.insert(handle);
+  if (recordreplay::IsRecordingOrReplaying("leak-references",
+                                           "AbortSignal algorithms")) {
+    record_replay_abort_algorithms_.push_back(handle);
+  }
   return handle;
 }
 
@@ -242,6 +246,10 @@ AbortSignal::AlgorithmHandle* AbortSignal::AddAlgorithm(
   CHECK(!abort_algorithms_.Contains(handle));
   // This always appends since `handle` is not already in the collection.
   abort_algorithms_.insert(handle);
+  if (recordreplay::IsRecordingOrReplaying("leak-references",
+                                           "AbortSignal algorithms")) {
+    record_replay_abort_algorithms_.push_back(handle);
+  }
   return handle;
 }
 
@@ -251,6 +259,10 @@ void AbortSignal::RemoveAlgorithm(AlgorithmHandle* handle) {
   }
   CHECK(!is_running_abort_steps_);
   abort_algorithms_.erase(handle);
+  wtf_size_t index = record_replay_abort_algorithms_.Find(handle);
+  if (index != kNotFound) {
+    record_replay_abort_algorithms_.EraseAt(index);
+  }
 }
 
 void AbortSignal::SignalAbort(ScriptState* script_state,
@@ -343,6 +355,7 @@ void AbortSignal::RunAbortSteps() {
 void AbortSignal::Trace(Visitor* visitor) const {
   visitor->Trace(abort_reason_);
   visitor->Trace(abort_algorithms_);
+  visitor->Trace(record_replay_abort_algorithms_);
   visitor->Trace(composition_manager_);
   EventTarget::Trace(visitor);
   ExecutionContextLifecycleObserver::Trace(visitor);
@@ -368,6 +381,7 @@ void AbortSignal::OnSignalSettled(AbortSignalCompositionType type) {
   if (type == AbortSignalCompositionType::kAbort) {
     CHECK(!is_running_abort_steps_);
     abort_algorithms_.clear();
+    record_replay_abort_algorithms_.clear();
   }
   if (signal_type_ == SignalType::kComposite && GetExecutionContext()) {
     AbortSignalRegistry::From(*GetExecutionContext())
