@@ -167,13 +167,7 @@ class RecordReplayWeakSet final {
     }
     if (members_) {
       RecordReplayUpdate();
-      HeapVector<Member<T>> kept;
-      for (T* value : values) {
-        if (set_.Contains(value)) {
-          kept.push_back(value);
-        }
-      }
-      values = std::move(kept);
+      EraseIf(values, [&](T* value) { return !set_.Contains(value); });
     }
     return values;
   }
