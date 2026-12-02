@@ -1289,6 +1289,13 @@ void ProxyImpl::RecordReplayRepaintPending(
       }
       host_impl_->SetFullViewportDamage();
       scheduler_->SetNeedsPrepareTiles();
+      // A tree still pending from before the pause lost its tiles with the
+      // old frame sink, and the repaint's commit waits for it to activate.
+      // The scheduler only prepares tiles inside a frame, and none comes
+      // until that commit, so its tiles are prepared here.
+      if (host_impl_->pending_tree()) {
+        host_impl_->PrepareTiles();
+      }
     } else {
       scheduler_->DidLoseLayerTreeFrameSink();
     }
