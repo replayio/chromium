@@ -37,7 +37,6 @@ namespace recordreplay {
   Macro(V8RecordReplayAreEventsPassedThrough,                           \
         (const char* why), (why), bool, false)                          \
   Macro(V8RecordReplayHasDivergedFromRecording, (), (), bool, false)    \
-  Macro(V8RecordReplayBeginPauseSafeRegion, (), (), size_t, 0)          \
   Macro(V8RecordReplayUpdateDependencyGraph, (), (), bool, false)       \
   Macro(V8RecordReplayNewDependencyGraphNode,                           \
         (const char* json), (json), int, 0)                             \
@@ -148,8 +147,6 @@ namespace recordreplay {
   Macro(V8RecordReplayExitReplayCode, (), ())                           \
   Macro(V8RecordReplayBeginPauseUnsafeRegion, (), ())                   \
   Macro(V8RecordReplayEndPauseUnsafeRegion, (), ())                     \
-  Macro(V8RecordReplayEndPauseSafeRegion,                               \
-        (size_t unsafe_depth), (unsafe_depth))                          \
   Macro(V8RecordReplayBeginAssertBufferAllocations,                     \
     (const char* issueLabel), (issueLabel))                             \
   Macro(V8RecordReplayEndAssertBufferAllocations, (), ())
@@ -750,14 +747,6 @@ void BeginPauseUnsafeRegion() {
 
 void EndPauseUnsafeRegion() {
   V8RecordReplayEndPauseUnsafeRegion();
-}
-
-size_t BeginPauseSafeRegion() {
-  return V8RecordReplayBeginPauseSafeRegion();
-}
-
-void EndPauseSafeRegion(size_t unsafe_depth) {
-  V8RecordReplayEndPauseSafeRegion(unsafe_depth);
 }
 
 bool AreEventsUnavailable(const char* why) {

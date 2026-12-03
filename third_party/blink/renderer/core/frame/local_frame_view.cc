@@ -2450,10 +2450,6 @@ bool LocalFrameView::UpdateLifecyclePhases(
     }
   }
 
-  // [RecordReplay] A pause whose point is inside this update is served once it
-  // finishes, or before page JS runs inside it.
-  recordreplay::AutoPauseUnsafeRegion pause_unsafe_region;
-
   // This must be called from the root frame, or a detached frame for printing,
   // since it recurses down, not up. Otherwise the lifecycles of the frames
   // might be out of sync.
@@ -2717,8 +2713,6 @@ void LocalFrameView::UpdateLifecyclePhasesInternal(
       ScriptForbiddenScope::AllowUserAgentScript allow_script;
       base::AutoReset<DocumentLifecycle::LifecycleState> saved_target_state(
           &target_state_, DocumentLifecycle::kUninitialized);
-      // [RecordReplay] Resize observer callbacks are page JS.
-      recordreplay::AutoPauseSafeRegion pause_safe_region;
 
       ForAllNonThrottledLocalFrameViews(
           [&needs_to_repeat_lifecycle,
@@ -2747,8 +2741,6 @@ void LocalFrameView::UpdateLifecyclePhasesInternal(
       ScriptForbiddenScope::AllowUserAgentScript allow_script;
       base::AutoReset<DocumentLifecycle::LifecycleState> saved_target_state(
           &target_state_, DocumentLifecycle::kUninitialized);
-      // [RecordReplay] Container query list listeners are page JS.
-      recordreplay::AutoPauseSafeRegion pause_safe_region;
       ForAllNonThrottledLocalFrameViews(
           [&needs_to_repeat_lifecycle](LocalFrameView& frame_view) {
             bool result = frame_view.RunContainerQueryListSteps();
@@ -3646,6 +3638,10 @@ void LocalFrameView::UpdateStyleAndLayout() {
       Lifecycle().LifecyclePostponed()) {
     return;
   }
+
+  // [RecordReplay] A pause whose point is inside this update is served once it
+  // finishes.
+  recordreplay::AutoPauseUnsafeRegion pause_unsafe_region;
 
   std::optional<PaintLayerScrollableArea::DelayScrollOffsetClampScope>
       delay_scroll_offset_clamp_scope;
