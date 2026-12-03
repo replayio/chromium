@@ -2689,11 +2689,22 @@ void Document::UpdateStyleAndLayoutTree() {
   UpdateStyleAndLayoutTree(upgrade);
 }
 
+// Replay code can run inside a style recalc or layout, such as a pause's
+// evaluation at the bookmark of an image request that the recalc starts. It
+// can't update style or layout there without re-entering that update, so it
+// reads what the page computed last. Page code never runs there.
+static bool RecordReplayInLifecycleUpdate(const Document& document) {
+  return (document.InStyleRecalc() ||
+          !document.Lifecycle().StateAllowsTreeMutations()) &&
+         recordreplay::IsInReplayCode();
+}
+
 void Document::UpdateStyleAndLayoutTree(LayoutUpgrade& upgrade) {
   DCHECK(IsMainThread());
   DCHECK(ThreadState::Current()->IsAllocationAllowed());
   if (!IsActive() || !View() || View()->ShouldThrottleRendering() ||
-      Lifecycle().LifecyclePostponed()) {
+      Lifecycle().LifecyclePostponed() ||
+      RecordReplayInLifecycleUpdate(*this)) {
     return;
   }
 
@@ -3201,7 +3212,8 @@ void Document::UpdateStyleAndLayout(DocumentUpdateReason reason) {
   // TODO(paint-dev): LifecyclePostponed() and
   // LocalFrameView::IsUpdatingLifecycle() overlap in functionality, but with
   // slight differences. We should combine them.
-  if (Lifecycle().LifecyclePostponed()) {
+  if (Lifecycle().LifecyclePostponed() ||
+      RecordReplayInLifecycleUpdate(*this)) {
     return;
   }
   TRACE_EVENT("blink", "Document::UpdateStyleAndLayout");
