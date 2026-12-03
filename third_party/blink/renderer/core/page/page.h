@@ -52,7 +52,7 @@
 #include "third_party/blink/renderer/core/inspector/inspector_issue_storage.h"
 #include "third_party/blink/renderer/core/page/page_visibility_observer.h"
 #include "third_party/blink/renderer/core/page/viewport_description.h"
-#include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_map.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_weak_set.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_set.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_linked_hash_set.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_vector.h"
@@ -94,7 +94,6 @@ class PageScaleConstraintsSet;
 class PluginData;
 class PointerLockController;
 class PreferenceOverrides;
-class RecordReplayVisibilityObserverCollection;
 class ScopedPagePauser;
 class ScrollingCoordinator;
 class ScrollbarTheme;
@@ -477,17 +476,9 @@ class CORE_EXPORT Page final : public GarbageCollected<Page>,
     return history_navigation_virtual_time_pauser_;
   }
 
-  HeapLinkedHashSet<WeakMember<PageVisibilityObserver>>&
-  PageVisibilityObserverSet() {
+  RecordReplayWeakSet<PageVisibilityObserver>& PageVisibilityObserverSet() {
     return page_visibility_observer_set_;
   }
-
-  // While recording or replaying, the GC collecting an observer drops it from
-  // the weak set above at a point which doesn't replay, and the next visibility
-  // transition notifies it on one side only. RecordReplayGCRelease drops it at
-  // a GC poll instead.
-  void RecordReplayRetainVisibilityObserver(PageVisibilityObserver* observer);
-  void RecordReplayReleaseVisibilityObserver(PageVisibilityObserver* observer);
 
   void SetPageLifecycleState(mojom::blink::PageLifecycleStatePtr);
   const mojom::blink::PageLifecycleStatePtr& GetPageLifecycleState() {
@@ -619,15 +610,7 @@ class CORE_EXPORT Page final : public GarbageCollected<Page>,
   const Member<FocusController> focus_controller_;
   const Member<ContextMenuController> context_menu_controller_;
   const Member<PageScaleConstraintsSet> page_scale_constraints_set_;
-  HeapLinkedHashSet<WeakMember<PageVisibilityObserver>>
-      page_visibility_observer_set_;
-  // Each observer's entry dies with it, and its value reports the collection.
-  HeapHashMap<WeakMember<PageVisibilityObserver>,
-              Member<RecordReplayVisibilityObserverCollection>>
-      replay_page_visibility_observer_collections_;
-  // Observers registered where RecordReplayGCRelease can't track them.
-  HeapHashSet<Member<PageVisibilityObserver>>
-      replay_strong_page_visibility_observers_;
+  RecordReplayWeakSet<PageVisibilityObserver> page_visibility_observer_set_;
   const Member<PointerLockController> pointer_lock_controller_;
   Member<ScrollingCoordinator> scrolling_coordinator_;
   const Member<BrowserControls> browser_controls_;

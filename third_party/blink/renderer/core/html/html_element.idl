@@ -63,10 +63,11 @@
     // https://drafts.csswg.org/cssom-view/#extensions-to-the-htmlelement-interface
     [RuntimeEnabled=HTMLElementScrollParent, ImplementedAs=unclosedScrollParent] Element? scrollParent();
     [PerWorldBindings, ImplementedAs=unclosedOffsetParent] readonly attribute Element? offsetParent;
-    [ImplementedAs=offsetTopForBinding] readonly attribute long offsetTop;
-    [ImplementedAs=offsetLeftForBinding] readonly attribute long offsetLeft;
-    [ImplementedAs=offsetWidthForBinding] readonly attribute long offsetWidth;
-    [ImplementedAs=offsetHeightForBinding] readonly attribute long offsetHeight;
+    // Replay: only in a pause, as they lay the document out (see ReplayPreviewable).
+    [ImplementedAs=offsetTopForBinding, ReplayPreviewable=Diverged] readonly attribute long offsetTop;
+    [ImplementedAs=offsetLeftForBinding, ReplayPreviewable=Diverged] readonly attribute long offsetLeft;
+    [ImplementedAs=offsetWidthForBinding, ReplayPreviewable=Diverged] readonly attribute long offsetWidth;
+    [ImplementedAs=offsetHeightForBinding, ReplayPreviewable=Diverged] readonly attribute long offsetHeight;
 
     // The Popover API
     [MeasureAs=ElementTogglePopover,RaisesException] boolean togglePopover(optional (TogglePopoverOptions or boolean) options);
@@ -85,7 +86,8 @@
 
     // Non-standard APIs
     [CEReactions, RaisesException=Setter, MeasureAs=HTMLElementInnerText, ImplementedAs=innerTextForBinding] attribute ([LegacyNullToEmptyString] DOMString or TrustedScript) innerText;
-    [CEReactions, RaisesException=Setter, MeasureAs=HTMLElementOuterText] attribute [LegacyNullToEmptyString] DOMString outerText;
+    // Replay: only in a pause, as it lays the document out (see ReplayPreviewable).
+    [CEReactions, RaisesException=Setter, MeasureAs=HTMLElementOuterText, ReplayPreviewable=Diverged] attribute [LegacyNullToEmptyString] DOMString outerText;
 
     [CEReactions] attribute DOMString writingSuggestions;
 };

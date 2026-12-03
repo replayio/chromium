@@ -582,6 +582,7 @@ component("platform") {
     "bindings/parkable_string_record_replay.h",
     "bindings/record_replay_gc_release.cc",
     "bindings/record_replay_gc_release.h",
+    "bindings/record_replay_weak_set.h",
     "bindings/record_replay_throw.cc",
     "bindings/record_replay_throw.h",
     "bindings/runtime_call_stats.cc",

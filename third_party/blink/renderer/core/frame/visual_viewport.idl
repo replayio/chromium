@@ -30,14 +30,15 @@
     Exposed=Window,
     ImplementedAs=DOMVisualViewport
 ] interface VisualViewport : EventTarget {
-    [Measure] readonly attribute double offsetLeft;
-    [Measure] readonly attribute double offsetTop;
+    // Replay: only in a pause, as they lay the document out (see ReplayPreviewable).
+    [Measure, ReplayPreviewable=Diverged] readonly attribute double offsetLeft;
+    [Measure, ReplayPreviewable=Diverged] readonly attribute double offsetTop;
 
-    [Measure] readonly attribute double pageLeft;
-    [Measure] readonly attribute double pageTop;
+    [Measure, ReplayPreviewable=Diverged] readonly attribute double pageLeft;
+    [Measure, ReplayPreviewable=Diverged] readonly attribute double pageTop;
 
-    [Measure] readonly attribute double width;
-    [Measure] readonly attribute double height;
+    [Measure, ReplayPreviewable=Diverged] readonly attribute double width;
+    [Measure, ReplayPreviewable=Diverged] readonly attribute double height;
 
     [Measure] readonly attribute double scale;
 

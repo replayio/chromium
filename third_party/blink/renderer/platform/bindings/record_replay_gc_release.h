@@ -9,12 +9,13 @@
 #include "base/memory/raw_ptr.h"
 #include "base/record_replay.h"
 #include "third_party/blink/renderer/platform/bindings/v8_per_isolate_data.h"
+#include "third_party/blink/renderer/platform/heap/garbage_collected.h"
 #include "third_party/blink/renderer/platform/heap/persistent.h"
+#include "third_party/blink/renderer/platform/heap/prefinalizer.h"
 #include "third_party/blink/renderer/platform/platform_export.h"
 #include "third_party/blink/renderer/platform/wtf/functional.h"
-#include "third_party/blink/renderer/platform/wtf/hash_map.h"
-#include "third_party/blink/renderer/platform/wtf/vector.h"
 #include "v8/include/replayio.h"
+#include "v8/include/v8-isolate.h"
 
 namespace blink {
 
@@ -39,9 +40,12 @@ namespace blink {
 // The GC poll runs at microtask checkpoints which had work to do. Code which
 // reads state the GC changes can call ForcePoll() first, which runs the
 // releases at once, also inside script.
+//
+// V8 keeps the releases (v8::replayio::ReplayGCRelease). This only adapts
+// them to Blink's callbacks and drops them when the isolate's per-isolate data
+// is destroyed.
 class PLATFORM_EXPORT RecordReplayGCRelease final
-    : public V8PerIsolateData::UserData,
-      public v8::replayio::ReplayGCPollParticipant {
+    : public V8PerIsolateData::UserData {
  public:
   // Returns the id to pass to OnCollected(), or 0 when the object is left to
   // the GC: when not recording or replaying, or at a point which does not
@@ -70,29 +74,55 @@ class PLATFORM_EXPORT RecordReplayGCRelease final
   // V8PerIsolateData::UserData:
   void WillBeDestroyed() override;
 
-  // v8::replayio::ReplayGCPollParticipant:
-  bool IsActive() const override { return !releases_.empty(); }
-  bool HasPending() const override { return !collected_.empty(); }
-  void Poll() override;
-
  private:
-  struct Release {
-    base::OnceClosure release;
-    // When replaying: keeps the object alive.
-    base::OnceClosure keep_alive;
-  };
-
-  static RecordReplayGCRelease* From(v8::Isolate* isolate);
   static int TrackRelease(v8::Isolate* isolate,
                           base::OnceClosure release,
                           base::OnceClosure keep_alive);
 
   const raw_ptr<v8::Isolate> isolate_;
-  int next_id_ = 1;
-  HashMap<int, Release> releases_;
-  // When recording: the objects the GC collected since the last poll.
-  Vector<int> collected_;
-  bool polling_ = false;
+};
+
+// Tracks an object whose class has no pre-finalizer or weak callback to call
+// OnCollected() from, such as an observer in another class's weak list. Store
+// the token as the value of an entry keyed weakly by the object, so it is
+// collected together with the object and its pre-finalizer notes that.
+class PLATFORM_EXPORT RecordReplayGCReleaseToken final
+    : public GarbageCollected<RecordReplayGCReleaseToken> {
+  USING_PRE_FINALIZER(RecordReplayGCReleaseToken, Dispose);
+
+ public:
+  // Returns nullptr when the object is left to the GC (see
+  // RecordReplayGCRelease::Track()). The release gets the token weakly, so it
+  // is null when recording and still alive when replaying.
+  template <typename T>
+  static RecordReplayGCReleaseToken* Track(
+      v8::Isolate* isolate,
+      T* object,
+      base::OnceCallback<void(RecordReplayGCReleaseToken*)> release) {
+    if (!recordreplay::IsRecordingOrReplaying()) {
+      return nullptr;
+    }
+    auto* token = MakeGarbageCollected<RecordReplayGCReleaseToken>();
+    token->release_id_ = RecordReplayGCRelease::Track(
+        isolate, object,
+        blink::BindOnce(std::move(release), WrapWeakPersistent(token)));
+    return token->release_id_ ? token : nullptr;
+  }
+
+  // Drops the release, and with it the replay's reference to the object, for
+  // an object which no longer needs it. Where events are unavailable V8 keeps
+  // the id, which the poll after the object's collection then forgets.
+  void Untrack() {
+    if (v8::Isolate* isolate = v8::Isolate::TryGetCurrent()) {
+      v8::replayio::UntrackReplayGCRelease(isolate, release_id_);
+    }
+  }
+
+  void Dispose() { RecordReplayGCRelease::OnCollected(release_id_); }
+  void Trace(Visitor*) const {}
+
+ private:
+  int release_id_ = 0;
 };
 
 }  // namespace blink

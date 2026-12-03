@@ -160,22 +160,26 @@ dictionary ParseHTMLUnsafeOptions {
     [CallWith=ScriptState] Promise<ScrollResult> scrollTo(unrestricted double x, unrestricted double y);
     [CallWith=ScriptState] Promise<ScrollResult> scrollBy(optional ScrollToOptions options = {});
     [CallWith=ScriptState] Promise<ScrollResult> scrollBy(unrestricted double x, unrestricted double y);
-    attribute unrestricted double scrollTop;
-    attribute unrestricted double scrollLeft;
-    readonly attribute long scrollWidth;
-    readonly attribute long scrollHeight;
-    readonly attribute long clientTop;
-    readonly attribute long clientLeft;
-    readonly attribute long clientWidth;
-    readonly attribute long clientHeight;
-    [RuntimeEnabled=StandardizedBrowserZoom] readonly attribute double currentCSSZoom;
+    // Replay: only in a pause, as they lay the document out (see ReplayPreviewable).
+    [ReplayPreviewable=Diverged] attribute unrestricted double scrollTop;
+    [ReplayPreviewable=Diverged] attribute unrestricted double scrollLeft;
+    [ReplayPreviewable=Diverged] readonly attribute long scrollWidth;
+    [ReplayPreviewable=Diverged] readonly attribute long scrollHeight;
+    [ReplayPreviewable=Diverged] readonly attribute long clientTop;
+    [ReplayPreviewable=Diverged] readonly attribute long clientLeft;
+    [ReplayPreviewable=Diverged] readonly attribute long clientWidth;
+    [ReplayPreviewable=Diverged] readonly attribute long clientHeight;
+    // Replay: only in a pause, as it updates the document's style (see
+    // ReplayPreviewable).
+    [RuntimeEnabled=StandardizedBrowserZoom, ReplayPreviewable=Diverged] readonly attribute double currentCSSZoom;
 
     // Non-standard API
     [MeasureAs=ElementScrollIntoViewIfNeeded, ImplementedAs=RecordReplayScrollIntoViewIfNeededForBinding] void scrollIntoViewIfNeeded(optional boolean centerIfNeeded);
 
     // Experimental accessibility API
-    [RuntimeEnabled=ComputedAccessibilityInfo] readonly attribute DOMString? computedRole;
-    [RuntimeEnabled=ComputedAccessibilityInfo] readonly attribute DOMString? computedName;
+    // Replay: only in a pause, as they lay the document out (see ReplayPreviewable).
+    [RuntimeEnabled=ComputedAccessibilityInfo, ReplayPreviewable=Diverged] readonly attribute DOMString? computedRole;
+    [RuntimeEnabled=ComputedAccessibilityInfo, ReplayPreviewable=Diverged] readonly attribute DOMString? computedName;
 
     // ARIA Notify API
     // https://github.com/WICG/aom/blob/gh-pages/notification-api.md

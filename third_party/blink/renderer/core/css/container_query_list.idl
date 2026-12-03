@@ -9,7 +9,8 @@
     RuntimeEnabled=ElementMatchContainer,
     Exposed=Window
 ] interface ContainerQueryList : EventTarget {
-    readonly attribute boolean matches;
+    // Replay: only in a pause, as it lays the document out (see ReplayPreviewable).
+    [ReplayPreviewable=Diverged] readonly attribute boolean matches;
     readonly attribute DOMString query;
     attribute EventHandler onchange;
 };

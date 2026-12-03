@@ -1,1 +1,6 @@
 import("//replay_build_scripts/base_args.gn")
+
+# A replay runs only the code in Replay's own binaries, and calls into system
+# libraries that the driver does not record have nothing to bind to there.
+# Skia parses JPEG XMP metadata with expat, so it has to be built in.
+use_system_expat = false
