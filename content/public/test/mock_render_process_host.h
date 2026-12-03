@@ -103,6 +103,7 @@ class MockRenderProcessHost : public RenderProcessHost {
   bool IsPdf() override;
   void SetIsPdf(bool is_pdf);
   bool IsRecordReplayForRecording() override;
+  bool IsRecordReplayPdfViewer() override;
   void SendRecordReplayBrowserEvent(const std::string& name,
                                     base::Value&& value) override;
   void OnMediaStreamAdded() override;

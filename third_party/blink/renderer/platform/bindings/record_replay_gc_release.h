@@ -1,0 +1,120 @@
+// Copyright 2026 Record Replay Inc. All rights reserved.
+// Use of this source code is governed by a BSD-style license that can be
+// found in the LICENSE file.
+
+#ifndef THIRD_PARTY_BLINK_RENDERER_PLATFORM_BINDINGS_RECORD_REPLAY_GC_RELEASE_H_
+#define THIRD_PARTY_BLINK_RENDERER_PLATFORM_BINDINGS_RECORD_REPLAY_GC_RELEASE_H_
+
+#include "base/functional/callback.h"
+#include "base/memory/raw_ptr.h"
+#include "base/record_replay.h"
+#include "third_party/blink/renderer/platform/bindings/v8_per_isolate_data.h"
+#include "third_party/blink/renderer/platform/heap/garbage_collected.h"
+#include "third_party/blink/renderer/platform/heap/persistent.h"
+#include "third_party/blink/renderer/platform/heap/prefinalizer.h"
+#include "third_party/blink/renderer/platform/platform_export.h"
+#include "third_party/blink/renderer/platform/wtf/functional.h"
+#include "v8/include/replayio.h"
+
+namespace blink {
+
+// Runs what the GC does when it collects an object at a point which replays,
+// when recording or replaying.
+//
+// Finalizers and weak callbacks run at whichever GC collects an object, and a
+// replay's collections don't happen at the recording's points. An object whose
+// collection has effects other code sees can use this instead, as
+// FinalizationRegistries do (see v8/src/replay/finalization-registry.h):
+//
+// - Where the object is made, Track() keeps the release, a callback doing what
+//   collecting the object would. It must not keep the object alive, but can
+//   hold it weakly.
+// - When the GC collects the object, its pre-finalizer or weak callback calls
+//   OnCollected(), which only notes the collection when recording.
+// - At the isolate's next GC poll, the release runs on both sides for every
+//   object the recording's GC collected. The replay keeps each object alive
+//   until then, so a release which holds the object weakly finds it collected
+//   when recording and alive when replaying.
+//
+// The GC poll runs at microtask checkpoints which had work to do. Code which
+// reads state the GC changes can call ForcePoll() first, which runs the
+// releases at once, also inside script.
+//
+// V8 keeps the releases (v8::replayio::ReplayGCRelease). This only adapts
+// them to Blink's callbacks and drops them when the isolate's per-isolate data
+// is destroyed.
+class PLATFORM_EXPORT RecordReplayGCRelease final
+    : public V8PerIsolateData::UserData {
+ public:
+  // Returns the id to pass to OnCollected(), or 0 when the object is left to
+  // the GC: when not recording or replaying, or at a point which does not
+  // replay.
+  template <typename T>
+  static int Track(v8::Isolate* isolate,
+                   T* object,
+                   base::OnceClosure release) {
+    if (!recordreplay::IsRecordingOrReplaying()) {
+      return 0;
+    }
+    base::OnceClosure keep_alive;
+    if (recordreplay::IsReplaying()) {
+      keep_alive = BindOnce([](T*) {}, WrapPersistent(object));
+    }
+    return TrackRelease(isolate, std::move(release), std::move(keep_alive));
+  }
+
+  // Returns whether the release runs at the GC poll instead.
+  static bool OnCollected(int id);
+
+  static void ForcePoll(v8::Isolate* isolate);
+
+  explicit RecordReplayGCRelease(v8::Isolate* isolate);
+
+  // V8PerIsolateData::UserData:
+  void WillBeDestroyed() override;
+
+ private:
+  static int TrackRelease(v8::Isolate* isolate,
+                          base::OnceClosure release,
+                          base::OnceClosure keep_alive);
+
+  const raw_ptr<v8::Isolate> isolate_;
+};
+
+// Tracks an object whose class has no pre-finalizer or weak callback to call
+// OnCollected() from, such as an observer in another class's weak list. Store
+// the token as the value of an entry keyed weakly by the object, so it is
+// collected together with the object and its pre-finalizer notes that.
+class PLATFORM_EXPORT RecordReplayGCReleaseToken final
+    : public GarbageCollected<RecordReplayGCReleaseToken> {
+  USING_PRE_FINALIZER(RecordReplayGCReleaseToken, Dispose);
+
+ public:
+  // Returns nullptr when the object is left to the GC (see
+  // RecordReplayGCRelease::Track()). The release gets the token weakly, so it
+  // is null when recording and still alive when replaying.
+  template <typename T>
+  static RecordReplayGCReleaseToken* Track(
+      v8::Isolate* isolate,
+      T* object,
+      base::OnceCallback<void(RecordReplayGCReleaseToken*)> release) {
+    if (!recordreplay::IsRecordingOrReplaying()) {
+      return nullptr;
+    }
+    auto* token = MakeGarbageCollected<RecordReplayGCReleaseToken>();
+    token->release_id_ = RecordReplayGCRelease::Track(
+        isolate, object,
+        blink::BindOnce(std::move(release), WrapWeakPersistent(token)));
+    return token->release_id_ ? token : nullptr;
+  }
+
+  void Dispose() { RecordReplayGCRelease::OnCollected(release_id_); }
+  void Trace(Visitor*) const {}
+
+ private:
+  int release_id_ = 0;
+};
+
+}  // namespace blink
+
+#endif  // THIRD_PARTY_BLINK_RENDERER_PLATFORM_BINDINGS_RECORD_REPLAY_GC_RELEASE_H_

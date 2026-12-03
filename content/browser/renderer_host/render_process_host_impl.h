@@ -257,6 +257,7 @@ class CONTENT_EXPORT RenderProcessHostImpl
   bool DisallowV8FeatureFlagOverrides() override;
   bool IsPdf() override;
   bool IsRecordReplayForRecording() override;
+  bool IsRecordReplayPdfViewer() override;
   StoragePartitionImpl* GetStoragePartition() override;
   bool Shutdown(int exit_code) override;
   bool ShutdownRequested() override;
@@ -1011,6 +1012,10 @@ class CONTENT_EXPORT RenderProcessHostImpl
     // Indicates whether the render process backing this host should
     // be recorded using the RecordReplay infrastructure.
     kRecordReplayForRecording = 1 << 7,
+
+    // [RecordReplay] Indicates that this RenderProcessHost hosts the PDF
+    // viewer extension.
+    kRecordReplayPdfViewer = 1 << 8,
   };
 
 #if BUILDFLAG(IS_ANDROID)

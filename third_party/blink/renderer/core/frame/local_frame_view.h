@@ -176,6 +176,20 @@ class CORE_EXPORT LocalFrameView final
     // Called when the LocalFrameView is being disposed (e.g. during
     // Document::Shutdown).
     virtual void WillDisposeView() {}
+
+    // [RecordReplay] Not named RecordReplayId() because elements also inherit
+    // ScriptWrappable::RecordReplayId(), and the ambiguity would silently turn
+    // off id hashing for every container of those elements. Zero when not
+    // recording or replaying, or when events were disallowed.
+    int RecordReplayObserverId() const { return record_replay_observer_id_; }
+
+   protected:
+    LifecycleNotificationObserver()
+        : record_replay_observer_id_(
+              recordreplay::NewIdMainThread("LifecycleNotificationObserver")) {}
+
+   private:
+    const int record_replay_observer_id_;
   };
 
   explicit LocalFrameView(LocalFrame&);
@@ -1119,9 +1133,31 @@ class CORE_EXPORT LocalFrameView final
   void ForAllChildViewsAndPlugins(
       base::FunctionRef<void(EmbeddedContentView&)>);
 
+  // [RecordReplay] Hashes observers by their id when recording or replaying, so
+  // the frame view notifies them in the same order on both sides rather than in
+  // the order of their addresses' hashes. This does not cover an observer that
+  // becomes garbage while still registered: the GC drops its entry at a point a
+  // replay does not repeat, and until then it is still notified on the side
+  // that has not collected it.
+  struct LifecycleObserverHashTraits
+      : WeakMemberHashTraits<LifecycleNotificationObserver> {
+    static unsigned GetHash(const LifecycleNotificationObserver* key) {
+      if (int id = key->RecordReplayObserverId(); id > 0) {
+        return blink::GetHash(id);
+      }
+      return WeakMemberHashTraits<LifecycleNotificationObserver>::GetHash(key);
+    }
+    template <typename Member>
+      requires(IsAnyMemberType<Member>::value)
+    static unsigned GetHash(const Member& m) {
+      return GetHash(m.Get());
+    }
+    static constexpr bool kIsRecordReplayDeterministicHash = true;
+  };
   using LifecycleObserverMap =
       HeapHashMap<WeakMember<LifecycleNotificationObserver>,
-                  PostLifecycleNotificationBehavior>;
+                  PostLifecycleNotificationBehavior,
+                  LifecycleObserverHashTraits>;
   void NotifyPostLifecycleObservers();
 
   enum TraversalOrder { kPreOrder, kPostOrder };

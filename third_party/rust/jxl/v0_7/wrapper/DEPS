@@ -1,6 +1,7 @@
 include_rules = [
   '+base/functional/bind.h',
   '+base/location.h',
+  '+base/record_replay_ordered_atomic.h',
   '+base/system/sys_info.h',
   '+base/task/post_job.h',
   '+base/task/task_traits.h',

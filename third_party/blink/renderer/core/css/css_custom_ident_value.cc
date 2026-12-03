@@ -5,6 +5,7 @@
 #include "third_party/blink/renderer/core/css/css_custom_ident_value.h"
 
 #include "base/memory/values_equivalent.h"
+#include "base/record_replay.h"
 #include "third_party/blink/renderer/core/css/css_function_value.h"
 #include "third_party/blink/renderer/core/css/css_markup.h"
 #include "third_party/blink/renderer/core/css/css_primitive_value.h"
@@ -99,6 +100,11 @@ uint32_t CSSCustomIdentValue::CustomHash() const {
   if (IsKnownPropertyID()) {
     return HashInt(property_id_);
   } else if (ident_function_) {
+    // [RecordReplay] Addresses can differ between a recording and its replay,
+    // see CSSValue::Hash().
+    if (recordreplay::IsRecordingOrReplaying("pointer-ids")) {
+      return ident_function_->Hash();
+    }
     return HashPointer(ident_function_.Get());
   } else {
     return string_.Hash();

@@ -330,6 +330,16 @@ static bool RecordReplayShouldRecord(int* pargc, const char*** pargv) {
     if (!strcmp((*pargv)[i], "--pdf-renderer")) {
       return false;
     }
+    // The browser's own UI, such as the omnibox popup it preloads at startup,
+    // is not content and is never recorded.
+    if (!strcmp((*pargv)[i], "--top-chrome-webui")) {
+      return false;
+    }
+    // The PDF viewer extension is the browser's UI around a PDF, whose content
+    // the pdf renderer above draws.
+    if (!strcmp((*pargv)[i], "--record-replay-pdf-viewer")) {
+      return false;
+    }
   }
 
   if (type) {
