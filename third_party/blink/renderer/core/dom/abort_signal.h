@@ -130,6 +130,13 @@ class CORE_EXPORT AbortSignal : public EventTarget,
   // needed, e.g. to not rely on GC timing.
   void RemoveAlgorithm(AlgorithmHandle*);
 
+  // Replay: keeps what `handle`'s algorithm holds weakly alive for as long as
+  // `handle` is (see RecordReplayWeakSet::RecordReplayRetain()).
+  template <typename... Ts>
+  void RecordReplayRetain(AlgorithmHandle* handle, Ts*... values) {
+    abort_algorithms_.RecordReplayRetain(handle, values...);
+  }
+
   class SignalAbortPassKey {
    private:
     SignalAbortPassKey() = default;

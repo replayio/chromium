@@ -160,14 +160,10 @@ void BodyStreamBuffer::Init() {
     if (signal_->aborted()) {
       Abort();
     } else {
-      if (recordreplay::IsRecordingOrReplaying("leak-references", "BodyStreamBuffer")) {
-        // Abort() interacts with the recording so we need it to run consistently.
-        stream_buffer_abort_handle_ = signal_->AddAlgorithm(
-            BindOnce(&BodyStreamBuffer::Abort, WrapPersistent(this)));
-      } else {
-        stream_buffer_abort_handle_ = signal_->AddAlgorithm(
-            BindOnce(&BodyStreamBuffer::Abort, WrapWeakPersistent(this)));
-      }
+      stream_buffer_abort_handle_ = signal_->AddAlgorithm(
+          BindOnce(&BodyStreamBuffer::Abort, WrapWeakPersistent(this)));
+      // Abort() interacts with the recording, so it runs on both sides.
+      signal_->RecordReplayRetain(stream_buffer_abort_handle_.Get(), this);
     }
   }
   OnStateChange();
@@ -270,16 +266,15 @@ void BodyStreamBuffer::StartLoading(FetchDataLoader* loader,
       AbortLoader(client);
       return;
     }
-    if (recordreplay::IsRecordingOrReplaying("leak-references", "BodyStreamBuffer")) {
-      // Client aborts can interact with the recording, so we want them to run consistently.
-      loader_client_abort_handle_ = signal_->AddAlgorithm(
-          BindOnce(&BodyStreamBuffer::AbortLoader, WrapPersistent(this),
-                   WrapPersistent(client)));
-    } else {
-      loader_client_abort_handle_ = signal_->AddAlgorithm(
-          BindOnce(&BodyStreamBuffer::AbortLoader, WrapWeakPersistent(this),
-                   WrapWeakPersistent(client)));
-    }
+    loader_client_abort_handle_ = signal_->AddAlgorithm(
+        BindOnce(&BodyStreamBuffer::AbortLoader, WrapWeakPersistent(this),
+                 WrapWeakPersistent(client)));
+    // Client aborts interact with the recording, so they run on both sides.
+    // The client then lives as long as the buffer, so an abort after loading
+    // finished always reaches it, where upstream's reaches it only until the GC
+    // collects it.
+    signal_->RecordReplayRetain(loader_client_abort_handle_.Get(), this,
+                                client);
   }
   loader_ = loader;
   auto* handle = ReleaseHandle(exception_state);

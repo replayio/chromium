@@ -20,6 +20,35 @@
 
 namespace blink {
 
+// The values RecordReplayWeakMembers::Retain() keeps for a member, as a list
+// of differently typed values.
+class RecordReplayRetainedBase
+    : public GarbageCollected<RecordReplayRetainedBase> {
+ public:
+  explicit RecordReplayRetainedBase(RecordReplayRetainedBase* next)
+      : next_(next) {}
+
+  virtual void Trace(Visitor* visitor) const { visitor->Trace(next_); }
+
+ private:
+  Member<RecordReplayRetainedBase> next_;
+};
+
+template <typename U>
+class RecordReplayRetained final : public RecordReplayRetainedBase {
+ public:
+  RecordReplayRetained(U* value, RecordReplayRetainedBase* next)
+      : RecordReplayRetainedBase(next), value_(value) {}
+
+  void Trace(Visitor* visitor) const override {
+    visitor->Trace(value_);
+    RecordReplayRetainedBase::Trace(visitor);
+  }
+
+ private:
+  Member<U> value_;
+};
+
 // Keeps the members of an owner's weak collection, while recording or
 // replaying, from leaving it whenever a GC collects them, as the GC runs at
 // different points on each side.
@@ -50,10 +79,22 @@ class RecordReplayWeakMembers final
     }
   }
 
+  // Keeps `values` alive for as long as the member is, on each side.
+  template <typename... Ts>
+  void Retain(T* value, Ts*... values) {
+    DCHECK(!retained_.Contains(value));
+    RecordReplayRetainedBase* retained = nullptr;
+    ((retained = MakeGarbageCollected<RecordReplayRetained<Ts>>(values,
+                                                                retained)),
+     ...);
+    retained_.Set(value, retained);
+  }
+
   // For a member which left the owner's collection.
   void Forget(T* value) {
     strong_.erase(value);
     released_.erase(value);
+    retained_.erase(value);
     auto it = tokens_.find(value);
     if (it != tokens_.end()) {
       it->value->Untrack();
@@ -68,6 +109,7 @@ class RecordReplayWeakMembers final
     tokens_.clear();
     strong_.clear();
     released_.clear();
+    retained_.clear();
   }
 
   // Runs the releases of the members the recording's GC collected, and
@@ -82,6 +124,7 @@ class RecordReplayWeakMembers final
     visitor->Trace(tokens_);
     visitor->Trace(strong_);
     visitor->Trace(released_);
+    visitor->Trace(retained_);
   }
 
  private:
@@ -107,6 +150,8 @@ class RecordReplayWeakMembers final
   HeapHashMap<WeakMember<T>, Member<RecordReplayGCReleaseToken>> tokens_;
   HeapHashSet<Member<T>> strong_;
   HeapHashSet<WeakMember<T>> released_;
+  // Each entry dies with its member.
+  HeapHashMap<WeakMember<T>, Member<RecordReplayRetainedBase>> retained_;
 };
 
 // A HeapLinkedHashSet<WeakMember<T>> whose members, while recording or
@@ -133,6 +178,22 @@ class RecordReplayWeakSet final {
     }
     // Blink enters each thread's isolate for the thread's lifetime.
     members_->Track(v8::Isolate::TryGetCurrent(), value);
+  }
+
+  // While recording or replaying, keeps `values` alive for as long as `value`
+  // is, for code that holds them weakly and runs only while `value` is alive,
+  // such as a callback `value` owns. The replay keeps a member alive until the
+  // recording's GC collects it, so without this, the replay's GC could collect
+  // values which that code finds alive when recording. The values are
+  // collected together with `value`, also when they reference it, so they
+  // outlive what upstream gives them only when something else keeps `value`
+  // alive after nothing else references them, which includes this set while
+  // `value` is pinned because its release can't be tracked.
+  template <typename... Ts>
+  void RecordReplayRetain(T* value, Ts*... values) {
+    if (members_ && value) {
+      members_->Retain(value, values...);
+    }
   }
 
   void erase(T* value) {

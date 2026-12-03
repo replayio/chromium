@@ -90,43 +90,6 @@
 namespace blink {
 namespace {
 
-// Removes a listener added with an abort signal. Unlike upstream's algorithm,
-// it holds the target and the listener strongly, so they live as long as the
-// algorithm's handle, which the listener's registration owns. The replay keeps
-// the handle until the recording's GC collects it (see
-// AbortSignal::abort_algorithms_), and a target the replay's GC collected
-// sooner would skip a removal the recording made. A listener which stays
-// reachable elsewhere keeps the last target it was added to with a signal
-// alive.
-class RecordReplayRemoveListenerAlgorithm final
-    : public AbortSignal::Algorithm {
- public:
-  RecordReplayRemoveListenerAlgorithm(EventTarget* event_target,
-                                      const AtomicString& event_type,
-                                      const EventListener* listener,
-                                      bool capture)
-      : event_target_(event_target),
-        event_type_(event_type),
-        listener_(listener),
-        capture_(capture) {}
-
-  void Run() override {
-    event_target_->removeEventListener(event_type_, listener_.Get(), capture_);
-  }
-
-  void Trace(Visitor* visitor) const override {
-    visitor->Trace(event_target_);
-    visitor->Trace(listener_);
-    AbortSignal::Algorithm::Trace(visitor);
-  }
-
- private:
-  Member<EventTarget> event_target_;
-  AtomicString event_type_;
-  Member<const EventListener> listener_;
-  bool capture_;
-};
-
 enum PassiveForcedListenerResultType {
   kPreventDefaultNotCalled,
   kDocumentLevelTouchPreventDefaultCalled,
@@ -729,12 +692,6 @@ bool EventTarget::AddEventListenerInternal(
       // Capture only the boolean that removeEventListener uses instead of the
       // temporary options object.
       AbortSignal::AlgorithmHandle* handle =
-          recordreplay::IsRecordingOrReplaying("leak-references",
-                                               "EventTarget abort algorithm")
-              ? options.Signal()->AddAlgorithm(
-                    MakeGarbageCollected<RecordReplayRemoveListenerAlgorithm>(
-                        this, event_type, listener, options.Capture()))
-              :
           options.Signal()->AddAlgorithm(BindOnce(
               [](EventTarget* event_target, const AtomicString& event_type,
                  const EventListener* listener, bool capture) {
@@ -745,6 +702,10 @@ bool EventTarget::AddEventListenerInternal(
               },
               WrapWeakPersistent(this), event_type,
               WrapWeakPersistent(listener), options.Capture()));
+      // removeEventListener() interacts with the recording, so it runs on both
+      // sides. A JS listener is a new object per call, which only this target
+      // references, so the target lives no longer than upstream's.
+      options.Signal()->RecordReplayRetain(handle, this, listener);
       AbortSignalRegistry::From(*execution_context)
           ->RegisterAbortAlgorithm(listener, handle);
       if (const LocalDOMWindow* executing_window = ExecutingWindow()) {
