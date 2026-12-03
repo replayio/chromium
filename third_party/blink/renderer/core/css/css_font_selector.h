@@ -30,6 +30,7 @@
 #include "third_party/blink/renderer/core/css/css_font_selector_base.h"
 #include "third_party/blink/renderer/core/css/font_face_cache.h"
 #include "third_party/blink/renderer/core/dom/document.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_weak_set.h"
 #include "third_party/blink/renderer/platform/fonts/generic_font_family_settings.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_set.h"
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
@@ -88,8 +89,10 @@ class CORE_EXPORT CSSFontSelector : public CSSFontSelectorBase {
   // currently leak because ComputedStyle and its data are not on the heap.
   // See crbug.com/383860 for details.
   WeakMember<const TreeScope> tree_scope_;
-  HeapHashSet<WeakMember<FontSelectorClient>, blink::WeakMemberHashRecordReplayId<FontSelectorClient>> clients_;
-  HeapHashSet<Member<FontSelectorClient>> record_replay_strong_clients_;
+  RecordReplayPinnedSet<
+      HeapHashSet<WeakMember<FontSelectorClient>,
+                  blink::WeakMemberHashRecordReplayId<FontSelectorClient>>>
+      clients_;
 };
 
 }  // namespace blink

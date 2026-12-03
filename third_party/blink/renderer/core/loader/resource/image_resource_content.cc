@@ -139,8 +139,6 @@ void ImageResourceContent::Trace(Visitor* visitor) const {
   visitor->Trace(info_);
   visitor->Trace(observers_);
   visitor->Trace(finished_observers_);
-  visitor->Trace(replay_strong_observers_);
-  visitor->Trace(replay_strong_finished_observers_);
   ImageObserver::Trace(visitor);
   MediaTiming::Trace(visitor);
 }
@@ -154,10 +152,6 @@ void ImageResourceContent::HandleObserverFinished(
     if (it != observers_.end()) {
       observers_.erase(it);
       finished_observers_.insert(observer);
-      if (recordreplay::EnterLeakMemory("ImageResourceContent")) {
-        replay_strong_observers_.erase(replay_strong_observers_.find(observer));
-        replay_strong_finished_observers_.insert(observer);
-      }
     }
   }
   observer->ImageNotifyFinished(this);
@@ -178,10 +172,6 @@ void ImageResourceContent::AddObserver(ImageResourceObserver* observer) {
           observer->CachedResourcePriority().value(),
           observer->CachedSpeculativeDecodeSize(),
           observer->CachedSpeculativeDecodeQuality());
-    }
-
-    if (recordreplay::EnterLeakMemory("ImageResourceContent")) {
-      replay_strong_observers_.insert(observer);
     }
   }
 
@@ -214,18 +204,10 @@ void ImageResourceContent::RemoveObserver(ImageResourceObserver* observer) {
   if (it != observers_.end()) {
     fully_erased = observers_.erase(it) && finished_observers_.find(observer) ==
                                                finished_observers_.end();
-    
-    if (recordreplay::EnterLeakMemory("ImageResourceContent")) {
-      replay_strong_observers_.erase(replay_strong_observers_.find(observer));
-    }
   } else {
     it = finished_observers_.find(observer);
     CHECK(it != finished_observers_.end());
     fully_erased = finished_observers_.erase(it);
-    
-    if (recordreplay::EnterLeakMemory("ImageResourceContent")) {
-      replay_strong_finished_observers_.erase(replay_strong_finished_observers_.find(observer));
-    }
   }
   DidRemoveObserver();
   if (fully_erased)

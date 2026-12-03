@@ -12,6 +12,7 @@
 #include "base/memory/scoped_refptr.h"
 #include "third_party/blink/renderer/core/core_export.h"
 #include "third_party/blink/renderer/core/loader/resource/image_resource_observer.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_weak_set.h"
 #include "third_party/blink/renderer/platform/graphics/image.h"
 #include "third_party/blink/renderer/platform/graphics/image_observer.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_counted_set.h"
@@ -276,10 +277,10 @@ class CORE_EXPORT ImageResourceContent final
 
   base::TimeTicks discovery_time_;
 
-  HeapHashCountedSet<WeakMember<ImageResourceObserver>> observers_;
-  HeapHashCountedSet<WeakMember<ImageResourceObserver>> finished_observers_;
-  HeapHashCountedSet<Member<ImageResourceObserver>> replay_strong_observers_;
-  HeapHashCountedSet<Member<ImageResourceObserver>> replay_strong_finished_observers_;
+  RecordReplayPinnedSet<HeapHashCountedSet<WeakMember<ImageResourceObserver>>>
+      observers_;
+  RecordReplayPinnedSet<HeapHashCountedSet<WeakMember<ImageResourceObserver>>>
+      finished_observers_;
 
   // This is updated during ResourceFetcher::UpdateResourceInfoFromObservers
   // when layout is clean and cached for use when layout may not be clean.

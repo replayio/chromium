@@ -436,14 +436,10 @@ void SVGElement::AddInstance(SVGElement* instance) {
   DCHECK(instance);
   DCHECK(instance->InUseShadowTree());
 
-  HeapHashSet<WeakMember<SVGElement>, blink::WeakMemberHashRecordReplayId<SVGElement>>& instances =
-      EnsureSVGRareData()->ElementInstances();
+  auto& instances = EnsureSVGRareData()->ElementInstances();
   DCHECK(!instances.Contains(instance));
 
   instances.insert(instance);
-  if (recordreplay::IsRecordingOrReplaying("leak-references",
-                                           "SVGElement"))
-    EnsureSVGRareData()->ReplayStrongElementInstances().insert(instance);
 }
 
 void SVGElement::RemoveInstance(SVGElement* instance) {
@@ -451,13 +447,9 @@ void SVGElement::RemoveInstance(SVGElement* instance) {
   // Called during instance->RemovedFrom() after removal from shadow tree
   DCHECK(!instance->isConnected());
 
-  HeapHashSet<WeakMember<SVGElement>, blink::WeakMemberHashRecordReplayId<SVGElement>>& instances =
-      SvgRareData()->ElementInstances();
+  auto& instances = SvgRareData()->ElementInstances();
 
   instances.erase(instance);
-
-  if (recordreplay::IsRecordingOrReplaying("leak-references", "SVGElement"))
-    EnsureSVGRareData()->ReplayStrongElementInstances().erase(instance);
 }
 
 using ReplaySVGElementSet = HeapHashSet<WeakMember<SVGElement>, blink::WeakMemberHashRecordReplayId<SVGElement>>;
@@ -993,9 +985,6 @@ void SVGElement::InvalidateInstances() {
   }
 
   SvgRareData()->ElementInstances().clear();
-
-  if (recordreplay::IsRecordingOrReplaying("leak-references", "SVGElement"))
-    EnsureSVGRareData()->ReplayStrongElementInstances().clear();
 }
 
 void SVGElement::SetNeedsStyleRecalcForInstances(
