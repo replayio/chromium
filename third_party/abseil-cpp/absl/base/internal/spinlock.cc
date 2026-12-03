@@ -29,6 +29,12 @@
 #include "absl/base/internal/sysinfo.h" /* For NumCPUs() */
 #include "absl/base/internal/tsan_mutex_interface.h"
 
+#ifndef _WIN32
+#include <dlfcn.h>
+#else
+#include <windows.h>
+#endif
+
 // Description of lock-word:
 //  31..00: [............................3][2][1][0]
 //
@@ -100,12 +106,58 @@ void SpinLock::RecordReplayInitializeSlowPath() {
   lock.SpinLoop();
 }
 
+namespace {
+
+void* LookupRecordReplaySymbol(const char* name) {
+#ifndef _WIN32
+  void* fnptr = dlsym(RTLD_DEFAULT, name);
+#else
+  HMODULE module = GetModuleHandleA("windows-recordreplay.dll");
+  void* fnptr = module ? (void*)GetProcAddress(module, name) : nullptr;
+#endif
+  return fnptr ? fnptr : reinterpret_cast<void*>(1);
+}
+
+// Looked up by name, as in synchronization/mutex.cc, because abseil cannot
+// depend on //base.
+struct RecordReplayAutoDisallowEvents {
+  explicit RecordReplayAutoDisallowEvents(const char* label) {
+    static void* begin_fn =
+        LookupRecordReplaySymbol("RecordReplayBeginDisallowEventsWithLabel");
+    static void* end_fn =
+        LookupRecordReplaySymbol("RecordReplayEndDisallowEvents");
+    end = (begin_fn != reinterpret_cast<void*>(1) &&
+           end_fn != reinterpret_cast<void*>(1))
+              ? end_fn
+              : nullptr;
+    if (end) {
+      reinterpret_cast<void (*)(const char*)>(begin_fn)(label);
+    }
+  }
+
+  ~RecordReplayAutoDisallowEvents() {
+    if (end) {
+      reinterpret_cast<void (*)()>(end)();
+    }
+  }
+
+  void* end;
+};
+
+}  // namespace
+
 void SpinLock::SlowLock() {
   uint32_t lock_value = SpinLoop();
   lock_value = TryLockInternal(lock_value, 0);
   if ((lock_value & kSpinLockHeld) == 0) {
     return;
   }
+
+  // Waiting for the lock is contention, which does not replay: how often this
+  // thread sleeps in SpinLockDelay, and the clock reads that time the wait for
+  // contention profiling (recorded calls where there is no hardware cycle
+  // counter, on Apple platforms), are kept out of the recording.
+  RecordReplayAutoDisallowEvents disallow("absl::SpinLock::SlowLock");
 
   SchedulingMode scheduling_mode;
   if ((lock_value & kSpinLockCooperative) != 0) {

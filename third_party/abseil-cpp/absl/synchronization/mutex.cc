@@ -547,8 +547,7 @@ static void PostSynchEvent(void* obj, int ev) {
 // a recorded call. CondVar::WaitCommon and Mutex::AwaitCommon make these outside
 // the disallow regions below, and whether a thread waits at all is contention,
 // which does not replay, so the read is kept out of the recording. The value
-// only feeds the profiling. SpinLock::SlowLock reads the clock for its own
-// contention profiling the same way and is not covered.
+// only feeds the profiling.
 static int64_t RecordReplayContentionStartCycles() {
   RecordReplayAutoDisallowEvents disallow("absl::SynchWaitParams");
   return CycleClock::Now();
