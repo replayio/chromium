@@ -2699,27 +2699,12 @@ static bool RecordReplayInLifecycleUpdate(const Document& document) {
          recordreplay::IsInReplayCode();
 }
 
-// Replay's own work in a process that keeps replaying, such as describing a
-// console message's arguments, didn't happen while recording, so it updates
-// neither style nor layout. The page's own later reads would see the layout it
-// left, and its next DOM change would find the style clean and schedule a
-// visual update the recording didn't. A pause has diverged from the recording
-// and updates them whenever it needs to, as repaints do, even for a command
-// that allows no side effects: a later read in the pause would lay the page out
-// the same way, so it can't tell, and the command sees the page as it is at the
-// pause instead of its last layout.
-static bool RecordReplayOwnWorkInReplay() {
-  return !recordreplay::HasDivergedFromRecording() &&
-         (!recordreplay::AllowSideEffects() ||
-          recordreplay::AreEventsDisallowed());
-}
-
 void Document::UpdateStyleAndLayoutTree(LayoutUpgrade& upgrade) {
   DCHECK(IsMainThread());
   DCHECK(ThreadState::Current()->IsAllocationAllowed());
   if (!IsActive() || !View() || View()->ShouldThrottleRendering() ||
       Lifecycle().LifecyclePostponed() ||
-      RecordReplayInLifecycleUpdate(*this) || RecordReplayOwnWorkInReplay()) {
+      RecordReplayInLifecycleUpdate(*this)) {
     return;
   }
 
@@ -3234,7 +3219,16 @@ void Document::UpdateStyleAndLayout(DocumentUpdateReason reason) {
   TRACE_EVENT("blink", "Document::UpdateStyleAndLayout");
   LocalFrameView* frame_view = View();
 
-  if (RecordReplayOwnWorkInReplay())
+  // Replay's own work in a process that keeps replaying, such as describing a
+  // console message's arguments, didn't happen while recording, and the page's
+  // own later reads would see the layout it left. A pause has diverged from the
+  // recording and lays out whenever it needs to, as repaints do, even for a
+  // command that allows no side effects: a later read in the pause would lay
+  // the page out the same way, so it can't tell, and the command sees the page
+  // as it is at the pause instead of its last layout.
+  if (!recordreplay::HasDivergedFromRecording() &&
+      (!recordreplay::AllowSideEffects() ||
+       recordreplay::AreEventsDisallowed()))
     return;
 
   bool is_potentially_clean =
