@@ -184,6 +184,11 @@ class RecordReplayWeakSet final {
   const_iterator begin() const { return set_.begin(); }
   const_iterator end() const { return set_.end(); }
 
+  // These also count, while replaying, members the recording's GC collected
+  // which no RecordReplayForEach() has released yet.
+  bool Contains(T* value) const { return set_.Contains(value); }
+  wtf_size_t size() const { return set_.size(); }
+
   void Trace(Visitor* visitor) const {
     visitor->Trace(set_);
     visitor->Trace(members_);

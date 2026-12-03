@@ -11,6 +11,7 @@
 #include "third_party/blink/renderer/core/dom/abort_signal_composition_type.h"
 #include "third_party/blink/renderer/core/dom/events/event_target.h"
 #include "third_party/blink/renderer/core/execution_context/execution_context_lifecycle_observer.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_weak_set.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_linked_hash_set.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_vector.h"
 #include "third_party/blink/renderer/platform/heap/member.h"
@@ -197,16 +198,11 @@ class CORE_EXPORT AbortSignal : public EventTarget,
   // ScriptValue::IsUndefined requires callers to enter a V8 context whereas
   // ScriptValue::IsEmpty does not.
   ScriptValue abort_reason_;
-  HeapLinkedHashSet<WeakMember<AbortSignal::AlgorithmHandle>> abort_algorithms_;
-  // When recording or replaying, what's in `abort_algorithms_`, held until it
-  // is removed or this settles. Owners of handles, such as a listener added
-  // with this signal, die at GC time, which differs between recording and
-  // replaying, so the GC can't be left to decide which algorithms aborting
-  // runs. The cost is memory while recording: whatever an algorithm holds stays
-  // alive while this does, including targets whose listeners were removed or
-  // which nothing else references.
-  HeapVector<Member<AbortSignal::AlgorithmHandle>>
-      record_replay_abort_algorithms_;
+  // A handle's owner, such as a listener added with this signal, dies at GC
+  // time, which differs between recording and replaying. While recording or
+  // replaying, a handle the recording's GC collected leaves this at the GC poll
+  // in RunAbortSteps(), so both sides run the same algorithms.
+  RecordReplayWeakSet<AbortSignal::AlgorithmHandle> abort_algorithms_;
   SignalType signal_type_;
 
   // This is set to a DependentSignalCompositionManager for composite signals or
