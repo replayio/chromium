@@ -12,10 +12,6 @@
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
 #include "third_party/blink/renderer/platform/heap_observer_list.h"
 
-namespace v8 {
-class Isolate;
-}  // namespace v8
-
 namespace blink {
 
 class ContextLifecycleObserver;
@@ -37,8 +33,7 @@ class PLATFORM_EXPORT ContextLifecycleNotifier : public GarbageCollectedMixin {
   // only. This lets the GC collect an observer which nobody removes, so it
   // does not leak until the context is destroyed. It leaves the list at the GC
   // poll after the recording's GC collected it (see RecordReplayWeakMembers).
-  void RecordReplayLetCollect(v8::Isolate* isolate,
-                              ContextLifecycleObserver* observer);
+  void RecordReplayLetCollect(ContextLifecycleObserver* observer);
 
  protected:
   // Should be called by implementers to notify observers when the context is
@@ -54,6 +49,10 @@ class PLATFORM_EXPORT ContextLifecycleNotifier : public GarbageCollectedMixin {
   // replaying. Both sides then notify the same observers, in pointer id order.
   // The callbacks run over a copy, so an observer may remove itself, and one
   // which an earlier callback removed is skipped.
+  //
+  // Where events are disallowed, e.g. a page destroyed in a GC, no GC poll
+  // runs, so a tracked observer the recording's GC collected is notified when
+  // replaying only.
   template <typename ForEachCallable>
   void RecordReplayForEachObserver(const char* label,
                                    const ForEachCallable& callable) {
@@ -78,7 +77,6 @@ class PLATFORM_EXPORT ContextLifecycleNotifier : public GarbageCollectedMixin {
   // RecordReplayWeakSet::RecordReplayForEach). Sorted by pointer id, as the
   // list's order depends on which observers the GC removed.
   HeapVector<Member<ContextLifecycleObserver>> RecordReplaySnapshot();
-  void RecordReplayNotifyContextDestroyed();
 
   HeapObserverList<ContextLifecycleObserver> observers_;
   bool context_destroyed_ = false;

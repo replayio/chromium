@@ -293,7 +293,7 @@ XMLHttpRequest::XMLHttpRequest(ExecutionContext* context,
   recordreplay::RegisterPointer("XMLHttpRequest", this);
   // A request never leaves its context's observers, and would otherwise keep
   // its response alive until the context is destroyed.
-  context->RecordReplayLetCollect(context->GetIsolate(), this);
+  context->RecordReplayLetCollect(this);
 }
 
 XMLHttpRequest::~XMLHttpRequest() {

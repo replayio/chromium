@@ -48,7 +48,7 @@ MediaQueryList::MediaQueryList(ExecutionContext* context,
     return;
   }
   // A list never leaves its context's observers.
-  context->RecordReplayLetCollect(context->GetIsolate(), this);
+  context->RecordReplayLetCollect(this);
 }
 
 MediaQueryList::~MediaQueryList() = default;
