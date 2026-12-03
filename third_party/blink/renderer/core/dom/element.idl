@@ -168,7 +168,11 @@ dictionary ParseHTMLUnsafeOptions {
     readonly attribute long clientLeft;
     readonly attribute long clientWidth;
     readonly attribute long clientHeight;
-    [RuntimeEnabled=StandardizedBrowserZoom] readonly attribute double currentCSSZoom;
+    // Replay: only in a pause. Reading it brings the document's style up to
+    // date, which the recording never did there, so the page's next DOM change
+    // would find the style clean and schedule a visual update the recording
+    // didn't.
+    [RuntimeEnabled=StandardizedBrowserZoom, ReplayPreviewable=Diverged] readonly attribute double currentCSSZoom;
 
     // Non-standard API
     [MeasureAs=ElementScrollIntoViewIfNeeded, ImplementedAs=RecordReplayScrollIntoViewIfNeededForBinding] void scrollIntoViewIfNeeded(optional boolean centerIfNeeded);
