@@ -2431,11 +2431,12 @@ bool LocalFrameView::UpdateLifecyclePhases(
     return false;
   }
 
-  // [RecordReplay] A repaint or a pause's evaluation can run inside a frame's
-  // style recalc or layout, such as at the bookmark of a font request that the
-  // layout starts. The lifecycle can't be updated there without re-entering
-  // that update, so the page keeps what it computed last. Throttled frames
-  // count too, since one can be inside its own forced layout.
+  // [RecordReplay] A repaint or a pause's evaluation can still run inside a
+  // frame's style recalc or layout, such as in a pause the driver serves in
+  // place because waiting for the update to finish crashed before. The
+  // lifecycle can't be updated there without re-entering that update, so the
+  // page keeps what it computed last. Throttled frames count too, since one can
+  // be inside its own forced layout.
   if (recordreplay::IsInReplayCode() ||
       recordreplay::HasDivergedFromRecording()) {
     for (Frame* frame = frame_; frame;
@@ -2448,6 +2449,10 @@ bool LocalFrameView::UpdateLifecyclePhases(
       }
     }
   }
+
+  // [RecordReplay] A pause whose point is inside this update is served once it
+  // finishes, or before page JS runs inside it.
+  recordreplay::AutoPauseUnsafeRegion pause_unsafe_region;
 
   // This must be called from the root frame, or a detached frame for printing,
   // since it recurses down, not up. Otherwise the lifecycles of the frames
@@ -2712,6 +2717,8 @@ void LocalFrameView::UpdateLifecyclePhasesInternal(
       ScriptForbiddenScope::AllowUserAgentScript allow_script;
       base::AutoReset<DocumentLifecycle::LifecycleState> saved_target_state(
           &target_state_, DocumentLifecycle::kUninitialized);
+      // [RecordReplay] Resize observer callbacks are page JS.
+      recordreplay::AutoPauseSafeRegion pause_safe_region;
 
       ForAllNonThrottledLocalFrameViews(
           [&needs_to_repeat_lifecycle,
@@ -2740,6 +2747,8 @@ void LocalFrameView::UpdateLifecyclePhasesInternal(
       ScriptForbiddenScope::AllowUserAgentScript allow_script;
       base::AutoReset<DocumentLifecycle::LifecycleState> saved_target_state(
           &target_state_, DocumentLifecycle::kUninitialized);
+      // [RecordReplay] Container query list listeners are page JS.
+      recordreplay::AutoPauseSafeRegion pause_safe_region;
       ForAllNonThrottledLocalFrameViews(
           [&needs_to_repeat_lifecycle](LocalFrameView& frame_view) {
             bool result = frame_view.RunContainerQueryListSteps();

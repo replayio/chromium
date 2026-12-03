@@ -342,6 +342,31 @@ void SetMaxOldSpaceMb(size_t mb);
 size_t MaxOldSpaceMb();
 
 
+// Mark main thread code, like a style recalc or layout, that a pause's commands
+// can't run inside without re-entering it. Regions nest, and a pause whose point
+// is inside one keeps replaying until the outermost one ends.
+void BeginPauseUnsafeRegion();
+void EndPauseUnsafeRegion();
+
+struct AutoPauseUnsafeRegion {
+  AutoPauseUnsafeRegion() { BeginPauseUnsafeRegion(); }
+  ~AutoPauseUnsafeRegion() { EndPauseUnsafeRegion(); }
+};
+
+// Mark code inside pause-unsafe regions that runs page JS again, like a
+// lifecycle update's resize observer callbacks. A pause waiting for the regions
+// to end is served when this begins, before that JS runs.
+size_t BeginPauseSafeRegion();
+void EndPauseSafeRegion(size_t unsafe_depth);
+
+struct AutoPauseSafeRegion {
+  AutoPauseSafeRegion() : unsafe_depth_(BeginPauseSafeRegion()) {}
+  ~AutoPauseSafeRegion() { EndPauseSafeRegion(unsafe_depth_); }
+
+ private:
+  size_t unsafe_depth_;
+};
+
 // Mark a region where record/replay specific scripts are executing.
 struct AutoMarkReplayCode {
   AutoMarkReplayCode();
