@@ -57,8 +57,13 @@
     readonly attribute double pageY;
     [MeasureAs=MouseEventX] readonly attribute double x;
     [MeasureAs=MouseEventY] readonly attribute double y;
-    [MeasureAs=MouseEventOffsetX] readonly attribute double offsetX;
-    [MeasureAs=MouseEventOffsetY] readonly attribute double offsetY;
+    // Replay: only in a pause, as for layerX and layerY. Reading any of these
+    // lays the document out and caches the position on the event, but the
+    // replay itself refuses to lay out for Replay's own work, so they'd cache a
+    // position from stale layout, which the page's own later read would then
+    // see.
+    [MeasureAs=MouseEventOffsetX, ReplayPreviewable=Diverged] readonly attribute double offsetX;
+    [MeasureAs=MouseEventOffsetY, ReplayPreviewable=Diverged] readonly attribute double offsetY;
 
     // Pointer Lock
     // https://w3c.github.io/pointerlock/#extensions-to-the-mouseevent-interface
@@ -68,6 +73,6 @@
     // Non-standard
     [MeasureAs=MouseEventFromElement] readonly attribute Node fromElement;
     [MeasureAs=MouseEventToElement] readonly attribute Node toElement;
-    [Measure] readonly attribute long layerX;
-    [Measure] readonly attribute long layerY;
+    [Measure, ReplayPreviewable=Diverged] readonly attribute long layerX;
+    [Measure, ReplayPreviewable=Diverged] readonly attribute long layerY;
 };
