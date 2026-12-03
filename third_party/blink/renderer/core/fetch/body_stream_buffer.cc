@@ -47,7 +47,13 @@ class BodyStreamBuffer::LoaderClient final
                FetchDataLoader::Client* client)
       : ExecutionContextLifecycleObserver(execution_context),
         buffer_(buffer),
-        client_(client) {}
+        client_(client) {
+    // A client never leaves its context's observers, and would otherwise keep
+    // its buffer alive until the context is destroyed.
+    if (execution_context) {
+      execution_context->RecordReplayLetCollect(this);
+    }
+  }
   LoaderClient(const LoaderClient&) = delete;
   LoaderClient& operator=(const LoaderClient&) = delete;
 
@@ -139,7 +145,9 @@ BodyStreamBuffer::BodyStreamBuffer(
       signal_(signal),
       cached_metadata_handler_(cached_metadata_handler),
       side_data_blob_(std::move(side_data_blob)),
-      made_from_readable_stream_(false) {}
+      made_from_readable_stream_(false) {
+  RecordReplayLetCollect();
+}
 
 void BodyStreamBuffer::Init() {
   DCHECK(consumer_);
@@ -182,6 +190,15 @@ BodyStreamBuffer::BodyStreamBuffer(
       side_data_blob_(std::move(side_data_blob)),
       made_from_readable_stream_(true) {
   DCHECK(stream_);
+  RecordReplayLetCollect();
+}
+
+void BodyStreamBuffer::RecordReplayLetCollect() {
+  // A buffer never leaves its context's observers, and would otherwise keep
+  // its stream alive until the context is destroyed.
+  if (ExecutionContext* context = GetExecutionContext()) {
+    context->RecordReplayLetCollect(this);
+  }
 }
 
 scoped_refptr<BlobDataHandle> BodyStreamBuffer::DrainAsBlobDataHandle(
