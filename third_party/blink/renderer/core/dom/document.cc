@@ -3225,11 +3225,16 @@ void Document::UpdateStyleAndLayout(DocumentUpdateReason reason) {
   // recording and lays out whenever it needs to, as repaints do, even for a
   // command that allows no side effects: a later read in the pause would lay
   // the page out the same way, so it can't tell, and the command sees the page
-  // as it is at the pause instead of its last layout.
+  // as it is at the pause instead of its last layout. Getters that lay out are
+  // read there only in a pause ([ReplayPreviewable=Diverged]), so reaching this
+  // means one was missed, and it reads stale layout.
   if (!recordreplay::HasDivergedFromRecording() &&
       (!recordreplay::AllowSideEffects() ||
-       recordreplay::AreEventsDisallowed()))
+       recordreplay::AreEventsDisallowed())) {
+    recordreplay::Warning("LayoutForReplayWorkSkipped",
+                          {{"reason", static_cast<int64_t>(reason)}});
     return;
+  }
 
   bool is_potentially_clean =
       (Lifecycle().GetState() >= DocumentLifecycle::kLayoutClean) &&
