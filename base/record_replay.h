@@ -71,6 +71,18 @@ void MaybeFinishRecording();
 // clear the callback.
 void MaybeTerminate(void (*callback)(void*), void* data);
 
+// Waits for |reply_event|, which another thread signals with a reply. When the
+// browser goes away, the IO thread asks the main thread to finish the
+// recording and then sleeps, so a main thread waiting for a reply the IO thread
+// delivers, or one the browser no longer sends, would never finish it, and
+// Chromium kills the renderer first. As in SyncHandleRegistry::Wait, the main
+// thread's wait is woken and the recording is finished from inside it. Other
+// threads don't hold up the finish, so they wait as upstream does. Leaving the
+// wait clears the recorder's one callback, so a wait nested in an outer
+// SyncHandleRegistry::Wait leaves that outer wait unwakeable, as nested
+// SyncHandleRegistry waits already do.
+void WaitForReply(base::WaitableEvent& reply_event);
+
 void Print(const char* format, ...);
 void Diagnostic(const char* format, ...);
 void CommandDiagnostic(const char* format, ...);

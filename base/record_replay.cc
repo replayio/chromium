@@ -790,6 +790,26 @@ void MaybeTerminate(void (*callback)(void*), void* data) {
   V8RecordReplayMaybeTerminate(callback, data);
 }
 
+void WaitForReply(base::WaitableEvent& reply_event) {
+  if (!IsRecordingOrReplaying() || !IsMainThread()) {
+    reply_event.Wait();
+    return;
+  }
+  base::WaitableEvent quit_event;
+  MaybeTerminate(
+      [](void* data) { static_cast<base::WaitableEvent*>(data)->Signal(); },
+      &quit_event);
+  base::WaitableEvent* events[] = {&reply_event, &quit_event};
+  if (base::WaitableEvent::WaitMany(events) == 1) {
+    // Finishes the recording and doesn't return, unless it can't be finished
+    // here. The reply still signals reply_event, which lives on the caller's
+    // stack, so the wait goes on until it does.
+    MaybeTerminate(nullptr, nullptr);
+    reply_event.Wait();
+  }
+  MaybeTerminate(nullptr, nullptr);
+}
+
 void FinishRecording() {
   V8RecordReplayFinishRecording();
 }
