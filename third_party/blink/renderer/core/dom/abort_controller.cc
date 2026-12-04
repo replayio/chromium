@@ -8,6 +8,7 @@
 #include "third_party/blink/renderer/core/dom/abort_signal.h"
 #include "third_party/blink/renderer/core/execution_context/execution_context.h"
 #include "third_party/blink/renderer/platform/bindings/exception_code.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/heap/visitor.h"
 
 namespace blink {
@@ -18,11 +19,23 @@ AbortController* AbortController::Create(ScriptState* script_state) {
                                         AbortSignal::SignalType::kController));
 }
 
-AbortController::AbortController(AbortSignal* signal) : signal_(signal) {}
+AbortController::AbortController(AbortSignal* signal) : signal_(signal) {
+  // Replay: collecting the controller settles its signal, after which the
+  // signal takes no abort algorithms, so that happens at the GC poll after the
+  // recording's GC collected the controller, on both sides. A signal the
+  // recording collected too is settled when replaying only, where nothing
+  // uses it anymore.
+  record_replay_release_id_ = RecordReplayGCRelease::Track(
+      v8::Isolate::TryGetCurrent(), this,
+      BindOnce(&AbortSignal::DetachFromController, WrapWeakPersistent(signal)));
+}
 
 AbortController::~AbortController() = default;
 
 void AbortController::Dispose() {
+  if (RecordReplayGCRelease::OnCollected(record_replay_release_id_)) {
+    return;
+  }
   signal_->DetachFromController();
 }
 
