@@ -2689,14 +2689,16 @@ void Document::UpdateStyleAndLayoutTree() {
   UpdateStyleAndLayoutTree(upgrade);
 }
 
-// Replay code can run inside a style recalc or layout, such as a pause's
-// evaluation at the bookmark of an image request that the recalc starts. It
-// can't update style or layout there without re-entering that update, so it
-// reads what the page computed last. Page code never runs there.
+// Replay code and diverged code can run inside a style recalc or layout, such
+// as a pause's evaluation at the bookmark of an image request that the recalc
+// starts. They can't update style or layout there without re-entering that
+// update, so they read what the page computed so far. Replayed page code never
+// runs there.
 static bool RecordReplayInLifecycleUpdate(const Document& document) {
   return (document.InStyleRecalc() ||
           !document.Lifecycle().StateAllowsTreeMutations()) &&
-         recordreplay::IsInReplayCode();
+         (recordreplay::IsInReplayCode() ||
+          recordreplay::HasDivergedFromRecording());
 }
 
 void Document::UpdateStyleAndLayoutTree(LayoutUpgrade& upgrade) {

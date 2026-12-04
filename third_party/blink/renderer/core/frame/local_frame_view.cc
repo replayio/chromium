@@ -2431,6 +2431,24 @@ bool LocalFrameView::UpdateLifecyclePhases(
     return false;
   }
 
+  // [RecordReplay] A repaint or a pause's evaluation can run inside a frame's
+  // style recalc or layout, such as at the bookmark of a font request that the
+  // layout starts. The lifecycle can't be updated there without re-entering
+  // that update, so the page keeps what it computed last. Throttled frames
+  // count too, since one can be inside its own forced layout.
+  if (recordreplay::IsInReplayCode() ||
+      recordreplay::HasDivergedFromRecording()) {
+    for (Frame* frame = frame_; frame;
+         frame = frame->Tree().TraverseNext(frame_)) {
+      auto* local_frame = DynamicTo<LocalFrame>(frame);
+      Document* document = local_frame ? local_frame->GetDocument() : nullptr;
+      if (document && (document->InStyleRecalc() ||
+                       !document->Lifecycle().StateAllowsTreeMutations())) {
+        return false;
+      }
+    }
+  }
+
   // This must be called from the root frame, or a detached frame for printing,
   // since it recurses down, not up. Otherwise the lifecycles of the frames
   // might be out of sync.
