@@ -368,7 +368,9 @@ void ThreadSafeInterfaceEndpointClientProxy::SendMessageWithResponder(
   } else {
     // Else we can wait on the event directly. It will only signal after our
     // reply has been processed or cancelled.
-    response->event.Wait();
+    // [RecordReplay] The reply comes through the IO thread, which sleeps once
+    // it has asked the main thread to finish the recording.
+    recordreplay::WaitForReply(response->event);
   }
 
   {
