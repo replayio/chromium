@@ -8,7 +8,6 @@
 #include <algorithm>
 
 #include "base/record_replay.h"
-#include "third_party/abseil-cpp/absl/cleanup/cleanup.h"
 #include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_map.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_set.h"
@@ -177,21 +176,23 @@ class RecordReplayWeakSet {
  public:
   using iterator = typename Set::iterator;
   using const_iterator = typename Set::const_iterator;
-  using AddResult = typename Set::AddResult;
 
-  AddResult insert(T* value) {
-    AddResult result = set_.insert(value);
-    if (!result.is_new_entry ||
-        !recordreplay::IsRecordingOrReplaying("leak-references",
+  // Returns whether the member is new.
+  bool insert(T* value) {
+    // A counted set tracks a member once, from its first insert.
+    if (!set_.insert(value).is_new_entry) {
+      return false;
+    }
+    if (!recordreplay::IsRecordingOrReplaying("leak-references",
                                               "RecordReplayWeakSet")) {
-      return result;
+      return true;
     }
     if (!members_) {
       members_ = MakeGarbageCollected<RecordReplayWeakMembers<T>>();
     }
     // Blink enters each thread's isolate for the thread's lifetime.
     members_->Track(v8::Isolate::TryGetCurrent(), value);
-    return result;
+    return true;
   }
 
   // While recording or replaying, keeps `values` alive for as long as `value`
@@ -210,23 +211,24 @@ class RecordReplayWeakSet {
     }
   }
 
-  // Each removal returns what the set's own does. For a counted set the member
-  // leaves it with its last erase.
-  auto erase(T* value) {
-    absl::Cleanup forget = [this, value] { Forget(value); };
-    return set_.erase(value);
+  // For a counted set the member leaves it with its last erase.
+  void erase(T* value) {
+    set_.erase(value);
+    Forget(value);
   }
 
-  auto erase(iterator it)
-    requires requires(iterator i) { i->key; }
-  {
-    absl::Cleanup forget = [this, value = it->key.Get()] { Forget(value); };
-    return set_.erase(it);
+  // For a counted set.
+  bool erase(iterator it) {
+    if (it == set_.end()) {
+      return false;
+    }
+    T* value = it->key;
+    bool erased = set_.erase(it);
+    Forget(value);
+    return erased;
   }
 
-  void RemoveAll(T* value)
-    requires requires(Set& set) { set.RemoveAll(value); }
-  {
+  void RemoveAll(T* value) {
     set_.RemoveAll(value);
     Forget(value);
   }
@@ -247,13 +249,13 @@ class RecordReplayWeakSet {
   template <typename Callable>
   void RecordReplayForEach(const Callable& callable) {
     if (!members_) {
-      for (T* value : *this) {
+      for (T* value : set_) {
         callable(value);
       }
       return;
     }
     HeapVector<Member<T>> values;
-    for (T* value : *this) {
+    for (T* value : set_) {
       values.push_back(value);
     }
     RecordReplayDropReleased(values);
@@ -269,7 +271,7 @@ class RecordReplayWeakSet {
   // runs the GC poll, so that a member the recording's GC collects while
   // copying is released by this poll.
   template <typename Vector>
-  void RecordReplayDropReleased(Vector& copy) const {
+  void RecordReplayDropReleased(Vector& copy) {
     HeapHashSet<WeakMember<T>> released = TakeReleased();
     if (released.empty()) {
       return;
@@ -296,15 +298,10 @@ class RecordReplayWeakSet {
   // These also count, while replaying, members the recording's GC collected
   // which weren't dropped yet.
   iterator find(T* value) { return set_.find(value); }
-  const_iterator find(T* value) const { return set_.find(value); }
   bool Contains(T* value) const { return set_.Contains(value); }
   wtf_size_t size() const { return set_.size(); }
   bool empty() const { return set_.empty(); }
-  const auto& Values() const
-    requires requires(const Set& set) { set.Values(); }
-  {
-    return set_.Values();
-  }
+  const auto& Values() const { return set_.Values(); }
 
   void Trace(Visitor* visitor) const {
     // A set of untraced members is weakened by its owner's custom weak
@@ -354,94 +351,49 @@ class GCedRecordReplayWeakSet final
     : public GarbageCollected<GCedRecordReplayWeakSet<T>>,
       public RecordReplayWeakSet<T> {};
 
-// Wraps an owner's weak set (or one it weakens by custom weak processing) so
-// that, while recording or replaying, each member stays alive for as long as
-// the set has it, instead of leaving it whenever a GC collects it. For a counted
-// set that is until its last erase. Without recording it adds a null Member,
-// and reads and iteration go straight to the set.
-//
-// Only the removals below unpin, so a member removed any other way stays alive.
+// Wraps an owner's weak set so that, while recording or replaying, each member
+// stays alive for as long as the set has it, instead of leaving it whenever a
+// GC collects it.
 template <typename Set>
 class RecordReplayPinnedSet final {
   DISALLOW_NEW();
 
  public:
   using T = typename Set::value_type::PointeeType;
-  using iterator = typename Set::iterator;
-  using const_iterator = typename Set::const_iterator;
 
-  auto insert(T* value) {
-    auto result = set_.insert(value);
+  void insert(T* value) {
+    set_.insert(value);
     if (recordreplay::IsRecordingOrReplaying("leak-references",
                                              "RecordReplayPinnedSet")) {
-      if (!members_) {
-        members_ = MakeGarbageCollected<RecordReplayWeakMembers<T>>();
-      }
-      members_->Pin(value);
+      pinned_.insert(value);
     }
-    return result;
   }
 
-  auto erase(T* value) {
-    absl::Cleanup unpin = [this, value] { Unpin(value); };
-    return set_.erase(value);
-  }
-
-  // For a counted set.
-  auto erase(iterator it)
-    requires requires(iterator i) { i->key; }
-  {
-    absl::Cleanup unpin = [this, value = it->key.Get()] { Unpin(value); };
-    return set_.erase(it);
-  }
-
-  void RemoveAll(T* value)
-    requires requires(Set& set) { set.RemoveAll(value); }
-  {
-    set_.RemoveAll(value);
-    Unpin(value);
+  void erase(T* value) {
+    set_.erase(value);
+    pinned_.erase(value);
   }
 
   void clear() {
     set_.clear();
-    if (members_) {
-      members_->Clear();
-    }
+    pinned_.clear();
   }
 
   operator const Set&() const { return set_; }
 
-  iterator begin() { return set_.begin(); }
-  iterator end() { return set_.end(); }
-  const_iterator begin() const { return set_.begin(); }
-  const_iterator end() const { return set_.end(); }
-  auto find(const auto& value) { return set_.find(value); }
-  auto find(const auto& value) const { return set_.find(value); }
-  bool Contains(const auto& value) const { return set_.Contains(value); }
-  wtf_size_t size() const { return set_.size(); }
+  auto begin() const { return set_.begin(); }
+  auto end() const { return set_.end(); }
+  bool Contains(T* value) const { return set_.Contains(value); }
   bool empty() const { return set_.empty(); }
-  const auto& Values() const
-    requires requires(const Set& set) { set.Values(); }
-  {
-    return set_.Values();
-  }
 
   void Trace(Visitor* visitor) const {
-    if constexpr (requires(const Set& set) { set.Trace(visitor); }) {
-      visitor->Trace(set_);
-    }
-    visitor->Trace(members_);
+    visitor->Trace(set_);
+    visitor->Trace(pinned_);
   }
 
  private:
-  void Unpin(T* value) {
-    if (members_ && !set_.Contains(value)) {
-      members_->Forget(value);
-    }
-  }
-
   Set set_;
-  Member<RecordReplayWeakMembers<T>> members_;
+  HeapHashSet<Member<T>> pinned_;
 };
 
 }  // namespace blink

@@ -132,6 +132,9 @@ bool EventHandlerRegistry::UpdateEventHandlerInternal(
   targets_[handler_class].RecordReplayDropReleased();
   unsigned old_num_handlers = targets_[handler_class].size();
   UpdateEventHandlerTargets(op, handler_class, target);
+  // Tracking an added target allocates, and the recording's GC can collect
+  // other targets then.
+  targets_[handler_class].RecordReplayDropReleased();
   unsigned new_num_handlers = targets_[handler_class].size();
 
   bool handlers_changed = old_num_handlers != new_num_handlers;
