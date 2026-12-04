@@ -145,6 +145,8 @@ namespace recordreplay {
         (std::string* stackTrace), (stackTrace))                        \
   Macro(V8RecordReplayEnterReplayCode, (), ())                          \
   Macro(V8RecordReplayExitReplayCode, (), ())                           \
+  Macro(V8RecordReplayBeginPauseUnsafeRegion, (), ())                   \
+  Macro(V8RecordReplayEndPauseUnsafeRegion, (), ())                     \
   Macro(V8RecordReplayBeginAssertBufferAllocations,                     \
     (const char* issueLabel), (issueLabel))                             \
   Macro(V8RecordReplayEndAssertBufferAllocations, (), ())
@@ -737,6 +739,14 @@ void EnterReplayCode() {
 
 void ExitReplayCode() {
   V8RecordReplayExitReplayCode();
+}
+
+void BeginPauseUnsafeRegion() {
+  V8RecordReplayBeginPauseUnsafeRegion();
+}
+
+void EndPauseUnsafeRegion() {
+  V8RecordReplayEndPauseUnsafeRegion();
 }
 
 bool AreEventsUnavailable(const char* why) {

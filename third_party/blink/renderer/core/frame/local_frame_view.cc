@@ -2431,11 +2431,12 @@ bool LocalFrameView::UpdateLifecyclePhases(
     return false;
   }
 
-  // [RecordReplay] A repaint or a pause's evaluation can run inside a frame's
-  // style recalc or layout, such as at the bookmark of a font request that the
-  // layout starts. The lifecycle can't be updated there without re-entering
-  // that update, so the page keeps what it computed last. Throttled frames
-  // count too, since one can be inside its own forced layout.
+  // [RecordReplay] A repaint or a pause's evaluation can still run inside a
+  // frame's style recalc or layout, such as in a pause the driver serves in
+  // place because waiting for the update to finish crashed before. The
+  // lifecycle can't be updated there without re-entering that update, so the
+  // page keeps what it computed last. Throttled frames count too, since one can
+  // be inside its own forced layout.
   if (recordreplay::IsInReplayCode() ||
       recordreplay::HasDivergedFromRecording()) {
     for (Frame* frame = frame_; frame;
@@ -3637,6 +3638,10 @@ void LocalFrameView::UpdateStyleAndLayout() {
       Lifecycle().LifecyclePostponed()) {
     return;
   }
+
+  // [RecordReplay] A pause whose point is inside this update is served once it
+  // finishes.
+  recordreplay::AutoPauseUnsafeRegion pause_unsafe_region;
 
   std::optional<PaintLayerScrollableArea::DelayScrollOffsetClampScope>
       delay_scroll_offset_clamp_scope;
