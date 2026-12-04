@@ -4,6 +4,7 @@
 
 #include "third_party/blink/renderer/core/dom/abort_controller.h"
 
+#include "base/record_replay.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_throw_dom_exception.h"
 #include "third_party/blink/renderer/core/dom/abort_signal.h"
 #include "third_party/blink/renderer/core/execution_context/execution_context.h"
@@ -24,10 +25,15 @@ AbortController::AbortController(AbortSignal* signal) : signal_(signal) {
   // signal takes no abort algorithms, so that happens at the GC poll after the
   // recording's GC collected the controller, on both sides. A signal the
   // recording collected too is settled when replaying only, where nothing
-  // uses it anymore.
-  record_replay_release_id_ = RecordReplayGCRelease::Track(
-      v8::Isolate::TryGetCurrent(), this,
-      BindOnce(&AbortSignal::DetachFromController, WrapWeakPersistent(signal)));
+  // uses it anymore: the signals composed with it hold it strongly under the
+  // same feature (see AbortSignalCompositionManager).
+  if (recordreplay::IsRecordingOrReplaying("leak-references",
+                                           "AbortController")) {
+    record_replay_release_id_ = RecordReplayGCRelease::Track(
+        v8::Isolate::TryGetCurrent(), this,
+        BindOnce(&AbortSignal::DetachFromController,
+                 WrapWeakPersistent(signal)));
+  }
 }
 
 AbortController::~AbortController() = default;
