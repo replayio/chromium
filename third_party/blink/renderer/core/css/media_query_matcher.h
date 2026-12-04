@@ -22,6 +22,7 @@
 
 #include "third_party/blink/renderer/core/core_export.h"
 #include "third_party/blink/renderer/core/css/resolver/media_query_result.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_weak_set.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_linked_hash_set.h"
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
 #include "third_party/blink/renderer/platform/wtf/forward.h"
@@ -73,7 +74,7 @@ class CORE_EXPORT MediaQueryMatcher final
   Member<Document> document_;
   Member<MediaQueryEvaluator> evaluator_;
 
-  using MediaQueryListSet = HeapLinkedHashSet<WeakMember<MediaQueryList>>;
+  using MediaQueryListSet = RecordReplayWeakSet<MediaQueryList>;
   MediaQueryListSet media_lists_;
 
   using ViewportListenerSet = HeapLinkedHashSet<Member<MediaQueryListListener>>;

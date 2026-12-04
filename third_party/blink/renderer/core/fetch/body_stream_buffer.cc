@@ -47,7 +47,13 @@ class BodyStreamBuffer::LoaderClient final
                FetchDataLoader::Client* client)
       : ExecutionContextLifecycleObserver(execution_context),
         buffer_(buffer),
-        client_(client) {}
+        client_(client) {
+    // A client never leaves its context's observers, and would otherwise keep
+    // its buffer alive until the context is destroyed.
+    if (execution_context) {
+      execution_context->RecordReplayLetCollect(this);
+    }
+  }
   LoaderClient(const LoaderClient&) = delete;
   LoaderClient& operator=(const LoaderClient&) = delete;
 
@@ -139,7 +145,9 @@ BodyStreamBuffer::BodyStreamBuffer(
       signal_(signal),
       cached_metadata_handler_(cached_metadata_handler),
       side_data_blob_(std::move(side_data_blob)),
-      made_from_readable_stream_(false) {}
+      made_from_readable_stream_(false) {
+  RecordReplayLetCollect();
+}
 
 void BodyStreamBuffer::Init() {
   DCHECK(consumer_);
@@ -160,14 +168,10 @@ void BodyStreamBuffer::Init() {
     if (signal_->aborted()) {
       Abort();
     } else {
-      if (recordreplay::IsRecordingOrReplaying("leak-references", "BodyStreamBuffer")) {
-        // Abort() interacts with the recording so we need it to run consistently.
-        stream_buffer_abort_handle_ = signal_->AddAlgorithm(
-            BindOnce(&BodyStreamBuffer::Abort, WrapPersistent(this)));
-      } else {
-        stream_buffer_abort_handle_ = signal_->AddAlgorithm(
-            BindOnce(&BodyStreamBuffer::Abort, WrapWeakPersistent(this)));
-      }
+      stream_buffer_abort_handle_ = signal_->AddAlgorithm(
+          BindOnce(&BodyStreamBuffer::Abort, WrapWeakPersistent(this)));
+      // Abort() interacts with the recording, so it runs on both sides.
+      signal_->RecordReplayRetain(stream_buffer_abort_handle_.Get(), this);
     }
   }
   OnStateChange();
@@ -186,6 +190,15 @@ BodyStreamBuffer::BodyStreamBuffer(
       side_data_blob_(std::move(side_data_blob)),
       made_from_readable_stream_(true) {
   DCHECK(stream_);
+  RecordReplayLetCollect();
+}
+
+void BodyStreamBuffer::RecordReplayLetCollect() {
+  // A buffer never leaves its context's observers, and would otherwise keep
+  // its stream alive until the context is destroyed.
+  if (ExecutionContext* context = GetExecutionContext()) {
+    context->RecordReplayLetCollect(this);
+  }
 }
 
 scoped_refptr<BlobDataHandle> BodyStreamBuffer::DrainAsBlobDataHandle(
@@ -270,16 +283,15 @@ void BodyStreamBuffer::StartLoading(FetchDataLoader* loader,
       AbortLoader(client);
       return;
     }
-    if (recordreplay::IsRecordingOrReplaying("leak-references", "BodyStreamBuffer")) {
-      // Client aborts can interact with the recording, so we want them to run consistently.
-      loader_client_abort_handle_ = signal_->AddAlgorithm(
-          BindOnce(&BodyStreamBuffer::AbortLoader, WrapPersistent(this),
-                   WrapPersistent(client)));
-    } else {
-      loader_client_abort_handle_ = signal_->AddAlgorithm(
-          BindOnce(&BodyStreamBuffer::AbortLoader, WrapWeakPersistent(this),
-                   WrapWeakPersistent(client)));
-    }
+    loader_client_abort_handle_ = signal_->AddAlgorithm(
+        BindOnce(&BodyStreamBuffer::AbortLoader, WrapWeakPersistent(this),
+                 WrapWeakPersistent(client)));
+    // Client aborts interact with the recording, so they run on both sides.
+    // The client then lives as long as the buffer, so an abort after loading
+    // finished always reaches it, where upstream's reaches it only until the GC
+    // collects it.
+    signal_->RecordReplayRetain(loader_client_abort_handle_.Get(), this,
+                                client);
   }
   loader_ = loader;
   auto* handle = ReleaseHandle(exception_state);

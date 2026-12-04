@@ -48,7 +48,8 @@ enum SelectionMode { "select", "start", "end", "preserve" };
     [CEReactions] attribute DOMString formMethod;
     [CEReactions, Reflect] attribute boolean formNoValidate;
     [CEReactions, Reflect] attribute DOMString formTarget;
-    [CEReactions] attribute unsigned long height;
+    // Replay: only in a pause, as it lays the document out (see ReplayPreviewable).
+    [CEReactions, ReplayPreviewable=Diverged] attribute unsigned long height;
     attribute boolean indeterminate;
     [ImplementedAs=listForBinding] readonly attribute HTMLElement? list;
     [CEReactions, Reflect] attribute DOMString max;
@@ -72,7 +73,8 @@ enum SelectionMode { "select", "start", "end", "preserve" };
     [RaisesException=Setter] attribute unrestricted double valueAsNumber;
     // Note: The spec has valueLow and valueHigh for two-valued range controls.
     // https://www.w3.org/Bugs/Public/show_bug.cgi?id=13154
-    [CEReactions] attribute unsigned long width;
+    // Replay: only in a pause, as it lays the document out (see ReplayPreviewable).
+    [CEReactions, ReplayPreviewable=Diverged] attribute unsigned long width;
 
     [RaisesException] void stepUp(optional long n = 1);
     [RaisesException] void stepDown(optional long n = 1);

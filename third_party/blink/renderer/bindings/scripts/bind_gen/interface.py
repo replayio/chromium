@@ -5491,6 +5491,11 @@ def _make_property_entry_replay_previewable(property_):
     # everywhere, and any other getter only in a pause: reading it in the
     # replay itself could create a Blink object the recording never made.
     # [ReplayPreviewable] overrides that for a getter whose type doesn't tell.
+    # A getter that lays the document out or updates its style is
+    # [ReplayPreviewable=Diverged] despite its type. The replay itself doesn't
+    # lay out for Replay's own work, so it would read stale layout, and a style
+    # update the recording didn't make changes the visual updates the page
+    # schedules next.
     ext_attrs = property_.extended_attributes
     if "ReplayPreviewable" in ext_attrs:
         value = ext_attrs.value_of("ReplayPreviewable")
