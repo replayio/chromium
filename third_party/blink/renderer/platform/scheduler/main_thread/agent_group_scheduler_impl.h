@@ -98,9 +98,7 @@ class PLATFORM_EXPORT AgentGroupSchedulerImpl : public AgentGroupScheduler {
   scoped_refptr<base::SingleThreadTaskRunner> compositor_task_runner_;
   const raw_ref<MainThreadSchedulerImpl, DanglingUntriaged>
       main_thread_scheduler_;  // Not owned.
-  RecordReplayPinnedSet<
-      HeapHashSet<WeakMember<Agent>, blink::WeakMemberHashRecordReplayId<Agent>>>
-      agents_;
+  RecordReplayWeakSet<Agent> agents_;
   HashSet<PageSchedulerImpl*> page_schedulers_;
   std::map<base::UnguessableToken, int> num_visible_frames_per_agent_
       ALLOW_DISCOURAGED_TYPE(

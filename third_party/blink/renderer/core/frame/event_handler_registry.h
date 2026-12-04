@@ -27,7 +27,11 @@ class LocalFrame;
 class Page;
 
 // We use UntracedMember<> here to do custom weak processing.
-typedef RecordReplayPinnedSet<
+// While recording or replaying, the replay keeps a target the recording's GC
+// collected until the registry drops it before it counts or walks the targets.
+// Checking whether a live target is in the set needs no drop.
+typedef RecordReplayWeakSet<
+    EventTarget,
     HashCountedSet<UntracedMember<EventTarget>,
                    blink::UntracedMemberHashRecordReplayId<EventTarget>>>
     EventTargetSet;

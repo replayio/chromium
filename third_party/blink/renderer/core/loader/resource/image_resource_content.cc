@@ -220,6 +220,7 @@ void ImageResourceContent::DidRemoveObserver() {
 
 void ImageResourceContent::UpdateResourceInfoFromObservers() {
   ProhibitAddRemoveObserverInScope prohibit_add_remove_observer_in_scope(this);
+  RecordReplayDropReleasedObservers();
 
   cached_info_.priority_.emplace();
   cached_info_.priority_excluding_image_loader_.emplace();
@@ -278,6 +279,7 @@ void ImageResourceContent::ApplyPriorityAndSpeculativeDecodeParams(
 }
 
 bool ImageResourceContent::CanBeSpeculativelyDecoded() const {
+  RecordReplayDropReleasedObservers();
   for (const auto& it : finished_observers_) {
     if (!it.key->CanBeSpeculativelyDecoded()) {
       return false;
@@ -362,6 +364,8 @@ void ImageResourceContent::NotifyObservers(
       ProhibitAddRemoveObserverInScope prohibit_add_remove_observer_in_scope(
           this);
       finished_observers_as_vector.assign(finished_observers_.Values());
+      finished_observers_.RecordReplayDropReleased(
+          finished_observers_as_vector);
       std::sort(finished_observers_as_vector.begin(), finished_observers_as_vector.end(),
                 recordreplay::CompareMemberByPointerId<Member<ImageResourceObserver>>());
     }
@@ -377,6 +381,7 @@ void ImageResourceContent::NotifyObservers(
       ProhibitAddRemoveObserverInScope prohibit_add_remove_observer_in_scope(
           this);
       observers_as_vector.assign(observers_.Values());
+      observers_.RecordReplayDropReleased(observers_as_vector);
       std::sort(observers_as_vector.begin(), observers_as_vector.end(),
                 recordreplay::CompareMemberByPointerId<Member<ImageResourceObserver>>());
     }
@@ -620,6 +625,7 @@ bool ImageResourceContent::ShouldPauseAnimation(const blink::Image* image) {
     return false;
 
   ProhibitAddRemoveObserverInScope prohibit_add_remove_observer_in_scope(this);
+  RecordReplayDropReleasedObservers();
 
   for (const auto& it : finished_observers_) {
     if (it.key->WillRenderImage())
@@ -643,6 +649,7 @@ void ImageResourceContent::UpdateImageAnimationPolicy() {
   {
     ProhibitAddRemoveObserverInScope prohibit_add_remove_observer_in_scope(
         this);
+    RecordReplayDropReleasedObservers();
     for (const auto& it : finished_observers_) {
       if (it.key->GetImageAnimationPolicy(new_policy))
         break;

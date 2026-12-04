@@ -17,8 +17,10 @@
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
 #include "third_party/blink/renderer/platform/heap/member.h"
 #include "third_party/blink/renderer/platform/heap/persistent.h"
+#include "third_party/blink/renderer/platform/heap/thread_state.h"
 #include "third_party/blink/renderer/platform/wtf/allocator/allocator.h"
 #include "third_party/blink/renderer/platform/wtf/functional.h"
+#include "v8/include/cppgc/heap-state.h"
 #include "v8/include/v8-isolate.h"
 
 namespace blink {
@@ -157,24 +159,30 @@ class RecordReplayWeakMembers final
   HeapHashMap<WeakMember<T>, Member<RecordReplayRetainedBase>> retained_;
 };
 
-// A HeapLinkedHashSet<WeakMember<T>> whose members, while recording or
-// replaying, leave it at the first RecordReplayForEach() or
-// RecordReplayDropReleased() after the recording's GC collected them, instead
-// of whenever a GC does (see RecordReplayWeakMembers). Without recording it is
-// a plain weak set.
-template <typename T>
+// A weak set, HeapLinkedHashSet<WeakMember<T>> unless `Set` says otherwise,
+// whose members, while recording or replaying, leave it at the first
+// RecordReplayForEach() or RecordReplayDropReleased() after the recording's GC
+// collected them, instead of whenever a GC does (see RecordReplayWeakMembers).
+// Without recording it is a plain weak set.
+//
+// Code which reads the members while recording or replaying drops the released
+// ones first, or the replay also finds members the recording's GC collected.
+// RecordReplayForEach() visits them in the set's order, which is the same on
+// both sides only for a linked set, as a GC clears the slots of what it
+// collects while the replay erases them.
+template <typename T, typename Set = HeapLinkedHashSet<WeakMember<T>>>
 class RecordReplayWeakSet {
   DISALLOW_NEW();
 
  public:
-  using Set = HeapLinkedHashSet<WeakMember<T>>;
   using iterator = typename Set::iterator;
   using const_iterator = typename Set::const_iterator;
   using AddResult = typename Set::AddResult;
 
   AddResult insert(T* value) {
     AddResult result = set_.insert(value);
-    if (!recordreplay::IsRecordingOrReplaying("leak-references",
+    if (!result.is_new_entry ||
+        !recordreplay::IsRecordingOrReplaying("leak-references",
                                               "RecordReplayWeakSet")) {
       return result;
     }
@@ -202,11 +210,25 @@ class RecordReplayWeakSet {
     }
   }
 
-  void erase(T* value) {
-    set_.erase(value);
-    if (members_) {
-      members_->Forget(value);
-    }
+  // Each removal returns what the set's own does. For a counted set the member
+  // leaves it with its last erase.
+  auto erase(T* value) {
+    absl::Cleanup forget = [this, value] { Forget(value); };
+    return set_.erase(value);
+  }
+
+  auto erase(iterator it)
+    requires requires(iterator i) { i->key; }
+  {
+    absl::Cleanup forget = [this, value = it->key.Get()] { Forget(value); };
+    return set_.erase(it);
+  }
+
+  void RemoveAll(T* value)
+    requires requires(Set& set) { set.RemoveAll(value); }
+  {
+    set_.RemoveAll(value);
+    Forget(value);
   }
 
   void clear() {
@@ -218,20 +240,20 @@ class RecordReplayWeakSet {
 
   // Iterates like a range-based for loop, except while recording or
   // replaying. Both sides then call `callable` for the same members: it runs
-  // over a strong copy in insertion order, made before the GC poll which
+  // over a strong copy in the set's order, made before the GC poll which
   // releases the members the recording's GC collected, and calls back for
   // those still in the set at their turn. Members a callback adds are not
   // visited.
   template <typename Callable>
   void RecordReplayForEach(const Callable& callable) {
     if (!members_) {
-      for (T* value : set_) {
+      for (T* value : *this) {
         callable(value);
       }
       return;
     }
     HeapVector<Member<T>> values;
-    for (T* value : set_) {
+    for (T* value : *this) {
       values.push_back(value);
     }
     RecordReplayDropReleased(values);
@@ -243,20 +265,14 @@ class RecordReplayWeakSet {
   }
 
   // For an owner which copies the set itself before calling back. Both sides
-  // then keep the same members in the copy, in insertion order. The copy must
-  // be made before this runs the GC poll, so that a member the recording's GC
-  // collects while copying is released by this poll.
+  // then keep the same members in the copy. The copy must be made before this
+  // runs the GC poll, so that a member the recording's GC collects while
+  // copying is released by this poll.
   template <typename Vector>
-  void RecordReplayDropReleased(Vector& copy) {
-    if (!members_) {
-      return;
-    }
-    HeapHashSet<WeakMember<T>> released = members_->TakeReleased();
+  void RecordReplayDropReleased(Vector& copy) const {
+    HeapHashSet<WeakMember<T>> released = TakeReleased();
     if (released.empty()) {
       return;
-    }
-    for (T* value : released) {
-      set_.erase(value);
     }
     copy.erase(std::remove_if(copy.begin(), copy.end(),
                               [&](const Member<T>& value) {
@@ -265,27 +281,70 @@ class RecordReplayWeakSet {
                copy.end());
   }
 
-  bool Contains(T* value) const { return set_.Contains(value); }
+  // For an owner which reads the set without calling back, such as its size.
+  // Like the GC's own clearing, this changes the set also through a const
+  // reference.
+  void RecordReplayDropReleased() const { TakeReleased(); }
 
-  // While replaying, an iteration which doesn't go through
-  // RecordReplayForEach() also finds members the recording's GC collected.
+  // While replaying, an iteration which doesn't drop the released members
+  // first also finds members the recording's GC collected.
   iterator begin() { return set_.begin(); }
   iterator end() { return set_.end(); }
   const_iterator begin() const { return set_.begin(); }
   const_iterator end() const { return set_.end(); }
 
   // These also count, while replaying, members the recording's GC collected
-  // which no RecordReplayForEach() has released yet.
+  // which weren't dropped yet.
+  iterator find(T* value) { return set_.find(value); }
+  const_iterator find(T* value) const { return set_.find(value); }
   bool Contains(T* value) const { return set_.Contains(value); }
   wtf_size_t size() const { return set_.size(); }
+  bool empty() const { return set_.empty(); }
+  const auto& Values() const
+    requires requires(const Set& set) { set.Values(); }
+  {
+    return set_.Values();
+  }
 
   void Trace(Visitor* visitor) const {
-    visitor->Trace(set_);
+    // A set of untraced members is weakened by its owner's custom weak
+    // processing.
+    if constexpr (requires(const Set& set) { set.Trace(visitor); }) {
+      visitor->Trace(set_);
+    }
     visitor->Trace(members_);
   }
 
  private:
-  Set set_;
+  // An owner's custom weak processing removes members the GC collected. Their
+  // entries in `members_` go with them, and the GC can't allocate.
+  static bool InGC() {
+    return cppgc::subtle::HeapState::IsInAtomicPause(
+        ThreadState::Current()->heap_handle());
+  }
+
+  void Forget(T* value) {
+    if (members_ && !InGC() && !set_.Contains(value)) {
+      members_->Forget(value);
+    }
+  }
+
+  HeapHashSet<WeakMember<T>> TakeReleased() const {
+    if (!members_ || InGC()) {
+      return {};
+    }
+    HeapHashSet<WeakMember<T>> released = members_->TakeReleased();
+    for (T* value : released) {
+      if constexpr (requires(Set& set) { set.RemoveAll(value); }) {
+        set_.RemoveAll(value);
+      } else {
+        set_.erase(value);
+      }
+    }
+    return released;
+  }
+
+  mutable Set set_;
   Member<RecordReplayWeakMembers<T>> members_;
 };
 

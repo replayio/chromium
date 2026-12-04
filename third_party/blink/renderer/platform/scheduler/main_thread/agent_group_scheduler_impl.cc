@@ -140,12 +140,13 @@ void AgentGroupSchedulerImpl::PerformMicrotaskCheckpoint() {
   for (Agent* agent : agents_) {
     agents.push_back(agent);
   }
+  agents_.RecordReplayDropReleased(agents);
   for (Agent* agent : agents) {
     DCHECK(agents_.Contains(agent));
     recordreplay::Assert(
         "[RUN-2056-2365] AgentGroupSchedulerImpl::PerformMicrotaskCheckpoint "
         "%d %d %d",
-        RecordReplayId(), (int)agents_.size(), agent->RecordReplayId());
+        RecordReplayId(), (int)agents.size(), agent->RecordReplayId());
     agent->PerformMicrotaskCheckpoint();
   }
 

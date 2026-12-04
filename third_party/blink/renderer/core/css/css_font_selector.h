@@ -89,10 +89,7 @@ class CORE_EXPORT CSSFontSelector : public CSSFontSelectorBase {
   // currently leak because ComputedStyle and its data are not on the heap.
   // See crbug.com/383860 for details.
   WeakMember<const TreeScope> tree_scope_;
-  RecordReplayPinnedSet<
-      HeapHashSet<WeakMember<FontSelectorClient>,
-                  blink::WeakMemberHashRecordReplayId<FontSelectorClient>>>
-      clients_;
+  RecordReplayWeakSet<FontSelectorClient> clients_;
 };
 
 }  // namespace blink

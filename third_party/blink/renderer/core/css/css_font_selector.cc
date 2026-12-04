@@ -149,6 +149,7 @@ void CSSFontSelector::UnregisterForInvalidationCallbacks(
 void CSSFontSelector::DispatchInvalidationCallbacks(
     FontInvalidationReason reason) {
   HeapVector<Member<FontSelectorClient>> clients(clients_);
+  clients_.RecordReplayDropReleased(clients);
   for (auto& client : clients) {
     if (client) {
       client->FontsNeedUpdate(this, reason);

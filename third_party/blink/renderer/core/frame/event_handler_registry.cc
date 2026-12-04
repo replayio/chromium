@@ -101,6 +101,7 @@ const EventTargetSet* EventHandlerRegistry::EventHandlerTargets(
 
 bool EventHandlerRegistry::HasEventHandlers(
     EventHandlerClass handler_class) const {
+  targets_[handler_class].RecordReplayDropReleased();
   CheckConsistency(handler_class);
   return targets_[handler_class].size();
 }
@@ -128,6 +129,7 @@ bool EventHandlerRegistry::UpdateEventHandlerInternal(
     ChangeOperation op,
     EventHandlerClass handler_class,
     EventTarget* target) {
+  targets_[handler_class].RecordReplayDropReleased();
   unsigned old_num_handlers = targets_[handler_class].size();
   UpdateEventHandlerTargets(op, handler_class, target);
   unsigned new_num_handlers = targets_[handler_class].size();
@@ -370,6 +372,7 @@ void EventHandlerRegistry::DocumentDetached(Document& document) {
        handler_class_index < kEventHandlerClassCount; ++handler_class_index) {
     EventHandlerClass handler_class =
         static_cast<EventHandlerClass>(handler_class_index);
+    targets_[handler_class].RecordReplayDropReleased();
     HeapVector<Member<EventTarget>> targets_to_remove;
     {
       // TODO(keishi): If a GC happens while iterating a EventTargetSet, the

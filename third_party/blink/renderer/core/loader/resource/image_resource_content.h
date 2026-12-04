@@ -211,9 +211,11 @@ class CORE_EXPORT ImageResourceContent final
   scoped_refptr<const SharedBuffer> ResourceBuffer() const;
   bool ShouldUpdateImageImmediately() const;
   bool HasObservers() const {
+    RecordReplayDropReleasedObservers();
     return !observers_.empty() || !finished_observers_.empty();
   }
   wtf_size_t NumberOfObservers() const {
+    RecordReplayDropReleasedObservers();
     return observers_.size() + finished_observers_.size();
   }
   bool CanBeSpeculativelyDecoded() const;
@@ -277,10 +279,17 @@ class CORE_EXPORT ImageResourceContent final
 
   base::TimeTicks discovery_time_;
 
-  RecordReplayPinnedSet<HeapHashCountedSet<WeakMember<ImageResourceObserver>>>
-      observers_;
-  RecordReplayPinnedSet<HeapHashCountedSet<WeakMember<ImageResourceObserver>>>
-      finished_observers_;
+  // Both sides read the observers after dropping those the recording's GC
+  // collected, and notify them in pointer id order.
+  void RecordReplayDropReleasedObservers() const {
+    observers_.RecordReplayDropReleased();
+    finished_observers_.RecordReplayDropReleased();
+  }
+  using ObserverSet = RecordReplayWeakSet<
+      ImageResourceObserver,
+      HeapHashCountedSet<WeakMember<ImageResourceObserver>>>;
+  ObserverSet observers_;
+  ObserverSet finished_observers_;
 
   // This is updated during ResourceFetcher::UpdateResourceInfoFromObservers
   // when layout is clean and cached for use when layout may not be clean.
