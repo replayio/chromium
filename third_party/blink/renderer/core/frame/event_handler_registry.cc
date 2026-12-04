@@ -131,17 +131,22 @@ bool EventHandlerRegistry::UpdateEventHandlerInternal(
     ChangeOperation op,
     EventHandlerClass handler_class,
     EventTarget* target) {
-  // While recording or replaying, a GC between the counts removes the targets
-  // it collects only when recording. Dropping the released ones and tracking
-  // an added one can both allocate.
-  std::optional<ThreadState::GCForbiddenScope> gc_forbidden;
-  if (recordreplay::IsRecordingOrReplaying()) {
-    gc_forbidden.emplace(ThreadState::Current());
+  unsigned old_num_handlers;
+  unsigned new_num_handlers;
+  {
+    // While recording or replaying, a GC between the counts removes the
+    // targets it collects only when recording. Dropping the released ones and
+    // tracking an added one can both allocate on Blink's heap, whose GCs this
+    // forbids. Nothing here may allocate on V8's heap, which can still GC.
+    std::optional<ThreadState::GCForbiddenScope> gc_forbidden;
+    if (recordreplay::IsRecordingOrReplaying()) {
+      gc_forbidden.emplace(ThreadState::Current());
+    }
+    targets_[handler_class].RecordReplayDropReleased();
+    old_num_handlers = targets_[handler_class].size();
+    UpdateEventHandlerTargets(op, handler_class, target);
+    new_num_handlers = targets_[handler_class].size();
   }
-  targets_[handler_class].RecordReplayDropReleased();
-  unsigned old_num_handlers = targets_[handler_class].size();
-  UpdateEventHandlerTargets(op, handler_class, target);
-  unsigned new_num_handlers = targets_[handler_class].size();
 
   bool handlers_changed = old_num_handlers != new_num_handlers;
 
