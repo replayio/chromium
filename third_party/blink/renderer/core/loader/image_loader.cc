@@ -194,8 +194,8 @@ void ImageLoader::RecordReplayTrackDelay() {
   auto delay = base::MakeRefCounted<RecordReplayDelay>();
   record_replay_release_id_ = RecordReplayGCRelease::Track(
       v8::Isolate::TryGetCurrent(), this,
-      blink::BindOnce(&ImageLoader::RecordReplayEndDelay, WrapWeakPersistent(this),
-                      delay));
+      blink::BindOnce(&ImageLoader::RecordReplayEndDelay,
+                      WrapWeakPersistent(this), delay));
   if (record_replay_release_id_) {
     record_replay_delay_ = std::move(delay);
   }

@@ -4,6 +4,8 @@
 
 #include "third_party/blink/renderer/core/frame/event_handler_registry.h"
 
+#include <optional>
+
 #include "third_party/blink/renderer/bindings/core/v8/v8_add_event_listener_options.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_event_listener_options.h"
 #include "third_party/blink/renderer/core/events/event_util.h"
@@ -129,12 +131,16 @@ bool EventHandlerRegistry::UpdateEventHandlerInternal(
     ChangeOperation op,
     EventHandlerClass handler_class,
     EventTarget* target) {
+  // While recording or replaying, a GC between the counts removes the targets
+  // it collects only when recording. Dropping the released ones and tracking
+  // an added one can both allocate.
+  std::optional<ThreadState::GCForbiddenScope> gc_forbidden;
+  if (recordreplay::IsRecordingOrReplaying()) {
+    gc_forbidden.emplace(ThreadState::Current());
+  }
   targets_[handler_class].RecordReplayDropReleased();
   unsigned old_num_handlers = targets_[handler_class].size();
   UpdateEventHandlerTargets(op, handler_class, target);
-  // Tracking an added target allocates, and the recording's GC can collect
-  // other targets then.
-  targets_[handler_class].RecordReplayDropReleased();
   unsigned new_num_handlers = targets_[handler_class].size();
 
   bool handlers_changed = old_num_handlers != new_num_handlers;

@@ -221,6 +221,9 @@ void ImageResourceContent::DidRemoveObserver() {
 
 int ImageResourceContent::RecordReplayTrackObserverCollection(
     ImageResourceObserver* observer) {
+  if (!recordreplay::IsRecordingOrReplaying()) {
+    return 0;
+  }
   return RecordReplayGCRelease::Track(
       v8::Isolate::TryGetCurrent(), observer,
       BindOnce(&ImageResourceContent::RecordReplayObserverCollected,

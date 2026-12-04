@@ -5,8 +5,6 @@
 #ifndef THIRD_PARTY_BLINK_RENDERER_PLATFORM_BINDINGS_RECORD_REPLAY_WEAK_SET_H_
 #define THIRD_PARTY_BLINK_RENDERER_PLATFORM_BINDINGS_RECORD_REPLAY_WEAK_SET_H_
 
-#include <algorithm>
-
 #include "base/record_replay.h"
 #include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_map.h"
@@ -276,11 +274,9 @@ class RecordReplayWeakSet {
     if (released.empty()) {
       return;
     }
-    copy.erase(std::remove_if(copy.begin(), copy.end(),
-                              [&](const Member<T>& value) {
-                                return released.Contains(value);
-                              }),
-               copy.end());
+    EraseIf(copy, [&](const Member<T>& value) {
+      return released.Contains(value);
+    });
   }
 
   // For an owner which reads the set without calling back, such as its size.
