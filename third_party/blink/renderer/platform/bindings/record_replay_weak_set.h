@@ -264,8 +264,6 @@ class RecordReplayWeakSet {
                copy.end());
   }
 
-  bool Contains(T* value) const { return set_.Contains(value); }
-
   // While replaying, an iteration which doesn't go through
   // RecordReplayForEach() also finds members the recording's GC collected.
   iterator begin() { return set_.begin(); }
