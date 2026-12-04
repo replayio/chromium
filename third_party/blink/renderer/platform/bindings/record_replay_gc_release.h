@@ -67,6 +67,9 @@ class PLATFORM_EXPORT RecordReplayGCRelease final
   // Returns whether the release runs at the GC poll instead.
   static bool OnCollected(int id);
 
+  // Drops the release of an object which no longer needs it.
+  static void Untrack(int id);
+
   static void ForcePoll(v8::Isolate* isolate);
 
   explicit RecordReplayGCRelease(v8::Isolate* isolate);

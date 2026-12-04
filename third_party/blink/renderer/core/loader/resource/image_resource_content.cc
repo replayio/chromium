@@ -17,6 +17,7 @@
 #include "third_party/blink/renderer/core/loader/resource/image_resource_info.h"
 #include "third_party/blink/renderer/core/loader/resource/image_resource_observer.h"
 #include "third_party/blink/renderer/core/svg/graphics/svg_image.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/graphics/bitmap_image.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_vector.h"
 #include "third_party/blink/renderer/platform/instrumentation/tracing/trace_event.h"
@@ -216,6 +217,36 @@ void ImageResourceContent::RemoveObserver(ImageResourceObserver* observer) {
 
 void ImageResourceContent::DidRemoveObserver() {
   info_->DidRemoveClientOrObserver();
+}
+
+int ImageResourceContent::RecordReplayTrackObserverCollection(
+    ImageResourceObserver* observer) {
+  return RecordReplayGCRelease::Track(
+      v8::Isolate::TryGetCurrent(), observer,
+      BindOnce(&ImageResourceContent::RecordReplayObserverCollected,
+               WrapWeakPersistent(this)));
+}
+
+// static
+void ImageResourceContent::RecordReplayObserverCollected(
+    ImageResourceContent* content) {
+  // The recording's GC can collect the content with the observer, which the
+  // replay still has.
+  if (!recordreplay::RecordReplayValue(
+          "ImageResourceContent::RecordReplayObserverCollected", !!content)) {
+    return;
+  }
+  // The recording's GC removed every observer it collected. The replay drops
+  // each as this poll runs its release, so it can still have some which the
+  // recording doesn't. They are all collected ones when the recording has none
+  // left.
+  if (!recordreplay::RecordReplayValue(
+          "ImageResourceContent::RecordReplayObserverCollected observers",
+          content->HasObservers())) {
+    content->observers_.clear();
+    content->finished_observers_.clear();
+  }
+  content->DidRemoveObserver();
 }
 
 void ImageResourceContent::UpdateResourceInfoFromObservers() {

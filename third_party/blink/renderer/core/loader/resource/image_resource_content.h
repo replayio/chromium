@@ -95,6 +95,12 @@ class CORE_EXPORT ImageResourceContent final
   void RemoveObserver(ImageResourceObserver*);
   void DidRemoveObserver();
 
+  // While recording or replaying, an observer which calls DidRemoveObserver()
+  // from its pre-finalizer tracks its collection with this, and there passes
+  // the id to RecordReplayGCRelease::OnCollected() instead. Both sides then
+  // call it at the GC poll after the recording's GC collected the observer.
+  int RecordReplayTrackObserverCollection(ImageResourceObserver* observer);
+
   // The device pixel ratio we got from the server for this image, or 1.0.
   float DevicePixelRatioHeaderValue() const;
   bool HasDevicePixelRatioHeaderValue() const;
@@ -285,6 +291,7 @@ class CORE_EXPORT ImageResourceContent final
     observers_.RecordReplayDropReleased();
     finished_observers_.RecordReplayDropReleased();
   }
+  static void RecordReplayObserverCollected(ImageResourceContent* content);
   using ObserverSet = RecordReplayWeakSet<
       ImageResourceObserver,
       HeapHashCountedSet<WeakMember<ImageResourceObserver>>>;

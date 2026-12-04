@@ -32,6 +32,7 @@
 #include "third_party/blink/renderer/core/paint/timing/paint_timing_detector.h"
 #include "third_party/blink/renderer/core/style/computed_style.h"
 #include "third_party/blink/renderer/core/svg/graphics/svg_image_for_container.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/graphics/bitmap_image.h"
 
 namespace blink {
@@ -49,12 +50,15 @@ StyleFetchedImage::StyleFetchedImage(ImageResourceContent* image,
 
   image_ = image;
   image_->AddObserver(this);
+  record_replay_release_id_ = image_->RecordReplayTrackObserverCollection(this);
 }
 
 StyleFetchedImage::~StyleFetchedImage() = default;
 
 void StyleFetchedImage::Prefinalize() {
-  image_->DidRemoveObserver();
+  if (!RecordReplayGCRelease::OnCollected(record_replay_release_id_)) {
+    image_->DidRemoveObserver();
+  }
   image_ = nullptr;
 }
 
