@@ -36,12 +36,11 @@
 #include <memory>
 #include <optional>
 
-#include "base/record_replay.h"
 #include "build/buildflag.h"
 #include "third_party/blink/public/common/mediastream/media_stream_request.h"
 #include "third_party/blink/public/platform/modules/mediastream/web_media_stream_source.h"
 #include "third_party/blink/public/platform/modules/mediastream/web_platform_media_stream_source.h"
-#include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_set.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_weak_set.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_vector.h"
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
 #include "third_party/blink/renderer/platform/heap/member.h"
@@ -65,12 +64,7 @@ class PLATFORM_EXPORT MediaStreamSource final
  public:
   class PLATFORM_EXPORT Observer : public GarbageCollectedMixin {
    public:
-    Observer() {
-      // Pointer registration is needed for notifying observers_ in pointer-id
-      // order.
-      recordreplay::RegisterPointer("MediaStreamSource::Observer", this);
-    }
-    virtual ~Observer() { recordreplay::UnregisterPointer(this); }
+    virtual ~Observer() = default;
     virtual void SourceChangedState() = 0;
     virtual void SourceChangedCaptureConfiguration() = 0;
     virtual void SourceChangedCaptureHandle() = 0;
@@ -186,7 +180,7 @@ class PLATFORM_EXPORT MediaStreamSource final
   String group_id_;
   bool remote_;
   ReadyState ready_state_;
-  HeapHashSet<WeakMember<Observer>> observers_;
+  RecordReplayWeakSet<Observer> observers_;
   std::unique_ptr<WebPlatformMediaStreamSource> platform_source_;
   Capabilities capabilities_;
   std::optional<EchoCancellationMode> echo_cancellation_;
