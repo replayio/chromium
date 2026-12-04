@@ -799,8 +799,10 @@ void MaybeTerminate(void (*callback)(void*), void* data) {
 }
 
 void WaitForReply(base::WaitableEvent& reply_event) {
-  // Where events are unavailable or passed through, the finish can't happen
-  // here, and the recorder's callback isn't ordered with the thread calling it.
+  // Where events are unavailable or passed through, the recording can't be
+  // finished here, and the recorder's callback isn't ordered with the thread
+  // calling it. A reply the IO thread delivers then never comes once it is
+  // finishing, and the renderer is killed with the recording unfinished.
   if (!IsRecordingOrReplaying() || !IsMainThread() ||
       AreEventsUnavailable() || AreEventsPassedThrough()) {
     reply_event.Wait();
@@ -818,8 +820,10 @@ void WaitForReply(base::WaitableEvent& reply_event) {
   // the recording without returning if that was asked for.
   MaybeTerminate(outer_callback, outer_data);
   if (woken == 1) {
-    // The finish was declined. The caller reads the reply once reply_event is
-    // signalled, so the wait can't end before it is.
+    // Not reached: the callback only runs once a finish has been asked for,
+    // and the check on entry rules out every state where it is declined. Kept
+    // in case that changes, since the caller reads the reply once reply_event
+    // is signalled and the wait can't end before it is.
     reply_event.Wait();
   }
 }
