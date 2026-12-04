@@ -326,14 +326,14 @@ void AbortSignal::RunAbortSteps() {
     CHECK(handle);
   }
 
-  for (AbortSignal::AlgorithmHandle* handle : abort_algorithms_) {
+  abort_algorithms_.RecordReplayForEach([&](AlgorithmHandle* handle) {
     SCOPED_CRASH_KEY_NUMBER("AbortSignal", "current_size",
                             static_cast<int>(abort_algorithms_.size()));
     CHECK(handle);
     CHECK(handle->GetAlgorithm());
     recordreplay::Assert("[RUN-1182] AbortSignal::SignalAbort #4");
     handle->GetAlgorithm()->Run();
-  }
+  });
 
   recordreplay::Assert("[RUN-1182] AbortSignal::SignalAbort Done");
 

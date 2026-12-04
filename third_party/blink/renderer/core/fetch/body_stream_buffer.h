@@ -155,6 +155,7 @@ class CORE_EXPORT BodyStreamBuffer final
   BytesConsumer* ReleaseHandle(ExceptionState&);
   void Abort();
   void AbortLoader(FetchDataLoader::Client*);
+  void RecordReplayLetCollect();
   void Close(ExceptionState&);
   void GetError();
   void RaiseOOMError();

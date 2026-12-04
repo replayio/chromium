@@ -702,6 +702,10 @@ bool EventTarget::AddEventListenerInternal(
               },
               WrapWeakPersistent(this), event_type,
               WrapWeakPersistent(listener), options.Capture()));
+      // removeEventListener() interacts with the recording, so it runs on both
+      // sides. A JS listener is a new object per call, which only this target
+      // references, so the target lives no longer than upstream's.
+      options.Signal()->RecordReplayRetain(handle, this, listener);
       AbortSignalRegistry::From(*execution_context)
           ->RegisterAbortAlgorithm(listener, handle);
       if (const LocalDOMWindow* executing_window = ExecutingWindow()) {
