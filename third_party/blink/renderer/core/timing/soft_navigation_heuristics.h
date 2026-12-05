@@ -20,6 +20,7 @@
 #include "third_party/blink/renderer/core/paint/timing/paint_timing_client.h"
 #include "third_party/blink/renderer/core/paint/timing/paint_timing_record.h"
 #include "third_party/blink/renderer/core/timing/performance_timeline_entry_id_generator.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_weak_set.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_set.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_vector.h"
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
@@ -138,6 +139,11 @@ class CORE_EXPORT SoftNavigationHeuristics
   // For continuations, we unconditionally use the Context for the current task.
   SoftNavigationContext* GetSoftNavigationContextForCurrentTask() const;
 
+  // Replay: drops the contexts the recording's GC collected from
+  // `interaction_id_to_context_`. Like the GC's own clearing, this changes the
+  // map also from a const method.
+  void RecordReplayDropReleasedContexts() const;
+
   // For SameDocumentNavigationCommit, we may be observing a new Interaction or
   // running a continuation.  Sometimes we may be running a continuation but
   // still have access to a navigate's Interaction id and so have both.  This
@@ -174,11 +180,11 @@ class CORE_EXPORT SoftNavigationHeuristics
   HeapHashMap<uint64_t, WeakMember<SoftNavigationContext>>
       interaction_id_to_context_;
 
-  // The map above holds its contexts weakly, so the GC decides which ones later
-  // input and finished paints still visit. GC timing differs between recording
-  // and replaying, so while recording or replaying every context is kept until
-  // shutdown. Those visits then grow with the number of interactions.
-  HeapHashSet<Member<SoftNavigationContext>> replay_strong_contexts_;
+  // Replay: the map above holds its contexts weakly, so the GC decides which
+  // ones later input and finished paints still visit. A context leaves the map
+  // at the first read after the GC poll that follows the recording's GC
+  // collecting it, on both sides.
+  RecordReplayWeakValues<SoftNavigationContext> record_replay_contexts_;
 
   // Save a strong reference to the most recent context that changed URL.  This
   // context could still be pending (not emitted) as we wait to observe more

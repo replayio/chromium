@@ -13,7 +13,6 @@
 #include "base/metrics/histogram_functions.h"
 #include "base/not_fatal_until.h"
 #include "base/numerics/safe_conversions.h"
-#include "base/record_replay.h"
 #include "build/build_config.h"
 #include "cc/layers/heads_up_display_layer.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_binding_for_core.h"
@@ -233,6 +232,7 @@ void SoftNavigationHeuristics::Shutdown() {
 
   const auto viewport_area = CalculateViewportArea();
   const auto required_paint_area = CalculateRequiredPaintArea();
+  RecordReplayDropReleasedContexts();
   for (const auto& context : interaction_id_to_context_.Values()) {
     OnSoftNavigationContextWasExhausted(*context, viewport_area,
                                         required_paint_area);
@@ -245,7 +245,6 @@ void SoftNavigationHeuristics::Shutdown() {
   interaction_effects_monitors_.clear();
 
   interaction_id_to_context_.clear();
-  replay_strong_contexts_.clear();
 
   CHECK(window_->document());
   PaintTimingDetector::From(*window_->document())
@@ -259,6 +258,7 @@ SoftNavigationHeuristics::GetSoftNavigationContextForInteractionId(
   if (interaction_id == PerformanceTimelineEntryIdInfo::kNone) {
     return nullptr;
   }
+  RecordReplayDropReleasedContexts();
   auto it = interaction_id_to_context_.find(interaction_id.non_web_exposed_id);
   if (it != interaction_id_to_context_.end()) {
     return it->value.Get();
@@ -268,6 +268,7 @@ SoftNavigationHeuristics::GetSoftNavigationContextForInteractionId(
 
 SoftNavigationContext*
 SoftNavigationHeuristics::GetSoftNavigationContextForCurrentTask() const {
+  RecordReplayDropReleasedContexts();
   if (interaction_id_to_context_.empty()) {
     return nullptr;
   }
@@ -499,6 +500,7 @@ OptionalPaintTimingCallback SoftNavigationHeuristics::OnPaintFinished(
 
   // Next, see if any contexts are now eligible for soft navigation commit due
   // to FCP.
+  RecordReplayDropReleasedContexts();
   for (const auto& context : interaction_id_to_context_.Values()) {
     if (context->OnPaintFinished()) {
       MaybeCommitNavigationOrEmitSoftNavigation(context);
@@ -525,6 +527,7 @@ void SoftNavigationHeuristics::OnContentfulPaintImpl(T* record) const {
 }
 
 void SoftNavigationHeuristics::OnInputOrScroll() {
+  RecordReplayDropReleasedContexts();
   for (const auto& context : interaction_id_to_context_.Values()) {
     // TODO(crbug.com/425402677): Is this is a good time to emit metrics to UKM,
     // and potentially force exhausting the context / remove it from
@@ -679,7 +682,13 @@ void SoftNavigationHeuristics::Trace(Visitor* visitor) const {
   visitor->Trace(contexts_waiting_for_paint_timestamp_);
   visitor->Trace(interaction_effects_monitors_);
   visitor->Trace(interaction_id_to_context_);
-  visitor->Trace(replay_strong_contexts_);
+  visitor->Trace(record_replay_contexts_);
+}
+
+void SoftNavigationHeuristics::RecordReplayDropReleasedContexts() const {
+  auto* self = const_cast<SoftNavigationHeuristics*>(this);
+  self->record_replay_contexts_.RecordReplayDropReleased(
+      self->interaction_id_to_context_);
 }
 
 void SoftNavigationHeuristics::OnContextDisposed(
@@ -715,10 +724,7 @@ SoftNavigationHeuristics::MaybeCreateTaskScopeForEvent(
     context = MakeGarbageCollected<SoftNavigationContext>(*window_, entry);
     interaction_id_to_context_.insert(interaction_id.non_web_exposed_id,
                                       context);
-    if (recordreplay::IsRecordingOrReplaying("leak-references",
-                                             "SoftNavigationHeuristics")) {
-      replay_strong_contexts_.insert(context);
-    }
+    record_replay_contexts_.Track(context);
   }
 
   auto* tracker =
