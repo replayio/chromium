@@ -12,6 +12,7 @@
 #include "base/memory/scoped_refptr.h"
 #include "third_party/blink/renderer/core/core_export.h"
 #include "third_party/blink/renderer/core/loader/resource/image_resource_observer.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_weak_set.h"
 #include "third_party/blink/renderer/platform/graphics/image.h"
 #include "third_party/blink/renderer/platform/graphics/image_observer.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_counted_set.h"
@@ -93,6 +94,12 @@ class CORE_EXPORT ImageResourceContent final
   void AddObserver(ImageResourceObserver*);
   void RemoveObserver(ImageResourceObserver*);
   void DidRemoveObserver();
+
+  // While recording or replaying, an observer which calls DidRemoveObserver()
+  // from its pre-finalizer tracks its collection with this, and there passes
+  // the id to RecordReplayGCRelease::OnCollected() instead. Both sides then
+  // call it at the GC poll after the recording's GC collected the observer.
+  int RecordReplayTrackObserverCollection(ImageResourceObserver* observer);
 
   // The device pixel ratio we got from the server for this image, or 1.0.
   float DevicePixelRatioHeaderValue() const;
@@ -210,9 +217,11 @@ class CORE_EXPORT ImageResourceContent final
   scoped_refptr<const SharedBuffer> ResourceBuffer() const;
   bool ShouldUpdateImageImmediately() const;
   bool HasObservers() const {
+    RecordReplayDropReleasedObservers();
     return !observers_.empty() || !finished_observers_.empty();
   }
   wtf_size_t NumberOfObservers() const {
+    RecordReplayDropReleasedObservers();
     return observers_.size() + finished_observers_.size();
   }
   bool CanBeSpeculativelyDecoded() const;
@@ -276,10 +285,18 @@ class CORE_EXPORT ImageResourceContent final
 
   base::TimeTicks discovery_time_;
 
-  HeapHashCountedSet<WeakMember<ImageResourceObserver>> observers_;
-  HeapHashCountedSet<WeakMember<ImageResourceObserver>> finished_observers_;
-  HeapHashCountedSet<Member<ImageResourceObserver>> replay_strong_observers_;
-  HeapHashCountedSet<Member<ImageResourceObserver>> replay_strong_finished_observers_;
+  // Both sides read the observers after dropping those the recording's GC
+  // collected, and notify them in pointer id order.
+  void RecordReplayDropReleasedObservers() const {
+    observers_.RecordReplayDropReleased();
+    finished_observers_.RecordReplayDropReleased();
+  }
+  static void RecordReplayObserverCollected(ImageResourceContent* content);
+  using ObserverSet = RecordReplayWeakSet<
+      ImageResourceObserver,
+      HeapHashCountedSet<WeakMember<ImageResourceObserver>>>;
+  ObserverSet observers_;
+  ObserverSet finished_observers_;
 
   // This is updated during ResourceFetcher::UpdateResourceInfoFromObservers
   // when layout is clean and cached for use when layout may not be clean.

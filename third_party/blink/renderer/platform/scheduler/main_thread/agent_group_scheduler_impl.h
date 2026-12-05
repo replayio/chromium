@@ -10,6 +10,7 @@
 #include "base/task/sequence_manager/task_queue.h"
 #include "base/unguessable_token.h"
 #include "third_party/blink/renderer/platform/allow_discouraged_type.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_weak_set.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_set.h"
 #include "third_party/blink/renderer/platform/heap/member.h"
 #include "third_party/blink/renderer/platform/heap/persistent.h"
@@ -97,8 +98,12 @@ class PLATFORM_EXPORT AgentGroupSchedulerImpl : public AgentGroupScheduler {
   scoped_refptr<base::SingleThreadTaskRunner> compositor_task_runner_;
   const raw_ref<MainThreadSchedulerImpl, DanglingUntriaged>
       main_thread_scheduler_;  // Not owned.
-  HeapHashSet<WeakMember<Agent>, blink::WeakMemberHashRecordReplayId<Agent>> agents_;
-  HeapHashSet<Member<Agent>> replay_agents_strong_;
+  // WindowAgentFactory looks agents up through a weak map and creates a new
+  // one when the GC collected the old one. Agents stay alive while recording
+  // or replaying so that both sides find the same one.
+  RecordReplayPinnedSet<
+      HeapHashSet<WeakMember<Agent>, blink::WeakMemberHashRecordReplayId<Agent>>>
+      agents_;
   HashSet<PageSchedulerImpl*> page_schedulers_;
   std::map<base::UnguessableToken, int> num_visible_frames_per_agent_
       ALLOW_DISCOURAGED_TYPE(

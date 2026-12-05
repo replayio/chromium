@@ -16,6 +16,7 @@
 #include "third_party/blink/renderer/core/intersection_observer/intersection_geometry.h"
 #include "third_party/blink/renderer/core/intersection_observer/intersection_observation.h"
 #include "third_party/blink/renderer/platform/bindings/exception_state.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_weak_set.h"
 #include "third_party/blink/renderer/platform/bindings/script_wrappable.h"
 #include "third_party/blink/renderer/platform/geometry/length.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_set.h"
@@ -264,11 +265,10 @@ class CORE_EXPORT IntersectionObserver final
   // Replay: v147 reduced HeapLinkedHashSet to <T, Traits>; carry the
   // deterministic pointer-id hashing via the Traits argument (WeakMember
   // variant matches the WeakMember<> slot shape).
-  HeapLinkedHashSet<
+  RecordReplayPinnedSet<HeapLinkedHashSet<
     WeakMember<IntersectionObservation>,
     blink::WeakMemberHashRecordReplayRegisteredPointerId<IntersectionObservation>
-  > observations_;
-  HeapLinkedHashSet<Member<IntersectionObservation>> replay_strong_observations_;
+  >> observations_;
   // Observations that have updates waiting to be delivered
   HeapHashSet<Member<IntersectionObservation>, blink::MemberHashRecordReplayRegisteredPointerId<IntersectionObservation>> active_observations_;
   const Vector<float> thresholds_;

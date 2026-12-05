@@ -67,6 +67,9 @@ class PLATFORM_EXPORT RecordReplayGCRelease final
   // Returns whether the release runs at the GC poll instead.
   static bool OnCollected(int id);
 
+  // Drops the release of an object which no longer needs it.
+  static void Untrack(int id);
+
   static void ForcePoll(v8::Isolate* isolate);
 
   explicit RecordReplayGCRelease(v8::Isolate* isolate);
@@ -112,11 +115,7 @@ class PLATFORM_EXPORT RecordReplayGCReleaseToken final
   // Drops the release, and with it the replay's reference to the object, for
   // an object which no longer needs it. Where events are unavailable V8 keeps
   // the id, which the poll after the object's collection then forgets.
-  void Untrack() {
-    if (v8::Isolate* isolate = v8::Isolate::TryGetCurrent()) {
-      v8::replayio::UntrackReplayGCRelease(isolate, release_id_);
-    }
-  }
+  void Untrack() { RecordReplayGCRelease::Untrack(release_id_); }
 
   void Dispose() { RecordReplayGCRelease::OnCollected(release_id_); }
   void Trace(Visitor*) const {}

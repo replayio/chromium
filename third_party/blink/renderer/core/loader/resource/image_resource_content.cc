@@ -17,6 +17,7 @@
 #include "third_party/blink/renderer/core/loader/resource/image_resource_info.h"
 #include "third_party/blink/renderer/core/loader/resource/image_resource_observer.h"
 #include "third_party/blink/renderer/core/svg/graphics/svg_image.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/graphics/bitmap_image.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_vector.h"
 #include "third_party/blink/renderer/platform/instrumentation/tracing/trace_event.h"
@@ -139,8 +140,6 @@ void ImageResourceContent::Trace(Visitor* visitor) const {
   visitor->Trace(info_);
   visitor->Trace(observers_);
   visitor->Trace(finished_observers_);
-  visitor->Trace(replay_strong_observers_);
-  visitor->Trace(replay_strong_finished_observers_);
   ImageObserver::Trace(visitor);
   MediaTiming::Trace(visitor);
 }
@@ -154,10 +153,6 @@ void ImageResourceContent::HandleObserverFinished(
     if (it != observers_.end()) {
       observers_.erase(it);
       finished_observers_.insert(observer);
-      if (recordreplay::EnterLeakMemory("ImageResourceContent")) {
-        replay_strong_observers_.erase(replay_strong_observers_.find(observer));
-        replay_strong_finished_observers_.insert(observer);
-      }
     }
   }
   observer->ImageNotifyFinished(this);
@@ -178,10 +173,6 @@ void ImageResourceContent::AddObserver(ImageResourceObserver* observer) {
           observer->CachedResourcePriority().value(),
           observer->CachedSpeculativeDecodeSize(),
           observer->CachedSpeculativeDecodeQuality());
-    }
-
-    if (recordreplay::EnterLeakMemory("ImageResourceContent")) {
-      replay_strong_observers_.insert(observer);
     }
   }
 
@@ -214,18 +205,10 @@ void ImageResourceContent::RemoveObserver(ImageResourceObserver* observer) {
   if (it != observers_.end()) {
     fully_erased = observers_.erase(it) && finished_observers_.find(observer) ==
                                                finished_observers_.end();
-    
-    if (recordreplay::EnterLeakMemory("ImageResourceContent")) {
-      replay_strong_observers_.erase(replay_strong_observers_.find(observer));
-    }
   } else {
     it = finished_observers_.find(observer);
     CHECK(it != finished_observers_.end());
     fully_erased = finished_observers_.erase(it);
-    
-    if (recordreplay::EnterLeakMemory("ImageResourceContent")) {
-      replay_strong_finished_observers_.erase(replay_strong_finished_observers_.find(observer));
-    }
   }
   DidRemoveObserver();
   if (fully_erased)
@@ -236,8 +219,42 @@ void ImageResourceContent::DidRemoveObserver() {
   info_->DidRemoveClientOrObserver();
 }
 
+int ImageResourceContent::RecordReplayTrackObserverCollection(
+    ImageResourceObserver* observer) {
+  if (!recordreplay::IsRecordingOrReplaying()) {
+    return 0;
+  }
+  return RecordReplayGCRelease::Track(
+      v8::Isolate::TryGetCurrent(), observer,
+      BindOnce(&ImageResourceContent::RecordReplayObserverCollected,
+               WrapWeakPersistent(this)));
+}
+
+// static
+void ImageResourceContent::RecordReplayObserverCollected(
+    ImageResourceContent* content) {
+  // The recording's GC can collect the content with the observer, which the
+  // replay still has.
+  if (!recordreplay::RecordReplayValue(
+          "ImageResourceContent::RecordReplayObserverCollected", !!content)) {
+    return;
+  }
+  // The recording's GC removed every observer it collected. The replay drops
+  // each as this poll runs its release, so it can still have some which the
+  // recording doesn't. They are all collected ones when the recording has none
+  // left.
+  if (!recordreplay::RecordReplayValue(
+          "ImageResourceContent::RecordReplayObserverCollected observers",
+          content->HasObservers())) {
+    content->observers_.clear();
+    content->finished_observers_.clear();
+  }
+  content->DidRemoveObserver();
+}
+
 void ImageResourceContent::UpdateResourceInfoFromObservers() {
   ProhibitAddRemoveObserverInScope prohibit_add_remove_observer_in_scope(this);
+  RecordReplayDropReleasedObservers();
 
   cached_info_.priority_.emplace();
   cached_info_.priority_excluding_image_loader_.emplace();
@@ -296,6 +313,7 @@ void ImageResourceContent::ApplyPriorityAndSpeculativeDecodeParams(
 }
 
 bool ImageResourceContent::CanBeSpeculativelyDecoded() const {
+  RecordReplayDropReleasedObservers();
   for (const auto& it : finished_observers_) {
     if (!it.key->CanBeSpeculativelyDecoded()) {
       return false;
@@ -380,6 +398,8 @@ void ImageResourceContent::NotifyObservers(
       ProhibitAddRemoveObserverInScope prohibit_add_remove_observer_in_scope(
           this);
       finished_observers_as_vector.assign(finished_observers_.Values());
+      finished_observers_.RecordReplayDropReleased(
+          finished_observers_as_vector);
       std::sort(finished_observers_as_vector.begin(), finished_observers_as_vector.end(),
                 recordreplay::CompareMemberByPointerId<Member<ImageResourceObserver>>());
     }
@@ -395,6 +415,7 @@ void ImageResourceContent::NotifyObservers(
       ProhibitAddRemoveObserverInScope prohibit_add_remove_observer_in_scope(
           this);
       observers_as_vector.assign(observers_.Values());
+      observers_.RecordReplayDropReleased(observers_as_vector);
       std::sort(observers_as_vector.begin(), observers_as_vector.end(),
                 recordreplay::CompareMemberByPointerId<Member<ImageResourceObserver>>());
     }
@@ -638,6 +659,7 @@ bool ImageResourceContent::ShouldPauseAnimation(const blink::Image* image) {
     return false;
 
   ProhibitAddRemoveObserverInScope prohibit_add_remove_observer_in_scope(this);
+  RecordReplayDropReleasedObservers();
 
   for (const auto& it : finished_observers_) {
     if (it.key->WillRenderImage())
@@ -661,6 +683,7 @@ void ImageResourceContent::UpdateImageAnimationPolicy() {
   {
     ProhibitAddRemoveObserverInScope prohibit_add_remove_observer_in_scope(
         this);
+    RecordReplayDropReleasedObservers();
     for (const auto& it : finished_observers_) {
       if (it.key->GetImageAnimationPolicy(new_policy))
         break;
