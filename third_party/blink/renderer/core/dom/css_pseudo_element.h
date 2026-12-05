@@ -8,6 +8,7 @@
 #include "third_party/blink/public/mojom/input/focus_type.mojom-blink-forward.h"
 #include "third_party/blink/renderer/core/dom/node_rare_data_field.h"
 #include "third_party/blink/renderer/core/dom/pseudo_element.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_weak_set.h"
 
 namespace blink {
 
@@ -199,11 +200,11 @@ class CSSPseudoElementsCacheData
   HeapHashMap<PseudoElementCacheKey, WeakMember<CSSPseudoElement>>
       pseudo_elements_map_;
 
-  // The map above only holds its objects weakly, so whether a later lookup gets
-  // the cached object or a new one depends on when the GC ran. GC timing
-  // differs between recording and replaying, so while recording or replaying
-  // the cache keeps every object it caches for as long as it lives.
-  HeapHashSet<Member<CSSPseudoElement>> replay_strong_pseudo_elements_;
+  // Replay: the map above holds its objects weakly, so whether a later lookup
+  // gets the cached object or a new one depends on when the GC ran. An object
+  // leaves the map at the first lookup after the GC poll that follows the
+  // recording's GC collecting it, on both sides.
+  RecordReplayWeakValues<CSSPseudoElement> record_replay_pseudo_elements_;
 };
 
 }  // namespace blink
