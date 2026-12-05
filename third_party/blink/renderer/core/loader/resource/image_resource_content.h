@@ -37,6 +37,7 @@ class KURL;
 class ResourceError;
 class ResourceFetcher;
 class ResourceResponse;
+class SVGImage;
 class UseCounter;
 enum RespectImageOrientationEnum : uint8_t;
 struct ResourcePriority;
@@ -259,6 +260,12 @@ class CORE_EXPORT ImageResourceContent final
 
   scoped_refptr<Image> CreateImage(bool is_multipart);
   void ClearImage();
+  void RecordReplayTrackSVGImage(scoped_refptr<SVGImage>);
+  void RecordReplayUntrackSVGImage();
+  class RecordReplaySVGImageToken;
+  static void RecordReplayReleaseSVGImage(scoped_refptr<Image>,
+                                          ImageResourceContent*,
+                                          RecordReplaySVGImageToken*);
 
   enum NotifyFinishOption { kShouldNotifyFinish, kDoNotNotifyFinish };
 
@@ -282,6 +289,9 @@ class CORE_EXPORT ImageResourceContent final
   float device_pixel_ratio_header_value_ = 1.0;
 
   scoped_refptr<blink::Image> image_;
+  // While recording or replaying, the release of an SVG image (see
+  // RecordReplayTrackSVGImage()). It dies with the content, and reports that.
+  Member<RecordReplaySVGImageToken> record_replay_svg_image_token_;
 
   base::TimeTicks discovery_time_;
 
