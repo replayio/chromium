@@ -452,7 +452,7 @@ void SVGElement::RemoveInstance(SVGElement* instance) {
   instances.erase(instance);
 }
 
-using ReplaySVGElementSet = HeapHashSet<WeakMember<SVGElement>, blink::WeakMemberHashRecordReplayId<SVGElement>>;
+using ReplaySVGElementSet = RecordReplayWeakSet<SVGElement>;
 
 static ReplaySVGElementSet& EmptyInstances() {
   using EmptyInstanceHolder = DisallowNewWrapper<ReplaySVGElementSet>;
@@ -461,11 +461,21 @@ static ReplaySVGElementSet& EmptyInstances() {
   return empty_instances->Value();
 }
 
-const HeapHashSet<WeakMember<SVGElement>, blink::WeakMemberHashRecordReplayId<SVGElement>>& SVGElement::InstancesForElement()
-    const {
+const ReplaySVGElementSet& SVGElement::InstancesForElement() const {
   if (!HasSVGRareData())
     return EmptyInstances();
-  return SvgRareData()->ElementInstances();
+  const ReplaySVGElementSet& instances = SvgRareData()->ElementInstances();
+  instances.RecordReplayDropReleased();
+  return instances;
+}
+
+static HeapVector<Member<SVGElement>> CopyInstances(
+    const ReplaySVGElementSet& instances) {
+  HeapVector<Member<SVGElement>> copy;
+  for (SVGElement* instance : instances) {
+    copy.push_back(instance);
+  }
+  return copy;
 }
 
 SVGElement* SVGElement::CorrespondingElement() const {
@@ -626,7 +636,8 @@ void SVGElement::AddedEventListener(
   }
 
   // Add event listener to all shadow tree DOM element instances
-  HeapHashSet<WeakMember<SVGElement>, blink::WeakMemberHashRecordReplayId<SVGElement>> instances = InstancesForElement();
+  HeapVector<Member<SVGElement>> instances =
+      CopyInstances(InstancesForElement());
   AddEventListenerOptionsResolved options = registered_listener.Options();
   EventListener* listener = registered_listener.Callback();
   for (SVGElement* element : instances) {
@@ -650,7 +661,8 @@ void SVGElement::RemovedEventListener(
   }
 
   // Remove event listener from all shadow tree DOM element instances
-  HeapHashSet<WeakMember<SVGElement>, blink::WeakMemberHashRecordReplayId<SVGElement>> instances = InstancesForElement();
+  HeapVector<Member<SVGElement>> instances =
+      CopyInstances(InstancesForElement());
   RegisteredEventListener::OptionsForMatching options =
       registered_listener.GetOptionsForMatching();
   const EventListener* listener = registered_listener.Callback();
@@ -970,7 +982,7 @@ void SVGElement::InvalidateStyleAttribute(
 }
 
 void SVGElement::InvalidateInstances() {
-  const HeapHashSet<WeakMember<SVGElement>, blink::WeakMemberHashRecordReplayId<SVGElement>>& set = InstancesForElement();
+  const ReplaySVGElementSet& set = InstancesForElement();
   if (set.empty())
     return;
 
@@ -990,7 +1002,7 @@ void SVGElement::InvalidateInstances() {
 void SVGElement::SetNeedsStyleRecalcForInstances(
     StyleChangeType change_type,
     const StyleChangeReasonForTracing& reason) {
-  const HeapHashSet<WeakMember<SVGElement>, blink::WeakMemberHashRecordReplayId<SVGElement>>& set = InstancesForElement();
+  const ReplaySVGElementSet& set = InstancesForElement();
   if (set.empty())
     return;
 
@@ -1221,7 +1233,8 @@ void SVGElement::SynchronizeAttributeInShadowInstances(
     return;
   }
 
-  ReplaySVGElementSet instances = InstancesForElement();
+  HeapVector<Member<SVGElement>> instances =
+      CopyInstances(InstancesForElement());
   for (SVGElement* instance : instances) {
     instance->SetAttributeWithoutValidation(name, value);
   }

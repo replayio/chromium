@@ -10,6 +10,7 @@
 #include "base/memory/scoped_refptr.h"
 #include "third_party/blink/public/common/scheduler/task_attribution_id.h"
 #include "third_party/blink/renderer/bindings/core/v8/script_promise.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_weak_set.h"
 #include "third_party/blink/renderer/core/core_export.h"
 #include "third_party/blink/renderer/core/execution_context/execution_context.h"
 #include "third_party/blink/renderer/core/execution_context/execution_context_lifecycle_observer.h"
@@ -130,8 +131,23 @@ class CORE_EXPORT DOMScheduler : public ScriptWrappable,
 
     void SetPriority(WebSchedulingPriority);
 
+    // Replay: destroying the WebSchedulingTaskQueue changes the frame's
+    // scheduler, and the GC collects this at different points on each side.
+    // This makes that happen at the GC poll after the recording's GC collected
+    // it instead, on both sides (see RecordReplayGCRelease).
+    void RecordReplayDestroyAtRelease();
+
    private:
+    using RecordReplayTaskQueue =
+        base::RefCountedData<std::unique_ptr<WebSchedulingTaskQueue>>;
+
+    WebSchedulingTaskQueue& GetWebSchedulingTaskQueue();
+
     std::unique_ptr<WebSchedulingTaskQueue> web_scheduling_task_queue_;
+    // Replay: holds the queue in place of `web_scheduling_task_queue_`,
+    // shared with the release which destroys it.
+    scoped_refptr<RecordReplayTaskQueue> record_replay_task_queue_;
+    Member<RecordReplayGCReleaseToken> record_replay_release_token_;
     scoped_refptr<base::SingleThreadTaskRunner> task_runner_;
     WebSchedulingPriority priority_;
     Member<DOMTaskSignal::AlgorithmHandle> priority_change_handle_;
@@ -188,10 +204,14 @@ class CORE_EXPORT DOMScheduler : public ScriptWrappable,
   // removed automatically when either the corresponding signal or DOMTaskQueue
   // is garbage collected. This will be empty when the window is detached.
   SignalToTaskQueueMap signal_to_task_queue_map_;
-  HeapHashSet<Member<DOMTaskSignal>> replay_strong_signal_;
 
   // Same as `signal_to_task_queue_map_` but for continuation queues.
   SignalToTaskQueueMap signal_to_continuation_queue_map_;
+
+  // Replay: a signal whose queue the GC collected gets a new one at its next
+  // task, so the queues leave the maps at the same lookups on both sides.
+  RecordReplayWeakValues<DOMTaskQueue> record_replay_task_queues_;
+  RecordReplayWeakValues<DOMTaskQueue> record_replay_continuation_queues_;
 };
 
 }  // namespace blink
