@@ -84,22 +84,10 @@ CachedMatchedProperties::CachedMatchedProperties(
                                       property.data_};
                          }),
       entries({Entry{style, parent_style, layout_parent_style,
-                     originating_element_style, element_type, clock}}) {
-  for (const auto& new_matched_properties : properties) {
-    if (recordreplay::IsRecordingOrReplaying("leak-references",
-                                             "CachedMatchedProperties")) {
-      replay_matched_properties_strong_.push_back(
-          new_matched_properties.properties);
-      replay_mixin_parameter_bindings_strong_.push_back(
-          new_matched_properties.mixin_parameter_bindings);
-    }
-  }
-}
+                     originating_element_style, element_type, clock}}) {}
 
 void CachedMatchedProperties::Clear() {
   matched_properties.clear();
-  replay_matched_properties_strong_.clear();
-  replay_mixin_parameter_bindings_strong_.clear();
   entries.clear();
 }
 
@@ -120,6 +108,7 @@ const CachedMatchedProperties::Entry* MatchedPropertiesCache::Find(
     StyleAdjuster::ElementTypeForCache element_type,
     PseudoId style_type,
     const StyleResolverState& style_resolver_state) {
+  RecordReplayDropReleased();
   Cache::iterator it = cache_.find(key.hash_);
   if (it == cache_.end()) {
     return nullptr;
@@ -262,6 +251,7 @@ const CachedMatchedProperties::Entry* MatchedPropertiesCache::Find(
     // we'd need to find some other way of making sure these images do not
     // live forever in the cache.
     cache_item->RefreshKey(key.result_.GetMatchedProperties());
+    RecordReplayTrack(key.result_.GetMatchedProperties());
 
     return &entry;
   }
@@ -306,24 +296,10 @@ bool CachedMatchedProperties::CorrespondsTo(
 void CachedMatchedProperties::RefreshKey(
     const MatchedPropertiesVector& lookup_properties) {
   DCHECK(CorrespondsTo(lookup_properties));
-  // What's held strongly when recording or replaying follows the key: the
-  // collector doesn't clean this cache then (see RecordReplayPrune()), so a
-  // key must never point at something only the lookup held.
-  const bool hold_key = recordreplay::IsRecordingOrReplaying(
-      "leak-references", "CachedMatchedProperties");
-  if (hold_key) {
-    replay_matched_properties_strong_.clear();
-    replay_mixin_parameter_bindings_strong_.clear();
-  }
   for (auto [lookup_it, cached_it] :
        std::views::zip(lookup_properties, matched_properties)) {
     cached_it.properties = lookup_it.properties;
     cached_it.mixin_parameter_bindings = lookup_it.mixin_parameter_bindings;
-    if (hold_key) {
-      replay_matched_properties_strong_.push_back(lookup_it.properties);
-      replay_mixin_parameter_bindings_strong_.push_back(
-          lookup_it.mixin_parameter_bindings);
-    }
   }
 }
 
@@ -334,14 +310,15 @@ void MatchedPropertiesCache::Add(
     const ComputedStyle* parent_style,
     const ComputedStyle* layout_parent_style,
     const ComputedStyle* originating_element_style) {
-  if (recordreplay::IsRecordingOrReplaying("leak-references",
-                                           "CachedMatchedProperties")) {
+  if (RecordReplayActive()) {
+    RecordReplayDropReleased();
     RecordReplayPrune();
   }
   Member<CachedMatchedProperties>& cache_item =
       cache_.insert(key.hash_, nullptr).stored_value->value;
 
   if (!cache_item) {
+    RecordReplayTrack(key.result_.GetMatchedProperties());
     cache_item = MakeGarbageCollected<CachedMatchedProperties>(
         style, parent_style, layout_parent_style, originating_element_style,
         key.result_.GetMatchedProperties(), element_type, clock_++);
@@ -463,6 +440,8 @@ bool MatchedPropertiesCache::IsCacheable(const StyleResolverState& state) {
 
 void MatchedPropertiesCache::Trace(Visitor* visitor) const {
   visitor->Trace(cache_);
+  visitor->Trace(record_replay_properties_);
+  visitor->Trace(record_replay_bindings_);
   visitor->RegisterWeakCallbackMethod<
       MatchedPropertiesCache,
       &MatchedPropertiesCache::CleanMatchedPropertiesCache>(this);
@@ -509,8 +488,20 @@ void MatchedPropertiesCache::CleanMatchedPropertiesCache(
   constexpr unsigned kPruneCacheTarget = 300;
 
   // See RecordReplayPrune().
-  if (recordreplay::IsRecordingOrReplaying("leak-references",
-                                           "CachedMatchedProperties")) {
+  if (RecordReplayActive()) {
+    cache_.erase_if([&info, this](const auto& entry_pair) {
+      if (!entry_pair.value) {
+        return false;
+      }
+      for (const auto& matched : entry_pair.value->matched_properties) {
+        if (!info.IsHeapObjectAlive(matched.properties) ||
+            !info.IsHeapObjectAlive(matched.mixin_parameter_bindings)) {
+          cache_entries_ -= entry_pair.value->entries.size();
+          return true;
+        }
+      }
+      return false;
+    });
     return;
   }
 
@@ -577,6 +568,64 @@ void MatchedPropertiesCache::CleanMatchedPropertiesCache(
           return entry.last_used <= min_last_used;
         });
   }
+}
+
+// static
+bool MatchedPropertiesCache::RecordReplayActive() {
+  return recordreplay::IsRecordingOrReplaying("leak-references",
+                                              "CachedMatchedProperties");
+}
+
+void MatchedPropertiesCache::RecordReplayTrack(
+    const MatchedPropertiesVector& properties) {
+  if (!RecordReplayActive()) {
+    return;
+  }
+  if (!record_replay_properties_) {
+    record_replay_properties_ =
+        MakeGarbageCollected<RecordReplayWeakMembers<CSSPropertyValueSet>>();
+    record_replay_bindings_ = MakeGarbageCollected<
+        RecordReplayWeakMembers<const MixinParameterBindings>>();
+  }
+  // Blink enters each thread's isolate for the thread's lifetime. A set stays
+  // tracked when its entries go, as many entries share it.
+  v8::Isolate* isolate = v8::Isolate::TryGetCurrent();
+  for (const MatchedProperties& matched : properties) {
+    if (!record_replay_properties_->Contains(matched.properties)) {
+      record_replay_properties_->Track(isolate, matched.properties);
+    }
+    if (matched.mixin_parameter_bindings &&
+        !record_replay_bindings_->Contains(matched.mixin_parameter_bindings)) {
+      record_replay_bindings_->Track(isolate, matched.mixin_parameter_bindings);
+    }
+  }
+}
+
+void MatchedPropertiesCache::RecordReplayDropReleased() {
+  if (!record_replay_properties_) {
+    return;
+  }
+  HeapHashSet<WeakMember<CSSPropertyValueSet>> properties =
+      record_replay_properties_->TakeReleased();
+  HeapHashSet<WeakMember<const MixinParameterBindings>> bindings =
+      record_replay_bindings_->TakePolled();
+  if (properties.empty() && bindings.empty()) {
+    return;
+  }
+  cache_.erase_if([&](const auto& entry_pair) {
+    if (!entry_pair.value) {
+      return false;
+    }
+    for (const auto& matched : entry_pair.value->matched_properties) {
+      if (properties.Contains(matched.properties.Get()) ||
+          (matched.mixin_parameter_bindings &&
+           bindings.Contains(matched.mixin_parameter_bindings.Get()))) {
+        cache_entries_ -= entry_pair.value->entries.size();
+        return true;
+      }
+    }
+    return false;
+  });
 }
 
 void MatchedPropertiesCache::RecordReplayPrune() {
