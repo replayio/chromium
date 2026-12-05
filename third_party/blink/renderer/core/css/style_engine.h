@@ -792,11 +792,6 @@ class CORE_EXPORT StyleEngine final : public GarbageCollected<StyleEngine>,
                                                 params);
   }
 
-  // Replay: see StyleImageCache::RetainStyleImageForReplay.
-  void RetainStyleImageForReplay(StyleFetchedImage* image) {
-    style_image_cache_.RetainStyleImageForReplay(image);
-  }
-
   void AddCachedFillOrClipPathURIValue(const AtomicString& string,
                                        const CSSValue& value);
   const CSSValue* GetCachedFillOrClipPathURIValue(const AtomicString& string);
