@@ -233,23 +233,10 @@ int ImageResourceContent::RecordReplayTrackObserverCollection(
 // static
 void ImageResourceContent::RecordReplayObserverCollected(
     ImageResourceContent* content) {
-  // The recording's GC can collect the content with the observer, which the
-  // replay still has.
-  if (!recordreplay::RecordReplayValue(
-          "ImageResourceContent::RecordReplayObserverCollected", !!content)) {
-    return;
+  content = RecordReplayGCRelease::RecordedAlive(content);
+  if (content) {
+    content->DidRemoveObserver();
   }
-  // The recording's GC removed every observer it collected. The replay drops
-  // each as this poll runs its release, so it can still have some which the
-  // recording doesn't. They are all collected ones when the recording has none
-  // left.
-  if (!recordreplay::RecordReplayValue(
-          "ImageResourceContent::RecordReplayObserverCollected observers",
-          content->HasObservers())) {
-    content->observers_.clear();
-    content->finished_observers_.clear();
-  }
-  content->DidRemoveObserver();
 }
 
 void ImageResourceContent::UpdateResourceInfoFromObservers() {
