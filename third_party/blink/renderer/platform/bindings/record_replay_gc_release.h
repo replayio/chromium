@@ -41,6 +41,11 @@ namespace blink {
 // reads state the GC changes can call ForcePoll() first, which runs the
 // releases at once, also inside script.
 //
+// A poll unlinks every collected object before it runs any release (see
+// v8::replayio::ReplayGCRelease), so releases find the same weak collections
+// on both sides. No GC runs during either, as one would leave what it
+// collects in the collections when replaying but not when recording.
+//
 // V8 keeps the releases (v8::replayio::ReplayGCRelease). This only adapts
 // them to Blink's callbacks and drops them when the isolate's per-isolate data
 // is destroyed.
@@ -54,14 +59,30 @@ class PLATFORM_EXPORT RecordReplayGCRelease final
   static int Track(v8::Isolate* isolate,
                    T* object,
                    base::OnceClosure release) {
-    if (!recordreplay::IsRecordingOrReplaying()) {
-      return 0;
+    return TrackPhase(isolate, object, base::OnceClosure(), std::move(release));
+  }
+
+  // Like Track(), for a release which removes the object from a weak
+  // collection when replaying, before the poll runs any release.
+  template <typename T>
+  static int TrackUnlink(v8::Isolate* isolate,
+                         T* object,
+                         base::OnceClosure unlink) {
+    return TrackPhase(isolate, object, std::move(unlink), base::OnceClosure());
+  }
+
+  // For a release which holds an object weakly besides the one it tracks, such
+  // as that object's owner. The recording's GC can collect it together with
+  // the tracked one, while the replay keeps it alive through that. Returns it
+  // where the recording found it alive, and null otherwise.
+  template <typename U>
+  static U* RecordedAlive(U* object) {
+    if (!recordreplay::RecordReplayValue("RecordReplayGCRelease::RecordedAlive",
+                                         !!object)) {
+      return nullptr;
     }
-    base::OnceClosure keep_alive;
-    if (recordreplay::IsReplaying()) {
-      keep_alive = BindOnce([](T*) {}, WrapPersistent(object));
-    }
-    return TrackRelease(isolate, std::move(release), std::move(keep_alive));
+    CHECK(object);
+    return object;
   }
 
   // Returns whether the release runs at the GC poll instead.
@@ -78,7 +99,24 @@ class PLATFORM_EXPORT RecordReplayGCRelease final
   void WillBeDestroyed() override;
 
  private:
+  template <typename T>
+  static int TrackPhase(v8::Isolate* isolate,
+                        T* object,
+                        base::OnceClosure unlink,
+                        base::OnceClosure release) {
+    if (!recordreplay::IsRecordingOrReplaying()) {
+      return 0;
+    }
+    base::OnceClosure keep_alive;
+    if (recordreplay::IsReplaying()) {
+      keep_alive = BindOnce([](T*) {}, WrapPersistent(object));
+    }
+    return TrackRelease(isolate, std::move(unlink), std::move(release),
+                        std::move(keep_alive));
+  }
+
   static int TrackRelease(v8::Isolate* isolate,
+                          base::OnceClosure unlink,
                           base::OnceClosure release,
                           base::OnceClosure keep_alive);
 
@@ -88,7 +126,9 @@ class PLATFORM_EXPORT RecordReplayGCRelease final
 // Tracks an object whose class has no pre-finalizer or weak callback to call
 // OnCollected() from, such as an observer in another class's weak list. Store
 // the token as the value of an entry keyed weakly by the object, so it is
-// collected together with the object and its pre-finalizer notes that.
+// collected together with the object and its pre-finalizer notes that. Its
+// release removes the object from that list, so it runs as an unlink (see
+// TrackUnlink()).
 class PLATFORM_EXPORT RecordReplayGCReleaseToken final
     : public GarbageCollected<RecordReplayGCReleaseToken> {
   USING_PRE_FINALIZER(RecordReplayGCReleaseToken, Dispose);
@@ -106,7 +146,7 @@ class PLATFORM_EXPORT RecordReplayGCReleaseToken final
       return nullptr;
     }
     auto* token = MakeGarbageCollected<RecordReplayGCReleaseToken>();
-    token->release_id_ = RecordReplayGCRelease::Track(
+    token->release_id_ = RecordReplayGCRelease::TrackUnlink(
         isolate, object,
         blink::BindOnce(std::move(release), WrapWeakPersistent(token)));
     return token->release_id_ ? token : nullptr;
