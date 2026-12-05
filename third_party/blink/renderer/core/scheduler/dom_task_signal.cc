@@ -116,9 +116,8 @@ void DOMTaskSignal::SignalPriorityChange(V8TaskPriority::Enum priority,
   const V8TaskPriority::Enum previous_priority = priority_;
   priority_ = priority;
 
-  for (AlgorithmHandle* handle : priority_change_algorithms_) {
-    handle->GetAlgorithm()->Run();
-  }
+  priority_change_algorithms_.RecordReplayForEach(
+      [](AlgorithmHandle* handle) { handle->GetAlgorithm()->Run(); });
 
   auto* init = TaskPriorityChangeEventInit::Create();
   init->setPreviousPriority(previous_priority);
