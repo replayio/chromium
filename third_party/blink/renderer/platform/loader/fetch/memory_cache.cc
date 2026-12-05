@@ -309,9 +309,7 @@ void MemoryCache::AddInternal(ResourceMap* resource_map,
 // While recording or replaying, the GC collecting a resource leaves its entry
 // in the cache, and the release removes it at the GC poll on both sides. A
 // later load of the URL then fetches it again at the same point, as it does
-// upstream after the GC. While a DevTools client has the network domain
-// enabled, NetworkResourcesData still keeps each resource it saw alive when
-// recording or replaying, so that one stays in the cache.
+// upstream after the GC.
 void MemoryCache::RecordReplayTrack(MemoryCacheEntry* entry,
                                     const String& url) {
   if (!recordreplay::IsRecordingOrReplaying("leak-references",
