@@ -76,8 +76,8 @@ int RecordReplayGCRelease::TrackRelease(v8::Isolate* isolate,
   if (!data) {
     return 0;
   }
-  auto owned = std::make_unique<Release>(
-      std::move(unlink), std::move(release), std::move(keep_alive));
+  auto owned = std::make_unique<Release>(std::move(unlink), std::move(release),
+                                         std::move(keep_alive));
   Release* tracked = owned.get();
   int id = v8::replayio::TrackReplayGCRelease(isolate, std::move(owned),
                                               "RecordReplayGCRelease");
@@ -116,9 +116,9 @@ void RecordReplayGCRelease::Untrack(int id) {
 void RecordReplayGCRelease::DropKeepAlive(int id) {
   v8::Isolate* isolate = v8::Isolate::TryGetCurrent();
   V8PerIsolateData* data = isolate ? V8PerIsolateData::From(isolate) : nullptr;
-  auto* owner = data ? static_cast<RecordReplayGCRelease*>(
-                           data->GetUserData(kKey))
-                     : nullptr;
+  auto* owner =
+      data ? static_cast<RecordReplayGCRelease*>(data->GetUserData(kKey))
+           : nullptr;
   if (!id || !owner) {
     return;
   }
