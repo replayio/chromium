@@ -116,7 +116,10 @@ class CORE_EXPORT AnimationTimeline : public ScriptWrappable {
                           ExceptionState& = ASSERT_NO_EXCEPTION);
 
   virtual bool NeedsAnimationTimingUpdate();
-  virtual bool HasAnimations() const { return !animations_.empty(); }
+  virtual bool HasAnimations() const {
+    animations_.RecordReplayDropReleased();
+    return !animations_.empty();
+  }
   virtual bool HasOutdatedAnimation() const {
     return outdated_animation_count_ > 0;
   }
@@ -124,9 +127,7 @@ class CORE_EXPORT AnimationTimeline : public ScriptWrappable {
   void ClearOutdatedAnimation(Animation*);
 
   virtual wtf_size_t AnimationsNeedingUpdateCount() const;
-  const HeapHashSet<WeakMember<Animation>, blink::WeakMemberHashRecordReplayId<Animation>>& GetAnimations() const {
-    return animations_;
-  }
+  RecordReplayWeakSet<Animation>& GetAnimations() const { return animations_; }
   const HeapHashSet<Member<TimelineTrigger>>& GetTriggers() const {
     return triggers_;
   }
@@ -177,11 +178,10 @@ class CORE_EXPORT AnimationTimeline : public ScriptWrappable {
   HeapHashSet<Member<Animation>, blink::MemberHashRecordReplayId<Animation>>
       animations_needing_update_;
   // All animations attached to this timeline.
-  // Updating the animations interacts with the recording, so they must not
-  // leave this set whenever a GC collects them.
-  RecordReplayPinnedSet<HeapHashSet<WeakMember<Animation>,
-                                    blink::WeakMemberHashRecordReplayId<Animation>>>
-      animations_;
+  // Updating the animations interacts with the recording, so while recording
+  // or replaying they leave this set at the same points on both sides, and
+  // loops over it use RecordReplayForEach().
+  mutable RecordReplayWeakSet<Animation> animations_;
   // Triggers which depend on this timeline.
   HeapHashSet<Member<TimelineTrigger>> triggers_;
 
