@@ -81,6 +81,11 @@ class RecordReplayWeakMembers final
     }
   }
 
+  // Whether the member is tracked or pinned.
+  bool Contains(T* value) const {
+    return tokens_.Contains(value) || strong_.Contains(value);
+  }
+
   // Keeps `values` alive for as long as the member is, on each side.
   template <typename... Ts>
   void Retain(T* value, Ts*... values) {
@@ -119,8 +124,12 @@ class RecordReplayWeakMembers final
   // recording, where the GC already dropped them.
   HeapHashSet<WeakMember<T>> TakeReleased() {
     RecordReplayGCRelease::ForcePoll(v8::Isolate::TryGetCurrent());
-    return std::move(released_);
+    return TakePolled();
   }
+
+  // Like TakeReleased(), for an owner which just took those of its other
+  // members, whose poll ran these releases too.
+  HeapHashSet<WeakMember<T>> TakePolled() { return std::move(released_); }
 
   void Trace(Visitor* visitor) const {
     visitor->Trace(tokens_);
