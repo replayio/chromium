@@ -1291,6 +1291,7 @@ StyleSheetContents* StyleEngine::FindStyleSheetContents(
     key = AtomicString(text);
   }
 
+  record_replay_sheet_contents_.RecordReplayDropReleased(text_to_sheet_cache_);
   auto it = text_to_sheet_cache_.find(key);
   if (it == text_to_sheet_cache_.end()) {
     return nullptr;
@@ -1332,10 +1333,12 @@ void StyleEngine::AddStyleSheetContents(const String& text,
   } else {
     key = AtomicString(text);
   }
+  auto it = text_to_sheet_cache_.find(key);
+  StyleSheetContents* old_contents =
+      it != text_to_sheet_cache_.end() ? it->value.Get() : nullptr;
   text_to_sheet_cache_.Set(key, contents);
-
-  if (recordreplay::IsRecordingOrReplaying("leak-references", "StyleEngine")) {
-    style_sheet_contents_strong_.insert(contents);
+  if (old_contents != contents) {
+    record_replay_sheet_contents_.Track(contents, old_contents);
   }
 }
 
@@ -4987,7 +4990,7 @@ void StyleEngine::Trace(Visitor* visitor) const {
   visitor->Trace(random_base_value_cache_);
   visitor->Trace(element_keeps_random_caching_key_alive_);
   visitor->Trace(navigation_locations_);
-  visitor->Trace(style_sheet_contents_strong_);
+  visitor->Trace(record_replay_sheet_contents_);
   FontSelectorClient::Trace(visitor);
 }
 
