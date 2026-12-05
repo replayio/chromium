@@ -37,9 +37,11 @@
 #include "base/check.h"
 #include "base/check_op.h"
 #include "base/notreached.h"
+#include "base/record_replay.h"
 #include "third_party/blink/public/platform/media/video_capture.h"
 #include "third_party/blink/public/platform/modules/mediastream/web_media_stream_audio_sink.h"
 #include "third_party/blink/public/platform/modules/mediastream/web_media_stream_sink.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
 #include "third_party/blink/renderer/platform/mediastream/media_stream_component.h"
 #include "third_party/blink/renderer/platform/mediastream/media_stream_source.h"
@@ -88,6 +90,16 @@ MediaStreamComponentImpl::MediaStreamComponentImpl(
       platform_track_(std::move(platform_track)) {
   DCHECK(platform_track_);
   CheckSourceAndTrackSameType(source, platform_track_.get());
+  if (recordreplay::IsRecordingOrReplaying("leak-references",
+                                           "MediaStreamComponent")) {
+    record_replay_disposed_track_ =
+        base::MakeRefCounted<RecordReplayDisposedTrack>();
+    record_replay_dispose_id_ = RecordReplayGCRelease::Track(
+        v8::Isolate::TryGetCurrent(), this,
+        BindOnce(&MediaStreamComponentImpl::RecordReplayDispose,
+                 record_replay_disposed_track_, WrapPersistent(source),
+                 WrapWeakPersistent(this)));
+  }
 }
 
 MediaStreamComponentImpl::MediaStreamComponentImpl(
@@ -108,7 +120,24 @@ MediaStreamComponentImpl* MediaStreamComponentImpl::Clone() const {
   return cloned_component;
 }
 
+// static
+void MediaStreamComponentImpl::RecordReplayDispose(
+    scoped_refptr<RecordReplayDisposedTrack> disposed_track,
+    MediaStreamSource*,
+    MediaStreamComponentImpl* component) {
+  // Only the replay finds the component, which the recording's GC collected.
+  if (component) {
+    component->record_replay_dispose_id_ = 0;
+    component->Dispose();
+  }
+  disposed_track->data.reset();
+}
+
 void MediaStreamComponentImpl::Dispose() {
+  if (RecordReplayGCRelease::OnCollected(record_replay_dispose_id_) &&
+      recordreplay::IsRecording()) {
+    record_replay_disposed_track_->data = std::move(platform_track_);
+  }
   platform_track_.reset();
 }
 
