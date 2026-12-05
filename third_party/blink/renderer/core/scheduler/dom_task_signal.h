@@ -10,6 +10,7 @@
 #include "third_party/blink/renderer/core/core_export.h"
 #include "third_party/blink/renderer/core/dom/abort_signal.h"
 #include "third_party/blink/renderer/core/dom/abort_signal_composition_type.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_weak_set.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_linked_hash_set.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_vector.h"
 #include "third_party/blink/renderer/platform/wtf/casting.h"
@@ -65,7 +66,10 @@ class CORE_EXPORT DOMTaskSignal final : public AbortSignal {
   bool IsSettledFor(AbortSignalCompositionType) const override;
 
   V8TaskPriority::Enum priority_;
-  HeapLinkedHashSet<WeakMember<AlgorithmHandle>> priority_change_algorithms_;
+  // Replay: a handle the GC collects leaves this at the same point on both
+  // sides (see RecordReplayWeakSet), so that a priority change updates the same
+  // task queues.
+  RecordReplayWeakSet<AlgorithmHandle> priority_change_algorithms_;
   Member<AbortSignalCompositionManager> priority_composition_manager_;
   bool is_priority_changing_ = false;
 };
