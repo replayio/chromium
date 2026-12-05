@@ -49,13 +49,10 @@ class SVGElementRareData final : public GarbageCollected<SVGElementRareData> {
     return incoming_references_;
   }
 
-  RecordReplayPinnedSet<HeapHashSet<
-      WeakMember<SVGElement>,
-      blink::WeakMemberHashRecordReplayId<SVGElement>>>&
-  ElementInstances() {
+  RecordReplayWeakSet<SVGElement>& ElementInstances() {
     return element_instances_;
   }
-  const HeapHashSet<WeakMember<SVGElement>, blink::WeakMemberHashRecordReplayId<SVGElement>>& ElementInstances() const {
+  const RecordReplayWeakSet<SVGElement>& ElementInstances() const {
     return element_instances_;
   }
 
@@ -96,10 +93,9 @@ class SVGElementRareData final : public GarbageCollected<SVGElementRareData> {
  private:
   SVGElementSet outgoing_references_;
   SVGElementSet incoming_references_;
-  RecordReplayPinnedSet<HeapHashSet<
-      WeakMember<SVGElement>,
-      blink::WeakMemberHashRecordReplayId<SVGElement>>>
-      element_instances_;
+  // Replay: an instance the GC collects leaves this at the same point on both
+  // sides, in the same order (see RecordReplayWeakSet).
+  RecordReplayWeakSet<SVGElement> element_instances_;
   Member<SVGElement> corresponding_element_;
   Member<SVGElementResourceClient> resource_client_;
   Member<ElementSMILAnimations> smil_animations_;
