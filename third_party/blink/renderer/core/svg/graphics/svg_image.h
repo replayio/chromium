@@ -92,6 +92,8 @@ class SVGImageViewInfo final : public GarbageCollected<SVGImageViewInfo> {
 // needed by SVGImage.
 class CORE_EXPORT SVGImage final : public Image {
  public:
+  void RecordReplayUnpinObserver() { replay_strong_image_observer_ = nullptr; }
+
   static scoped_refptr<SVGImage> Create(ImageObserver* observer,
                                         bool is_multipart = false) {
     return base::AdoptRef(new SVGImage(observer, is_multipart));
@@ -278,11 +280,13 @@ class CORE_EXPORT SVGImage final : public Image {
   Persistent<IsolatedSVGDocumentHost> document_host_;
   Persistent<AgentGroupScheduler> agent_group_scheduler_;
 
-  // Keeps the observer (the ImageResourceContent holding this image) alive, so
-  // the GC doesn't destroy the image while the observer holds it: a collected
-  // image's page stays in Page::AllPages() but stops scheduling animations,
-  // and the recording and the replay collect it at different times. The
-  // observer drops the image when it clears or replaces it.
+  // While recording or replaying, keeps the observer (the ImageResourceContent
+  // holding this image) alive, so the GC doesn't destroy the image while the
+  // observer holds it: a collected image's page stays in Page::AllPages() but
+  // stops scheduling animations, and the recording and the replay collect it
+  // at different times. Only for an image whose release can't be tracked (see
+  // ImageResourceContent::RecordReplayTrackSVGImage()), until the observer
+  // clears it.
   Persistent<ImageObserver> replay_strong_image_observer_;
   Persistent<SVGImageAnimationsToReset> css_animations_to_reset_;
 
