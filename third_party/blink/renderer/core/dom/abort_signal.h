@@ -187,10 +187,6 @@ class CORE_EXPORT AbortSignal : public EventTarget,
   virtual bool IsSettledFor(AbortSignalCompositionType) const;
 
  private:
-  // Replay: lets the GC collect this although it observes its context (see
-  // ContextLifecycleNotifier::RecordReplayLetCollect()).
-  void RecordReplayLetCollect();
-
   void InitializeCompositeSignal(
       const HeapVector<Member<AbortSignal>>& source_signals);
 

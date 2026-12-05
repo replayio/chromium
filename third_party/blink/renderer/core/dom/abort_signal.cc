@@ -75,7 +75,6 @@ AbortSignal::AbortSignal(ExecutionContext* execution_context,
   DCHECK_NE(signal_type, SignalType::kComposite);
   // https://linear.app/replay/issue/RUN-1182
   recordreplay::RegisterPointer("AbortSignal", this);
-  RecordReplayLetCollect();
 }
 
 AbortSignal::AbortSignal(ScriptState* script_state,
@@ -105,14 +104,7 @@ void AbortSignal::InitializeCompositeSignal(
           *this, AbortSignalCompositionType::kAbort, source_signals);
   // Ensure the registry isn't created during GC, e.g. during an abort
   // controller's prefinalizer.
-  AbortSignalRegistry::From(CHECK_DEREF(GetExecutionContext()));  RecordReplayLetCollect();
-}
-
-void AbortSignal::RecordReplayLetCollect() {
-  // A signal never leaves its context's observers.
-  if (ExecutionContext* context = GetExecutionContext()) {
-    context->RecordReplayLetCollect(this);
-  }
+  AbortSignalRegistry::From(CHECK_DEREF(GetExecutionContext()));
 }
 
 AbortSignal::~AbortSignal() {
