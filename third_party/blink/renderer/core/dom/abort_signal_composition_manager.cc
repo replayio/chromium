@@ -8,6 +8,7 @@
 #include "base/record_replay.h"
 #include "third_party/blink/renderer/core/dom/abort_signal.h"
 #include "third_party/blink/renderer/core/dom/abort_signal_composition_type.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_linked_hash_set.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_vector.h"
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
@@ -48,9 +49,8 @@ DependentSignalCompositionManager::DependentSignalCompositionManager(
       auto* source_manager = To<DependentSignalCompositionManager>(
           source->GetCompositionManager(GetCompositionType()));
       DCHECK(source_manager);
-      for (auto& signal : source_manager->GetSourceSignals()) {
-        AddSourceSignal(*signal);
-      }
+      source_manager->GetSourceSignals().RecordReplayForEach(
+          [&](AbortSignal* signal) { AddSourceSignal(*signal); });
     } else {
       AddSourceSignal(*source.Get());
     }
@@ -67,7 +67,7 @@ DependentSignalCompositionManager::~DependentSignalCompositionManager() =
 void DependentSignalCompositionManager::Trace(Visitor* visitor) const {
   AbortSignalCompositionManager::Trace(visitor);
   visitor->Trace(source_signals_);
-  visitor->Trace(record_replay_source_signals_);
+  visitor->Trace(record_replay_source_tokens_);
 }
 
 void DependentSignalCompositionManager::AddSourceSignal(AbortSignal& source) {
@@ -90,9 +90,18 @@ void DependentSignalCompositionManager::AddSourceSignal(AbortSignal& source) {
     return;
   }
   source_signals_.insert(&source);
+  // Replay: the GC collects a source which can still abort only together with
+  // its controller, whose collection settles it. When it collects both, the
+  // controller's release finds the source collected, so this one settles the
+  // dependents in its place.
   if (recordreplay::IsRecordingOrReplaying("leak-references",
                                            "AbortSignal sources")) {
-    record_replay_source_signals_.push_back(&source);
+    if (auto* token = RecordReplayGCReleaseToken::TrackRelease(
+            v8::Isolate::TryGetCurrent(), &source,
+            BindOnce(&DependentSignalCompositionManager::OnSourceCollected,
+                     WrapWeakPersistent(this)))) {
+      record_replay_source_tokens_.Set(&source, token);
+    }
   }
   source_manager->AddDependentSignal(*this);
 }
@@ -100,7 +109,9 @@ void DependentSignalCompositionManager::AddSourceSignal(AbortSignal& source) {
 void DependentSignalCompositionManager::Settle() {
   AbortSignalCompositionManager::Settle();
   source_signals_.clear();
-  record_replay_source_signals_.clear();
+  // Leaves the releases to run, as their sources may be collected when
+  // recording only. They find this settled.
+  record_replay_source_tokens_.clear();
 }
 
 void DependentSignalCompositionManager::OnSourceSettled(
@@ -112,9 +123,34 @@ void DependentSignalCompositionManager::OnSourceSettled(
   // be empty if this source was removed during prefinalization. That's okay --
   // we only need to detect that the collection is empty on this path (if the
   // signal is being kept alive by the registry).
-  source_signals_.erase(&source_manager.GetSignal());
-  if (source_signals_.empty()) {
+  AbortSignal* source = &source_manager.GetSignal();
+  source_signals_.erase(source);
+  auto it = record_replay_source_tokens_.find(source);
+  if (it != record_replay_source_tokens_.end()) {
+    it->value->Untrack();
+    record_replay_source_tokens_.erase(it);
+  }
+  // Replay: also drops the sources the recording's GC collected, whose
+  // releases can settle this.
+  source_signals_.RecordReplayDropReleased();
+  if (source_signals_.empty() && !IsSettled()) {
     Settle();
+  }
+}
+
+// static
+void DependentSignalCompositionManager::OnSourceCollected(
+    DependentSignalCompositionManager* manager,
+    RecordReplayGCReleaseToken*) {
+  // The replay keeps this alive through a collection the recording's GC made
+  // together with the source's.
+  manager = RecordReplayGCRelease::RecordedAlive(manager);
+  if (!manager || manager->IsSettled()) {
+    return;
+  }
+  manager->source_signals_.RecordReplayDropReleased();
+  if (manager->source_signals_.empty()) {
+    manager->Settle();
   }
 }
 
@@ -128,7 +164,6 @@ SourceSignalCompositionManager::~SourceSignalCompositionManager() = default;
 void SourceSignalCompositionManager::Trace(Visitor* visitor) const {
   AbortSignalCompositionManager::Trace(visitor);
   visitor->Trace(dependent_signals_);
-  visitor->Trace(record_replay_dependent_signals_);
 }
 
 void SourceSignalCompositionManager::AddDependentSignal(
@@ -142,16 +177,12 @@ void SourceSignalCompositionManager::AddDependentSignal(
 
   CHECK(&dependent_manager.GetSignal());
   dependent_signals_.insert(&dependent_manager.GetSignal());
-  if (recordreplay::IsRecordingOrReplaying("leak-references",
-                                           "AbortSignal dependents")) {
-    record_replay_dependent_signals_.push_back(&dependent_manager.GetSignal());
-  }
 }
 
 void SourceSignalCompositionManager::Settle() {
   AbortSignalCompositionManager::Settle();
 
-  for (auto& signal : dependent_signals_) {
+  dependent_signals_.RecordReplayForEach([&](AbortSignal* signal) {
     auto* manager = To<DependentSignalCompositionManager>(
         signal->GetCompositionManager(GetCompositionType()));
     DCHECK(manager);
@@ -159,12 +190,11 @@ void SourceSignalCompositionManager::Settle() {
     // during prefinalization and another source already notified it, or if the
     // signal was aborted.
     if (manager->IsSettled()) {
-      continue;
+      return;
     }
     manager->OnSourceSettled(*this);
-  }
+  });
   dependent_signals_.clear();
-  record_replay_dependent_signals_.clear();
 }
 
 }  // namespace blink

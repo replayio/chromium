@@ -7,6 +7,7 @@
 
 #include "third_party/blink/renderer/core/core_export.h"
 #include "third_party/blink/renderer/core/dom/abort_signal_composition_type.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_weak_set.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_linked_hash_set.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_vector.h"
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
@@ -99,18 +100,17 @@ class CORE_EXPORT SourceSignalCompositionManager
 
   void AddDependentSignal(DependentSignalCompositionManager&);
 
-  const HeapLinkedHashSet<WeakMember<AbortSignal>>& GetDependentSignals() {
+  // Replay: readers iterate with RecordReplayForEach().
+  RecordReplayWeakSet<AbortSignal>& GetDependentSignals() {
     return dependent_signals_;
   }
 
  private:
-  HeapLinkedHashSet<WeakMember<AbortSignal>> dependent_signals_;
-  // When recording or replaying, what's in `dependent_signals_`, held until
-  // this settles. Aborting runs each dependent's abort steps, so which of them
-  // the collector has got to by then can't be left to decide what runs: the
-  // signal a fetch makes from the one it's given is unreachable as soon as
-  // the fetch fails.
-  HeapVector<Member<AbortSignal>> record_replay_dependent_signals_;
+  // Replay: aborting runs each dependent's abort steps, so a dependent the GC
+  // collects leaves this at the same point on both sides (see
+  // RecordReplayWeakSet): the signal a fetch makes from the one it's given is
+  // unreachable as soon as the fetch fails.
+  RecordReplayWeakSet<AbortSignal> dependent_signals_;
 };
 
 // Manages composition for an `AbortSignal` that is dependent on zero or more
@@ -133,7 +133,8 @@ class CORE_EXPORT DependentSignalCompositionManager
 
   bool IsDependentSignalManager() const override { return true; }
 
-  const HeapLinkedHashSet<WeakMember<AbortSignal>>& GetSourceSignals() {
+  // Replay: readers iterate with RecordReplayForEach().
+  RecordReplayWeakSet<AbortSignal>& GetSourceSignals() {
     return source_signals_;
   }
 
@@ -142,11 +143,16 @@ class CORE_EXPORT DependentSignalCompositionManager
 
  private:
   void AddSourceSignal(AbortSignal&);
+  static void OnSourceCollected(DependentSignalCompositionManager*,
+                                RecordReplayGCReleaseToken*);
 
-  HeapLinkedHashSet<WeakMember<AbortSignal>> source_signals_;
-  // When recording or replaying, what's in `source_signals_`, held until this
-  // settles, so that when it settles doesn't depend on the collector either.
-  HeapVector<Member<AbortSignal>> record_replay_source_signals_;
+  // Replay: a source the GC collects leaves this at the same point on both
+  // sides (see RecordReplayWeakSet), so that both find it empty at once.
+  RecordReplayWeakSet<AbortSignal> source_signals_;
+  // Replay: the releases which settle this when a source is collected, keyed
+  // by the source (see OnSourceCollected()).
+  HeapHashMap<WeakMember<AbortSignal>, Member<RecordReplayGCReleaseToken>>
+      record_replay_source_tokens_;
 };
 
 template <>

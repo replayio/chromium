@@ -79,7 +79,7 @@ DOMOrigin* URL::GetDOMOrigin(LocalDOMWindow*) const {
 
 void URL::Trace(Visitor* visitor) const {
   visitor->Trace(search_params_);
-  visitor->Trace(replay_strong_search_params_);
+  visitor->Trace(record_replay_search_params_);
   ScriptWrappable::Trace(visitor);
 }
 
@@ -146,6 +146,7 @@ String URL::CreatePublicURL(ExecutionContext* execution_context,
 }
 
 URLSearchParams* URL::searchParams() {
+  RecordReplayDropReleasedSearchParams();
   if (!search_params_) {
     if (recordreplay::IsRecordingOrReplaying() && !recordreplay::AreAssertsDisabled()) {
       recordreplay::Assert("[RUN-2324-2325] DOMURL::searchParams %s",
@@ -153,12 +154,18 @@ URLSearchParams* URL::searchParams() {
     }
 
     search_params_ = URLSearchParams::Create(Url().Query().ToString(), this);
-    if (recordreplay::IsRecordingOrReplaying("leak-references", "DOMURL::searchParams_")) {
-      replay_strong_search_params_ = search_params_;
-    }
+    record_replay_search_params_.Track(search_params_.Get());
   }
 
   return search_params_.Get();
+}
+
+void URL::RecordReplayDropReleasedSearchParams() {
+  HeapHashSet<WeakMember<URLSearchParams>> released =
+      record_replay_search_params_.TakeReleased();
+  if (search_params_ && released.Contains(search_params_.Get())) {
+    search_params_ = nullptr;
+  }
 }
 
 void URL::Update() {
@@ -166,6 +173,7 @@ void URL::Update() {
 }
 
 void URL::UpdateSearchParams(const String& query_string) {
+  RecordReplayDropReleasedSearchParams();
   if (!search_params_) {
     return;
   }

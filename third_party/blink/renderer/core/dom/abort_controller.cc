@@ -14,6 +14,19 @@
 
 namespace blink {
 
+namespace {
+
+void RecordReplayDetachFromController(AbortSignal* signal) {
+  // The replay keeps the signal alive through a collection the recording's GC
+  // made together with the controller's. The signal's sources then settle
+  // its dependents (see DependentSignalCompositionManager).
+  if (AbortSignal* alive = RecordReplayGCRelease::RecordedAlive(signal)) {
+    alive->DetachFromController();
+  }
+}
+
+}  // namespace
+
 AbortController* AbortController::Create(ScriptState* script_state) {
   return MakeGarbageCollected<AbortController>(
       MakeGarbageCollected<AbortSignal>(ExecutionContext::From(script_state),
@@ -23,15 +36,12 @@ AbortController* AbortController::Create(ScriptState* script_state) {
 AbortController::AbortController(AbortSignal* signal) : signal_(signal) {
   // Replay: collecting the controller settles its signal, after which the
   // signal takes no abort algorithms, so that happens at the GC poll after the
-  // recording's GC collected the controller, on both sides. A signal the
-  // recording collected too is settled when replaying only, where nothing
-  // uses it anymore: the signals composed with it hold it strongly under the
-  // same feature (see AbortSignalCompositionManager).
+  // recording's GC collected the controller, on both sides.
   if (recordreplay::IsRecordingOrReplaying("leak-references",
                                            "AbortController")) {
     record_replay_release_id_ = RecordReplayGCRelease::Track(
         v8::Isolate::TryGetCurrent(), this,
-        BindOnce(&AbortSignal::DetachFromController,
+        BindOnce(&RecordReplayDetachFromController,
                  WrapWeakPersistent(signal)));
   }
 }

@@ -81,6 +81,11 @@ class RecordReplayWeakMembers final
     }
   }
 
+  // Whether the member is tracked or pinned.
+  bool Contains(T* value) const {
+    return tokens_.Contains(value) || strong_.Contains(value);
+  }
+
   // Keeps `values` alive for as long as the member is, on each side.
   template <typename... Ts>
   void Retain(T* value, Ts*... values) {
@@ -124,13 +129,17 @@ class RecordReplayWeakMembers final
   // recording, where the GC already dropped them.
   HeapHashSet<WeakMember<T>> TakeReleased() {
     RecordReplayGCRelease::ForcePoll(v8::Isolate::TryGetCurrent());
-    return std::move(released_);
+    return TakePolled();
   }
 
   bool HasOnReleased() const { return !!on_released_; }
   void SetOnReleased(base::RepeatingClosure on_released) {
     on_released_ = std::move(on_released);
   }
+
+  // Like TakeReleased(), for an owner which just took those of its other
+  // members, whose poll ran these releases too.
+  HeapHashSet<WeakMember<T>> TakePolled() { return std::move(released_); }
 
   void Trace(Visitor* visitor) const {
     visitor->Trace(tokens_);
@@ -389,6 +398,58 @@ class RecordReplayWeakSet {
   }
 
   mutable Set set_;
+  Member<RecordReplayWeakMembers<T>> members_;
+};
+
+// For an owner whose map holds its values weakly, such as a cache which
+// creates a value again when the GC collected the old one. While recording or
+// replaying, an entry leaves the map at the first RecordReplayDropReleased()
+// after the recording's GC collected its value, instead of whenever a GC does,
+// so that both sides create a value again at the same lookups (see
+// RecordReplayWeakMembers). Without recording it does nothing.
+template <typename T>
+class RecordReplayWeakValues {
+  DISALLOW_NEW();
+
+ public:
+  // For a value the map got, in place of `old_value` if that isn't null.
+  void Track(T* value, T* old_value = nullptr) {
+    if (!recordreplay::IsRecordingOrReplaying("leak-references",
+                                              "RecordReplayWeakValues")) {
+      return;
+    }
+    if (!members_) {
+      members_ = MakeGarbageCollected<RecordReplayWeakMembers<T>>();
+    }
+    if (old_value) {
+      members_->Forget(old_value);
+    }
+    // Blink enters each thread's isolate for the thread's lifetime.
+    members_->Track(v8::Isolate::TryGetCurrent(), value);
+  }
+
+  // Returns the values the recording's GC collected which the owner still
+  // has. That is none when recording, where the GC already cleared them.
+  HeapHashSet<WeakMember<T>> TakeReleased() {
+    return members_ ? members_->TakeReleased() : HeapHashSet<WeakMember<T>>();
+  }
+
+  // Erases the entries of `map` whose values the recording's GC collected,
+  // and returns those values for the owner's other weak references to them.
+  template <typename Map>
+  HeapHashSet<WeakMember<T>> RecordReplayDropReleased(Map& map) {
+    HeapHashSet<WeakMember<T>> released = TakeReleased();
+    if (!released.empty()) {
+      map.erase_if([&](const auto& entry) {
+        return released.Contains(entry.value.Get());
+      });
+    }
+    return released;
+  }
+
+  void Trace(Visitor* visitor) const { visitor->Trace(members_); }
+
+ private:
   Member<RecordReplayWeakMembers<T>> members_;
 };
 
