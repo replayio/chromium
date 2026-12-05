@@ -14,6 +14,7 @@
 #include "third_party/blink/renderer/platform/heap/prefinalizer.h"
 #include "third_party/blink/renderer/platform/platform_export.h"
 #include "third_party/blink/renderer/platform/wtf/functional.h"
+#include "third_party/blink/renderer/platform/wtf/hash_map.h"
 #include "v8/include/replayio.h"
 #include "v8/include/v8-isolate.h"
 
@@ -91,12 +92,20 @@ class PLATFORM_EXPORT RecordReplayGCRelease final
   // Drops the release of an object which no longer needs it.
   static void Untrack(int id);
 
+  // Lets the replay's GC collect the object before its release runs, for a
+  // release which no longer needs it alive. Unlike Untrack(), this keeps the
+  // release, so that both sides have the same releases at each GC poll.
+  static void DropKeepAlive(int id);
+
   static void ForcePoll(v8::Isolate* isolate);
 
   explicit RecordReplayGCRelease(v8::Isolate* isolate);
 
   // V8PerIsolateData::UserData:
   void WillBeDestroyed() override;
+
+  // The replay's keep-alives of the releases V8 keeps, by release id.
+  HashMap<int, base::OnceClosure*>& keep_alives() { return keep_alives_; }
 
  private:
   template <typename T>
@@ -121,6 +130,7 @@ class PLATFORM_EXPORT RecordReplayGCRelease final
                           base::OnceClosure keep_alive);
 
   const raw_ptr<v8::Isolate> isolate_;
+  HashMap<int, base::OnceClosure*> keep_alives_;
 };
 
 // Tracks an object whose class has no pre-finalizer or weak callback to call
@@ -156,6 +166,9 @@ class PLATFORM_EXPORT RecordReplayGCReleaseToken final
   // an object which no longer needs it. Where events are unavailable V8 keeps
   // the id, which the poll after the object's collection then forgets.
   void Untrack() { RecordReplayGCRelease::Untrack(release_id_); }
+
+  // See RecordReplayGCRelease::DropKeepAlive().
+  void DropKeepAlive() { RecordReplayGCRelease::DropKeepAlive(release_id_); }
 
   void Dispose() { RecordReplayGCRelease::OnCollected(release_id_); }
   void Trace(Visitor*) const {}

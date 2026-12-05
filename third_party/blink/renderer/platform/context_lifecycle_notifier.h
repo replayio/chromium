@@ -28,13 +28,6 @@ class PLATFORM_EXPORT ContextLifecycleNotifier : public GarbageCollectedMixin {
 
   bool IsContextDestroyed() const;
 
-  // While recording or replaying, the notifier keeps its observers alive, as
-  // the GC removing one from the list would change who is notified on one side
-  // only. This lets the GC collect an observer which nobody removes, so it
-  // does not leak until the context is destroyed. It leaves the list at the GC
-  // poll after the recording's GC collected it (see RecordReplayWeakMembers).
-  void RecordReplayLetCollect(ContextLifecycleObserver* observer);
-
  protected:
   // Should be called by implementers to notify observers when the context is
   // destroyed.
@@ -81,8 +74,9 @@ class PLATFORM_EXPORT ContextLifecycleNotifier : public GarbageCollectedMixin {
   HeapObserverList<ContextLifecycleObserver> observers_;
   bool context_destroyed_ = false;
 
-  // While recording or replaying, keeps the observers alive, except those
-  // RecordReplayLetCollect() tracks.
+  // While recording or replaying, the GC removing an observer from the list
+  // would change who is notified on one side only. Each observer instead
+  // leaves it at the GC poll after the recording's GC collected it.
   Member<RecordReplayWeakMembers<ContextLifecycleObserver>> replay_members_;
 };
 

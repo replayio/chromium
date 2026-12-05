@@ -31,7 +31,7 @@ void ContextLifecycleNotifier::AddContextLifecycleObserver(
       replay_members_ =
           MakeGarbageCollected<RecordReplayWeakMembers<ContextLifecycleObserver>>();
     }
-    replay_members_->Pin(observer);
+    replay_members_->Track(v8::Isolate::TryGetCurrent(), observer);
   }
 }
 
@@ -42,13 +42,6 @@ void ContextLifecycleNotifier::RemoveContextLifecycleObserver(
 
   if (replay_members_) {
     replay_members_->Forget(observer);
-  }
-}
-
-void ContextLifecycleNotifier::RecordReplayLetCollect(
-    ContextLifecycleObserver* observer) {
-  if (replay_members_) {
-    replay_members_->Track(v8::Isolate::TryGetCurrent(), observer);
   }
 }
 
