@@ -88,9 +88,9 @@ V8CSSNumberish* ScrollSnapshotTimeline::duration() {
 
 void ScrollSnapshotTimeline::ResolveTimelineOffsets() const {
   TimelineRange timeline_range = GetTimelineRange();
-  for (Animation* animation : GetAnimations()) {
+  GetAnimations().RecordReplayForEach([&](Animation* animation) {
     animation->ResolveTimelineOffsets(timeline_range);
-  }
+  });
 }
 
 // Scroll-linked animations are initialized with the start time of zero.
@@ -203,9 +203,9 @@ void ScrollSnapshotTimeline::Trace(Visitor* visitor) const {
 }
 
 void ScrollSnapshotTimeline::InvalidateEffectTargetStyle() const {
-  for (Animation* animation : GetAnimations()) {
+  GetAnimations().RecordReplayForEach([](Animation* animation) {
     animation->InvalidateEffectTargetStyle();
-  }
+  });
 }
 
 bool ScrollSnapshotTimeline::UpdateSnapshot() {
@@ -236,7 +236,7 @@ bool ScrollSnapshotTimeline::UpdateSnapshotInternal(bool service_animations) {
     SetHasPendingCompositorUpdate(true);
   }
 
-  const auto& animations = GetAnimations();
+  auto& animations = GetAnimations();
 
   auto should_skip_validation = [service_animations](Animation* animation) {
     // For scroll-driven aimations, we should avoid setting a deferred start
@@ -279,13 +279,13 @@ bool ScrollSnapshotTimeline::UpdateSnapshotInternal(bool service_animations) {
     update_triggers_ = false;
   }
 
-  for (Animation* animation : animations) {
+  animations.RecordReplayForEach([&](Animation* animation) {
     if (should_skip_validation(animation)) {
-      continue;
+      return;
     }
     // Compute deferred start times and update animation timing if required.
     snapshot_changed |= !animation->OnValidateSnapshot(layout_changed);
-  }
+  });
 
   return snapshot_changed;
 }

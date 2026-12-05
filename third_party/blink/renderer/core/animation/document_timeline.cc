@@ -226,8 +226,9 @@ double DocumentTimeline::PlaybackRate() const {
 void DocumentTimeline::InvalidateKeyframeEffects(
     const TreeScope& tree_scope,
     const StyleChangeReasonForTracing& reason) {
-  for (const auto& animation : animations_)
+  animations_.RecordReplayForEach([&](Animation* animation) {
     animation->InvalidateKeyframeEffect(tree_scope, reason);
+  });
 }
 
 cc::AnimationTimeline* DocumentTimeline::EnsureCompositorTimeline() {
