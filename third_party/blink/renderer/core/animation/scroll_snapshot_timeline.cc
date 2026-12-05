@@ -203,9 +203,8 @@ void ScrollSnapshotTimeline::Trace(Visitor* visitor) const {
 }
 
 void ScrollSnapshotTimeline::InvalidateEffectTargetStyle() const {
-  GetAnimations().RecordReplayForEach([](Animation* animation) {
-    animation->InvalidateEffectTargetStyle();
-  });
+  GetAnimations().RecordReplayForEach(
+      [](Animation* animation) { animation->InvalidateEffectTargetStyle(); });
 }
 
 bool ScrollSnapshotTimeline::UpdateSnapshot() {
