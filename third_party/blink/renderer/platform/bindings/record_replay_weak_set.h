@@ -374,15 +374,17 @@ class RecordReplayWeakValues {
     return members_ ? members_->TakeReleased() : HeapHashSet<WeakMember<T>>();
   }
 
-  // Erases the entries of `map` whose values the recording's GC collected.
+  // Erases the entries of `map` whose values the recording's GC collected,
+  // and returns those values for the owner's other weak references to them.
   template <typename Map>
-  void RecordReplayDropReleased(Map& map) {
+  HeapHashSet<WeakMember<T>> RecordReplayDropReleased(Map& map) {
     HeapHashSet<WeakMember<T>> released = TakeReleased();
     if (!released.empty()) {
       map.erase_if([&](const auto& entry) {
         return released.Contains(entry.value.Get());
       });
     }
+    return released;
   }
 
   void Trace(Visitor* visitor) const { visitor->Trace(members_); }
