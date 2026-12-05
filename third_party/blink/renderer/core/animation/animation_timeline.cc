@@ -214,9 +214,8 @@ void AnimationTimeline::MarkAnimationsCompositorPending(bool source_changed) {
                      : Animation::CompositorPendingReason::kPendingUpdate;
   recordreplay::Assert("[RUN-1641] AnimationTimeline::MarkAnimationsCompositorPending %d", RecordReplayId());
 
-  animations_.RecordReplayForEach([&](Animation* animation) {
-    animation->SetCompositorPending(reason);
-  });
+  animations_.RecordReplayForEach(
+      [&](Animation* animation) { animation->SetCompositorPending(reason); });
 
   recordreplay::Assert("[RUN-1641] AnimationTimeline::MarkAnimationsCompositorPending Done");
 }
