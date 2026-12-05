@@ -2689,14 +2689,16 @@ void Document::UpdateStyleAndLayoutTree() {
   UpdateStyleAndLayoutTree(upgrade);
 }
 
-// Replay code can run inside a style recalc or layout, such as a pause's
-// evaluation at the bookmark of an image request that the recalc starts. It
-// can't update style or layout there without re-entering that update, so it
-// reads what the page computed last. Page code never runs there.
+// Replay code and diverged code can still run inside a style recalc or layout,
+// such as a pause the driver serves in place because waiting for the update to
+// finish crashed before. They can't update style or layout there without
+// re-entering that update, so they read what the page computed so far.
+// Replayed page code never runs there.
 static bool RecordReplayInLifecycleUpdate(const Document& document) {
   return (document.InStyleRecalc() ||
           !document.Lifecycle().StateAllowsTreeMutations()) &&
-         recordreplay::IsInReplayCode();
+         (recordreplay::IsInReplayCode() ||
+          recordreplay::HasDivergedFromRecording());
 }
 
 void Document::UpdateStyleAndLayoutTree(LayoutUpgrade& upgrade) {
@@ -2708,6 +2710,8 @@ void Document::UpdateStyleAndLayoutTree(LayoutUpgrade& upgrade) {
     return;
   }
 
+  // A pause whose point is inside this update is served once it finishes.
+  recordreplay::AutoPauseUnsafeRegion pause_unsafe_region;
   ScriptForbiddenScope forbid_script;
 
   if (HTMLFrameOwnerElement* owner = LocalOwner()) {
@@ -3225,16 +3229,11 @@ void Document::UpdateStyleAndLayout(DocumentUpdateReason reason) {
   // recording and lays out whenever it needs to, as repaints do, even for a
   // command that allows no side effects: a later read in the pause would lay
   // the page out the same way, so it can't tell, and the command sees the page
-  // as it is at the pause instead of its last layout. Getters that lay out are
-  // read there only in a pause ([ReplayPreviewable=Diverged]), so reaching this
-  // means one was missed, and it reads stale layout.
+  // as it is at the pause instead of its last layout.
   if (!recordreplay::HasDivergedFromRecording() &&
       (!recordreplay::AllowSideEffects() ||
-       recordreplay::AreEventsDisallowed())) {
-    recordreplay::Warning("LayoutForReplayWorkSkipped",
-                          {{"reason", static_cast<int64_t>(reason)}});
+       recordreplay::AreEventsDisallowed()))
     return;
-  }
 
   bool is_potentially_clean =
       (Lifecycle().GetState() >= DocumentLifecycle::kLayoutClean) &&
@@ -3243,6 +3242,8 @@ void Document::UpdateStyleAndLayout(DocumentUpdateReason reason) {
   if (reason != DocumentUpdateReason::kBeginMainFrame && frame_view)
     frame_view->WillStartForcedLayout(reason, is_potentially_clean);
 
+  // A pause whose point is inside this update is served once it finishes.
+  recordreplay::AutoPauseUnsafeRegion pause_unsafe_region;
   ScriptForbiddenScope forbid_script;
 
   DCHECK(!frame_view || !frame_view->IsInPerformLayout())
