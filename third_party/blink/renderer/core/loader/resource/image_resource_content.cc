@@ -140,6 +140,7 @@ void ImageResourceContent::Trace(Visitor* visitor) const {
   visitor->Trace(info_);
   visitor->Trace(observers_);
   visitor->Trace(finished_observers_);
+  visitor->Trace(record_replay_svg_image_token_);
   ImageObserver::Trace(visitor);
   MediaTiming::Trace(visitor);
 }
@@ -437,15 +438,114 @@ scoped_refptr<Image> ImageResourceContent::CreateImage(bool is_multipart) {
     has_device_pixel_ratio_header_value_ = false;
   }
   if (response.MimeType() == "image/svg+xml") {
-    return SVGImage::Create(this, is_multipart);
+    scoped_refptr<SVGImage> image = SVGImage::Create(this, is_multipart);
+    RecordReplayTrackSVGImage(image);
+    return image;
   }
   return BitmapImage::Create(this, is_multipart);
+}
+
+// Reports the collection of a content with an SVG image while recording.
+class ImageResourceContent::RecordReplaySVGImageToken final
+    : public GarbageCollected<RecordReplaySVGImageToken> {
+  USING_PRE_FINALIZER(RecordReplaySVGImageToken, Dispose);
+
+ public:
+  explicit RecordReplaySVGImageToken(ImageResourceContent* content)
+      : content_(content) {}
+
+  void SetReleaseId(int release_id) { release_id_ = release_id; }
+
+  // For a content which no longer has the image, or whose release ran.
+  void Detach(bool untrack) {
+    if (untrack) {
+      RecordReplayGCRelease::Untrack(release_id_);
+    }
+    release_id_ = 0;
+    content_ = nullptr;
+  }
+
+  // The content dies with the token. Sweeping it drops its reference to the
+  // image later, at a point which doesn't replay, so the token drops it now,
+  // and the release has the last one.
+  void Dispose() {
+    if (RecordReplayGCRelease::OnCollected(release_id_) && content_) {
+      content_->image_ = nullptr;
+    }
+  }
+
+  void Trace(Visitor*) const {}
+
+ private:
+  int release_id_ = 0;
+  // Untraced, as the token dies with the content, and Detach() clears it
+  // before the content outlives it.
+  UntracedMember<ImageResourceContent> content_;
+};
+
+// An SVG image refers back to its content, so while recording or replaying,
+// the GC collecting the content destroys the image at a point which doesn't
+// replay. Its page then stays in Page::AllPages() and stops scheduling
+// animations, at a different point on each side. So the release holds the
+// image instead, and destroys it at the GC poll after the recording's GC
+// collected the content, on both sides. The replay keeps the content alive
+// until then, and the release clears its image too.
+//
+// Until the release runs, when recording, the image no longer has an observer,
+// while the replay's still has the content.
+void ImageResourceContent::RecordReplayTrackSVGImage(
+    scoped_refptr<SVGImage> image) {
+  RecordReplayUntrackSVGImage();
+  if (!recordreplay::IsRecordingOrReplaying("leak-references", "SVGImage")) {
+    return;
+  }
+  auto* token = MakeGarbageCollected<RecordReplaySVGImageToken>(this);
+  int release_id = RecordReplayGCRelease::Track(
+      v8::Isolate::TryGetCurrent(), this,
+      blink::BindOnce(&ImageResourceContent::RecordReplayReleaseSVGImage,
+                      scoped_refptr<Image>(image), WrapWeakPersistent(this),
+                      WrapWeakPersistent(token)));
+  // Otherwise the image keeps the content alive, as it can't be released.
+  if (release_id) {
+    token->SetReleaseId(release_id);
+    record_replay_svg_image_token_ = token;
+    image->RecordReplayUnpinObserver();
+  }
+}
+
+void ImageResourceContent::RecordReplayUntrackSVGImage() {
+  if (record_replay_svg_image_token_) {
+    record_replay_svg_image_token_->Detach(/*untrack=*/true);
+    record_replay_svg_image_token_ = nullptr;
+  }
+}
+
+// static
+void ImageResourceContent::RecordReplayReleaseSVGImage(
+    scoped_refptr<Image> image,
+    ImageResourceContent* content,
+    RecordReplaySVGImageToken* token) {
+  // Only the replay finds the content and its token.
+  if (token) {
+    token->Detach(/*untrack=*/false);
+  }
+  if (content) {
+    content->record_replay_svg_image_token_ = nullptr;
+    content->ClearImage();
+  }
+  // `image` is destroyed with the release.
 }
 
 void ImageResourceContent::ClearImage() {
   if (!image_)
     return;
 
+  if (recordreplay::IsRecordingOrReplaying()) {
+    RecordReplayUntrackSVGImage();
+    if (auto* svg_image = DynamicTo<SVGImage>(image_.get())) {
+      svg_image->RecordReplayUnpinObserver();
+    }
+  }
   // If our Image has an observer, it's always us so we need to clear the back
   // pointer before dropping our reference.
   image_->ClearImageObserver();
