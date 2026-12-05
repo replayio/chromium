@@ -106,8 +106,12 @@ class RecordReplayWeakMembers final
 
   // Leaves the releases to run as usual, as some of these members are
   // collected when recording but not when replaying, and untracking a release
-  // changes the GC polls on one side only.
+  // changes the GC polls on one side only. Their releases then do nothing, so
+  // the replay no longer keeps the members alive for them.
   void Clear() {
+    for (auto& entry : tokens_) {
+      entry.value->DropKeepAlive();
+    }
     tokens_.clear();
     strong_.clear();
     released_.clear();

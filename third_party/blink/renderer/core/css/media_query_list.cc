@@ -44,11 +44,6 @@ MediaQueryList::MediaQueryList(ExecutionContext* context,
       matches_(false) {
   matcher_->AddMediaQueryList(this);
   UpdateMatches();
-  if (!context) {
-    return;
-  }
-  // A list never leaves its context's observers.
-  context->RecordReplayLetCollect(this);
 }
 
 MediaQueryList::~MediaQueryList() = default;

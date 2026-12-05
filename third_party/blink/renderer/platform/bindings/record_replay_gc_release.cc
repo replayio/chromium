@@ -23,6 +23,21 @@ class Release final : public v8::replayio::ReplayGCRelease {
         release_(std::move(release)),
         keep_alive_(std::move(keep_alive)) {}
 
+  ~Release() override {
+    if (owner_) {
+      owner_->keep_alives().erase(id_);
+    }
+  }
+
+  // Lets RecordReplayGCRelease::DropKeepAlive() find the keep-alive.
+  void Register(RecordReplayGCRelease* owner, int id) {
+    if (keep_alive_) {
+      owner_ = owner;
+      id_ = id;
+      owner->keep_alives().Set(id, &keep_alive_);
+    }
+  }
+
   void Unlink() override { RunWithoutGC(std::move(unlink_)); }
   void Run() override { RunWithoutGC(std::move(release_)); }
 
@@ -40,6 +55,8 @@ class Release final : public v8::replayio::ReplayGCRelease {
   base::OnceClosure release_;
   // When replaying: keeps the object alive until this is deleted.
   base::OnceClosure keep_alive_;
+  WeakPersistent<RecordReplayGCRelease> owner_;
+  int id_ = 0;
 };
 
 }  // namespace
@@ -59,15 +76,21 @@ int RecordReplayGCRelease::TrackRelease(v8::Isolate* isolate,
   if (!data) {
     return 0;
   }
-  int id = v8::replayio::TrackReplayGCRelease(
-      isolate,
-      std::make_unique<Release>(std::move(unlink), std::move(release),
-                                std::move(keep_alive)),
-      "RecordReplayGCRelease");
-  if (id && !data->GetUserData(kKey)) {
-    data->SetUserData(kKey,
-                      MakeGarbageCollected<RecordReplayGCRelease>(isolate));
+  auto owned = std::make_unique<Release>(
+      std::move(unlink), std::move(release), std::move(keep_alive));
+  Release* tracked = owned.get();
+  int id = v8::replayio::TrackReplayGCRelease(isolate, std::move(owned),
+                                              "RecordReplayGCRelease");
+  // V8 deleted the release when it returned no id.
+  if (!id) {
+    return 0;
   }
+  auto* owner = static_cast<RecordReplayGCRelease*>(data->GetUserData(kKey));
+  if (!owner) {
+    owner = MakeGarbageCollected<RecordReplayGCRelease>(isolate);
+    data->SetUserData(kKey, owner);
+  }
+  tracked->Register(owner, id);
   return id;
 }
 
@@ -86,6 +109,24 @@ bool RecordReplayGCRelease::OnCollected(int id) {
 void RecordReplayGCRelease::Untrack(int id) {
   if (v8::Isolate* isolate = v8::Isolate::TryGetCurrent()) {
     v8::replayio::UntrackReplayGCRelease(isolate, id);
+  }
+}
+
+// static
+void RecordReplayGCRelease::DropKeepAlive(int id) {
+  v8::Isolate* isolate = v8::Isolate::TryGetCurrent();
+  V8PerIsolateData* data = isolate ? V8PerIsolateData::From(isolate) : nullptr;
+  auto* owner = data ? static_cast<RecordReplayGCRelease*>(
+                           data->GetUserData(kKey))
+                     : nullptr;
+  if (!id || !owner) {
+    return;
+  }
+  auto it = owner->keep_alives_.find(id);
+  if (it != owner->keep_alives_.end()) {
+    base::OnceClosure* keep_alive = it->value;
+    owner->keep_alives_.erase(it);
+    keep_alive->Reset();
   }
 }
 

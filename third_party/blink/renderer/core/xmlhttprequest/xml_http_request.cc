@@ -291,9 +291,6 @@ XMLHttpRequest::XMLHttpRequest(ExecutionContext* context,
                                                 context->GetAgentClusterID())
                                           : nullptr) {
   recordreplay::RegisterPointer("XMLHttpRequest", this);
-  // A request never leaves its context's observers, and would otherwise keep
-  // its response alive until the context is destroyed.
-  context->RecordReplayLetCollect(this);
 }
 
 XMLHttpRequest::~XMLHttpRequest() {
