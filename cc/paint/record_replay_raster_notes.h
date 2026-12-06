@@ -41,8 +41,8 @@ CC_PAINT_EXPORT bool RecordReplayEventFreeRaster();
 
 // The decoded images and paint worklet records a raster asks for, taken from
 // another image provider ahead of the raster, and handed out to the raster in
-// place of that provider. The decode cache's locks on them are released when
-// this is destroyed.
+// place of that provider. The decode cache's locks on them are released by
+// ReleaseDecodeCache().
 class CC_PAINT_EXPORT RecordReplayPrefetchedImageProvider
     : public ImageProvider {
  public:
@@ -94,9 +94,10 @@ class CC_PAINT_EXPORT RecordReplayRasterNote {
   virtual void RasterInto(void* memory, size_t stride) = 0;
 };
 
-// Notes are keyed by the tile's shared image. Setting one returns the note it
-// replaces, for the caller to destroy with recorded events allowed, and
-// forgetting one destroys it so, on the compositor thread in both modes.
+// Notes are keyed by the tile's shared image. Notes are destroyed with
+// recorded events allowed, on the compositor thread in both modes: forgetting
+// one, which callers do there, destroys it, and setting one returns the note it
+// replaces for the caller to destroy there.
 CC_PAINT_EXPORT std::unique_ptr<RecordReplayRasterNote>
 RecordReplaySetRasterNote(
     const gpu::Mailbox& mailbox,

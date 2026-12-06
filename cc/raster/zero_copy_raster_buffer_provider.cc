@@ -325,7 +325,10 @@ bool ZeroCopyRasterBufferProvider::CanPartialRasterIntoProvidedResource()
     const {
   // [RecordReplay] Event-free raster rasters tiles in full, so the images
   // whose decodes and animation frames tiles prepare are the ones it draws.
-  return !(is_software_ && RecordReplayEventFreeRaster());
+  if (is_software_ && RecordReplayEventFreeRaster()) {
+    return false;
+  }
+  return true;
 }
 
 bool ZeroCopyRasterBufferProvider::IsResourceReadyToDraw(

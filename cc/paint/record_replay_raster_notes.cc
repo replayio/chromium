@@ -183,7 +183,11 @@ RecordReplayPrefetchingImageProvider::GetRasterContent(
 namespace {
 
 struct RasterNotes {
-  // Isn't ordered: what it guards never reaches recorded state.
+  // Isn't ordered: what it guards never reaches recorded state. A replay holds
+  // it while it rasters a note, so a raster worker setting a note waits for
+  // that raster, which can take ordered locks with events disallowed
+  // (see OrderedLock in the recorder for when that can wait on a recorded
+  // thread).
   base::Lock lock;
   std::map<gpu::Mailbox, std::unique_ptr<RecordReplayRasterNote>> notes
       GUARDED_BY(lock);
