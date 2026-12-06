@@ -6,7 +6,9 @@
 #define THIRD_PARTY_BLINK_RENDERER_CORE_WORKERS_WORKLET_MODULE_RESPONSES_MAP_H_
 
 #include <optional>
+#include <utility>
 #include <variant>
+#include <vector>
 
 #include "base/synchronization/lock.h"
 #include "base/task/single_thread_task_runner.h"
@@ -115,6 +117,11 @@ class CORE_EXPORT WorkletModuleResponsesMap final
     void SetError(WorkletModuleError error);
 
    private:
+    using ClientAndTaskRunner =
+        std::pair<CrossThreadPersistent<ModuleScriptFetcher::Client>,
+                  scoped_refptr<base::SingleThreadTaskRunner>>;
+    std::vector<ClientAndTaskRunner> OrderedClients();
+
     State state_ = State::kFetching;
     std::optional<std::variant<ModuleScriptCreationParams, WorkletModuleError>>
         params_or_error_;
