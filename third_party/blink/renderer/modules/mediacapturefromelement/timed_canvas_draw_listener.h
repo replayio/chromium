@@ -29,6 +29,9 @@ class TimedCanvasDrawListener final : public OnRequestCanvasDrawListener {
                                          ExecutionContext*);
   void Trace(Visitor*) const override;
 
+ protected:
+  void RecordReplayStop() override;
+
  private:
   // Implementation of TimerFiredFunction.
   void RequestFrameTimerFired(TimerBase*);

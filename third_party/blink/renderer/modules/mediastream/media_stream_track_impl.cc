@@ -306,12 +306,8 @@ MediaStreamTrackImpl::MediaStreamTrackImpl(
     EnsureFeatureHandleForScheduler();
   }
 
-  if ((ready_state_ != MediaStreamSource::kReadyStateEnded ||
-       component_->GetReadyState() != MediaStreamSource::kReadyStateEnded) &&
-      recordreplay::IsRecordingOrReplaying("leak-references",
-                                           "MediaStreamTrackImpl") &&
-      !component_->RecordReplayStopsWhenCollected()) {
-    replay_strong_self_ = this;
+  if (!component_->RecordReplayStopsWhenCollected()) {
+    RecordReplayPinWhileLive();
   }
   const std::optional<const MediaStreamDevice> source_device = device();
   if (source_device && source_device->display_media_info) {
@@ -326,6 +322,15 @@ MediaStreamTrackImpl::MediaStreamTrackImpl(
 }
 
 MediaStreamTrackImpl::~MediaStreamTrackImpl() = default;
+
+void MediaStreamTrackImpl::RecordReplayPinWhileLive() {
+  if ((ready_state_ != MediaStreamSource::kReadyStateEnded ||
+       component_->GetReadyState() != MediaStreamSource::kReadyStateEnded) &&
+      recordreplay::IsRecordingOrReplaying("leak-references",
+                                           "MediaStreamTrackImpl")) {
+    replay_strong_self_ = this;
+  }
+}
 
 String MediaStreamTrackImpl::kind() const {
   DEFINE_THREAD_SAFE_STATIC_LOCAL(String, audio_kind, ("audio"));
