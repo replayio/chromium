@@ -19,32 +19,50 @@ namespace cc {
 
 bool RecordReplayEventFreeRaster() {
   // A replay reads the recorded environment, so it agrees with its recording.
-  static const bool requested = !!getenv("RECORD_REPLAY_EVENT_FREE_RASTER");
-  return requested && recordreplay::IsRecordingOrReplaying();
+  // A replay rasters notes in its in-process draw, so it needs that draw to
+  // run with recorded events disallowed too.
+  static const bool enabled =
+      !!getenv("RECORD_REPLAY_EVENT_FREE_RASTER") &&
+      recordreplay::IsRecordingOrReplaying("event-free-draw");
+  return enabled;
 }
 
 struct RecordReplayPrefetchedImageProvider::Entry {
   explicit Entry(const DrawImage& draw_image)
-      : frame_key(draw_image.frame_key()),
+      : stable_id(draw_image.paint_image().stable_id()),
+        frame_key(FrameKeyOf(draw_image)),
         src_rect(draw_image.src_rect()),
         scale(draw_image.scale()),
         filter_quality(draw_image.filter_quality()),
         use_dark_mode(draw_image.use_dark_mode()) {}
 
-  PaintImage::FrameKey frame_key;
+  // A paint worklet's image has no frame key.
+  static std::optional<PaintImage::FrameKey> FrameKeyOf(
+      const DrawImage& draw_image) {
+    if (draw_image.paint_image().IsPaintWorklet()) {
+      return std::nullopt;
+    }
+    return draw_image.frame_key();
+  }
+
+  PaintImage::Id stable_id;
+  std::optional<PaintImage::FrameKey> frame_key;
   SkIRect src_rect;
   SkSize scale;
   PaintFlags::FilterQuality filter_quality;
   bool use_dark_mode;
 
-  // Holds the decode cache's lock on the image until DetachFromDecodeCache().
+  // Holds the decode cache's lock on the image until ReleaseDecodeCache().
   ScopedResult source_result;
   std::optional<DecodedDrawImage> image;
+  // A replay's own copy of |image|, made with recorded events disallowed.
+  std::optional<DecodedDrawImage> copy;
   std::optional<PaintRecord> record;
   bool handed_out = false;
 
   bool Matches(const DrawImage& draw_image) const {
-    return frame_key == draw_image.frame_key() &&
+    return stable_id == draw_image.paint_image().stable_id() &&
+           frame_key == FrameKeyOf(draw_image) &&
            src_rect == draw_image.src_rect() &&
            scale == draw_image.scale() &&
            filter_quality == draw_image.filter_quality() &&
@@ -53,8 +71,6 @@ struct RecordReplayPrefetchedImageProvider::Entry {
 };
 
 RecordReplayPrefetchedImageProvider::RecordReplayPrefetchedImageProvider() =
-    default;
-RecordReplayPrefetchedImageProvider::~RecordReplayPrefetchedImageProvider() =
     default;
 
 void RecordReplayPrefetchedImageProvider::Prefetch(
@@ -70,34 +86,50 @@ void RecordReplayPrefetchedImageProvider::Prefetch(
   entries_.push_back(std::move(entry));
 }
 
-void RecordReplayPrefetchedImageProvider::DetachFromDecodeCache() {
-  // Copies are made in an isolated draw: they are a replay's own memory and
-  // Skia work, which a recording never does.
-  {
-    RecordReplayScopedIsolatedDraw isolated("RecordReplayDetachRasterImages");
-    for (auto& entry : entries_) {
-      if (!entry->image || !entry->image->image()) {
-        continue;
-      }
-      const DecodedDrawImage& decoded = *entry->image;
-      SkPixmap pixmap;
-      sk_sp<SkImage> copy;
-      if (decoded.image()->peekPixels(&pixmap)) {
-        copy = SkImages::RasterFromPixmapCopy(pixmap);
-      } else {
-        copy = decoded.image()->makeRasterImage(nullptr);
-      }
-      entry->image = DecodedDrawImage(
-          std::move(copy), decoded.gainmap_image(),
-          decoded.dark_mode_color_filter(), decoded.src_rect_offset(),
-          decoded.scale_adjustment(), decoded.filter_quality(),
-          decoded.is_budgeted());
-    }
+RecordReplayPrefetchedImageProvider::~RecordReplayPrefetchedImageProvider() {
+  // Copies are a replay's own memory and Skia objects.
+  bool has_copies = false;
+  for (auto& entry : entries_) {
+    has_copies |= entry->copy.has_value();
   }
-  // The cache's locks are dropped with events allowed, where a recording that
-  // rastered drops them too.
+  if (has_copies && !SkRecordReplayInIsolatedDraw()) {
+    RecordReplayScopedIsolatedDraw isolated("RecordReplayDropRasterImages");
+    entries_.clear();
+  }
+}
+
+static sk_sp<SkImage> RecordReplayCopyImage(const sk_sp<SkImage>& image) {
+  if (!image) {
+    return nullptr;
+  }
+  SkPixmap pixmap;
+  if (image->peekPixels(&pixmap)) {
+    return SkImages::RasterFromPixmapCopy(pixmap);
+  }
+  return image->makeRasterImage(nullptr);
+}
+
+void RecordReplayPrefetchedImageProvider::CopyDecodedImages() {
+  RecordReplayScopedIsolatedDraw isolated("RecordReplayCopyRasterImages");
+  for (auto& entry : entries_) {
+    if (!entry->image || !entry->image->image()) {
+      continue;
+    }
+    // The gainmap's pixels are in the decode cache's memory too.
+    const DecodedDrawImage& decoded = *entry->image;
+    entry->copy = DecodedDrawImage(
+        RecordReplayCopyImage(decoded.image()),
+        RecordReplayCopyImage(decoded.gainmap_image()),
+        decoded.dark_mode_color_filter(), decoded.src_rect_offset(),
+        decoded.scale_adjustment(), decoded.filter_quality(),
+        decoded.is_budgeted());
+  }
+}
+
+void RecordReplayPrefetchedImageProvider::ReleaseDecodeCache() {
   for (auto& entry : entries_) {
     entry->source_result = ScopedResult();
+    entry->image.reset();
   }
 }
 
@@ -124,6 +156,9 @@ RecordReplayPrefetchedImageProvider::GetRasterContent(
   if (found->record) {
     return ScopedResult(found->record);
   }
+  if (found->copy) {
+    return ScopedResult(*found->copy);
+  }
   if (found->image) {
     return ScopedResult(*found->image);
   }
@@ -149,14 +184,10 @@ RecordReplayPrefetchingImageProvider::GetRasterContent(
 namespace {
 
 struct RasterNotes {
-  // Taken when replaying only, with recorded events disallowed, so it isn't
-  // ordered.
+  // Isn't ordered: what it guards never reaches recorded state.
   base::Lock lock;
-  struct Note {
-    std::unique_ptr<RecordReplayRasterNote> note;
-    bool rastered = false;
-  };
-  std::map<gpu::Mailbox, Note> notes GUARDED_BY(lock);
+  std::map<gpu::Mailbox, std::unique_ptr<RecordReplayRasterNote>> notes
+      GUARDED_BY(lock);
 };
 
 RasterNotes& GetRasterNotes() {
@@ -171,10 +202,9 @@ void RecordReplaySetRasterNote(const gpu::Mailbox& mailbox,
   std::unique_ptr<RecordReplayRasterNote> replaced;
   RasterNotes& notes = GetRasterNotes();
   base::AutoLock lock(notes.lock);
-  RasterNotes::Note& entry = notes.notes[mailbox];
-  replaced = std::move(entry.note);
-  entry.note = std::move(note);
-  entry.rastered = false;
+  std::unique_ptr<RecordReplayRasterNote>& entry = notes.notes[mailbox];
+  replaced = std::move(entry);
+  entry = std::move(note);
 }
 
 void RecordReplayForgetRasterNote(const gpu::Mailbox& mailbox) {
@@ -183,7 +213,7 @@ void RecordReplayForgetRasterNote(const gpu::Mailbox& mailbox) {
   base::AutoLock lock(notes.lock);
   auto it = notes.notes.find(mailbox);
   if (it != notes.notes.end()) {
-    forgotten = std::move(it->second.note);
+    forgotten = std::move(it->second);
     notes.notes.erase(it);
   }
 }
@@ -194,11 +224,9 @@ void RecordReplayRasterNoteInto(const gpu::Mailbox& mailbox,
   RasterNotes& notes = GetRasterNotes();
   base::AutoLock lock(notes.lock);
   auto it = notes.notes.find(mailbox);
-  if (it == notes.notes.end() || it->second.rastered || !it->second.note) {
-    return;
+  if (it != notes.notes.end() && it->second->NeedsRaster()) {
+    it->second->RasterInto(memory, stride);
   }
-  it->second.note->RasterInto(memory, stride);
-  it->second.rastered = true;
 }
 
 }  // namespace cc

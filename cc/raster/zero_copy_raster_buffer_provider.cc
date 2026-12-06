@@ -38,12 +38,15 @@ namespace {
 
 constexpr static auto kBufferUsage = gfx::BufferUsage::GPU_READ_CPU_READ_WRITE;
 
-// A tile's raster, kept by a replay to be done when a draw first reads the
-// tile. The tile is rastered in full: cc rasters part of a tile only over its
-// previous content, and invalidates everything that changed, so the newest
-// raster source has all the tile shows.
+// A tile's raster source, which both modes keep until the tile is rastered
+// again or destroyed, and, for a replay that skipped the raster, what else it
+// needs to raster the tile in full.
 class RecordReplayTileRasterNote : public RecordReplayRasterNote {
  public:
+  explicit RecordReplayTileRasterNote(
+      scoped_refptr<const RasterSource> raster_source)
+      : raster_source_(std::move(raster_source)) {}
+
   RecordReplayTileRasterNote(
       scoped_refptr<const RasterSource> raster_source,
       viz::SharedImageFormat format,
@@ -68,6 +71,8 @@ class RecordReplayTileRasterNote : public RecordReplayRasterNote {
     playback_settings_.raster_inducing_scroll_offsets = nullptr;
   }
 
+  bool NeedsRaster() const override { return !!images_; }
+
   void RasterInto(void* memory, size_t stride) override {
     RasterSource::PlaybackSettings settings = playback_settings_;
     settings.image_provider = images_.get();
@@ -78,6 +83,7 @@ class RecordReplayTileRasterNote : public RecordReplayRasterNote {
         memory, format_, size_, stride, raster_source_.get(),
         raster_full_rect_, raster_full_rect_, transform_, color_space_,
         settings);
+    images_.reset();
   }
 
  private:
@@ -99,9 +105,9 @@ void ZeroCopyRasterBufferImpl::RecordReplayEventFreePlayback(
     size_t stride,
     const RasterSource* raster_source,
     const gfx::Rect& raster_full_rect,
-    const gfx::Rect& playback_rect,
     const gfx::AxisTransform2d& transform,
     const RasterSource::PlaybackSettings& playback_settings) {
+  const gpu::Mailbox mailbox = backing_->shared_image()->mailbox();
   const viz::SharedImageFormat format = backing_->shared_image()->format();
   const gfx::Size size = backing_->shared_image()->size();
   const gfx::ColorSpace color_space = backing_->shared_image()->color_space();
@@ -117,38 +123,35 @@ void ZeroCopyRasterBufferImpl::RecordReplayEventFreePlayback(
     SkNoDrawCanvas canvas(size.width(), size.height());
     raster_source->PlaybackToCanvas(
         &canvas, raster_source->GetContentSize(transform.scale()),
-        raster_full_rect, playback_rect, transform, walk_settings);
+        raster_full_rect, raster_full_rect, transform, walk_settings);
   }
 
+  std::unique_ptr<RecordReplayTileRasterNote> note;
   if (recordreplay::IsReplaying() &&
       !recordreplay::HasDivergedFromRecording()) {
-    images->DetachFromDecodeCache();
-    RecordReplayScopedIsolatedDraw isolated("RecordReplaySetRasterNote");
-    RecordReplaySetRasterNote(
-        backing_->shared_image()->mailbox(),
-        std::make_unique<RecordReplayTileRasterNote>(
-            base::WrapRefCounted(raster_source), format, size,
-            raster_full_rect, transform, color_space, playback_settings,
-            std::move(images)));
-    return;
-  }
-
-  {
-    RecordReplayScopedIsolatedDraw isolated("RecordReplayEventFreeRaster");
-    if (recordreplay::IsReplaying()) {
-      // A diverged replay rasters for real, over what a note would raster.
-      RecordReplayForgetRasterNote(backing_->shared_image()->mailbox());
+    images->CopyDecodedImages();
+    images->ReleaseDecodeCache();
+    note = std::make_unique<RecordReplayTileRasterNote>(
+        base::WrapRefCounted(raster_source), format, size, raster_full_rect,
+        transform, color_space, playback_settings, std::move(images));
+  } else {
+    {
+      RecordReplayScopedIsolatedDraw isolated("RecordReplayEventFreeRaster");
+      RasterSource::PlaybackSettings settings = playback_settings;
+      settings.image_provider = images.get();
+      RasterBufferProvider::PlaybackToMemory(memory, format, size, stride,
+                                             raster_source, raster_full_rect,
+                                             raster_full_rect, transform,
+                                             color_space, settings);
     }
-    RasterSource::PlaybackSettings settings = playback_settings;
-    settings.image_provider = images.get();
-    RasterBufferProvider::PlaybackToMemory(memory, format, size, stride,
-                                           raster_source, raster_full_rect,
-                                           playback_rect, transform,
-                                           color_space, settings);
+    images->ReleaseDecodeCache();
+    images.reset();
+    note = std::make_unique<RecordReplayTileRasterNote>(
+        base::WrapRefCounted(raster_source));
   }
-  // The decode cache's locks are released here, with events allowed, as a
-  // replay that skipped the raster releases them.
-  images.reset();
+  // The note this replaces, and with it maybe the last reference to a raster
+  // source, is dropped here in both modes, with recorded events allowed.
+  RecordReplaySetRasterNote(mailbox, std::move(note));
 }
 
 ZeroCopyRasterBufferImpl::ZeroCopyRasterBufferImpl(
@@ -195,6 +198,9 @@ ZeroCopyRasterBufferImpl::~ZeroCopyRasterBufferImpl() {
 
   // Drop the SharedImage if it was not possible to map it.
   if (failed_to_map_shared_image_) {
+    if (is_software_ && RecordReplayEventFreeRaster()) {
+      RecordReplayForgetRasterNote(backing_->shared_image()->mailbox());
+    }
     backing_->shared_image()->UpdateDestructionSyncToken(gpu::SyncToken());
     backing_->clear_shared_image();
   }
@@ -270,7 +276,7 @@ void ZeroCopyRasterBufferImpl::Playback(
   if (is_software_ && RecordReplayEventFreeRaster()) {
     RecordReplayEventFreePlayback(mapping->GetMemoryForPlane(0).data(),
                                   mapping->Stride(0), raster_source,
-                                  raster_full_rect, playback_rect, transform,
+                                  raster_full_rect, transform,
                                   playback_settings);
     return;
   }

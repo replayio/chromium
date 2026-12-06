@@ -61,7 +61,6 @@ class ZeroCopyRasterBufferImpl : public RasterBuffer {
       size_t stride,
       const RasterSource* raster_source,
       const gfx::Rect& raster_full_rect,
-      const gfx::Rect& playback_rect,
       const gfx::AxisTransform2d& transform,
       const RasterSource::PlaybackSettings& playback_settings);
 
