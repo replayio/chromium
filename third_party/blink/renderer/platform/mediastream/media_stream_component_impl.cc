@@ -96,7 +96,7 @@ MediaStreamComponentImpl::MediaStreamComponentImpl(
         base::MakeRefCounted<RecordReplayDisposedTrack>();
     record_replay_dispose_id_ = RecordReplayGCRelease::Track(
         v8::Isolate::TryGetCurrent(), this,
-        BindOnce(&MediaStreamComponentImpl::RecordReplayDispose,
+        blink::BindOnce(&MediaStreamComponentImpl::RecordReplayDispose,
                  record_replay_disposed_track_, WrapPersistent(source),
                  WrapWeakPersistent(this)));
   }
