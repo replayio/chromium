@@ -455,7 +455,9 @@ bool PopulateSkBitmapWithResource(SkBitmap* sk_bitmap, viz::ResourceId resource_
   }
   // With event-free raster, a replay rasters the tile when a draw first reads
   // it.
-  cc::RecordReplayRasterNoteInto(image->mailbox(), memory.data(), stride);
+  if (cc::RecordReplayEventFreeRaster()) {
+    cc::RecordReplayRasterNoteInto(image->mailbox(), memory.data(), stride);
+  }
   bool installed = sk_bitmap->installPixels(info, memory.data(), stride);
   gCurrentMappings->push_back(std::move(mapping));
   return installed;

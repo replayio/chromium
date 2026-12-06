@@ -149,7 +149,6 @@ RecordReplayPrefetchedImageProvider::GetRasterContent(
     }
   }
   if (!found) {
-    misses_++;
     return ScopedResult();
   }
   found->handed_out = true;
@@ -197,14 +196,15 @@ RasterNotes& GetRasterNotes() {
 
 }  // namespace
 
-void RecordReplaySetRasterNote(const gpu::Mailbox& mailbox,
-                               std::unique_ptr<RecordReplayRasterNote> note) {
-  std::unique_ptr<RecordReplayRasterNote> replaced;
+std::unique_ptr<RecordReplayRasterNote> RecordReplaySetRasterNote(
+    const gpu::Mailbox& mailbox,
+    std::unique_ptr<RecordReplayRasterNote> note) {
   RasterNotes& notes = GetRasterNotes();
   base::AutoLock lock(notes.lock);
   std::unique_ptr<RecordReplayRasterNote>& entry = notes.notes[mailbox];
-  replaced = std::move(entry);
+  std::unique_ptr<RecordReplayRasterNote> replaced = std::move(entry);
   entry = std::move(note);
+  return replaced;
 }
 
 void RecordReplayForgetRasterNote(const gpu::Mailbox& mailbox) {

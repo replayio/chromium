@@ -26,6 +26,8 @@ class SharedImageInterface;
 
 namespace cc {
 
+class RecordReplayRasterNote;
+
 // RasterBuffer for the zero copy upload, which is given to the raster worker
 // threads for raster/upload.
 class ZeroCopyRasterBufferImpl : public RasterBuffer {
@@ -70,6 +72,9 @@ class ZeroCopyRasterBufferImpl : public RasterBuffer {
   bool failed_to_map_shared_image_ = false;
   bool resource_has_previous_content_ = false;
   bool is_software_ = false;
+  // [RecordReplay] The note this raster replaced, released with the buffer on
+  // the compositor thread, where upstream releases raster sources.
+  std::unique_ptr<RecordReplayRasterNote> record_replay_replaced_note_;
 };
 
 class CC_EXPORT ZeroCopyRasterBufferProvider : public RasterBufferProvider {

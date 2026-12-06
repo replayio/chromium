@@ -74,15 +74,17 @@ class RecordReplayTileRasterNote : public RecordReplayRasterNote {
   bool NeedsRaster() const override { return !!images_; }
 
   void RasterInto(void* memory, size_t stride) override {
-    RasterSource::PlaybackSettings settings = playback_settings_;
-    settings.image_provider = images_.get();
-    if (scroll_offsets_) {
-      settings.raster_inducing_scroll_offsets = &*scroll_offsets_;
+    {
+      RasterSource::PlaybackSettings settings = playback_settings_;
+      settings.image_provider = images_.get();
+      if (scroll_offsets_) {
+        settings.raster_inducing_scroll_offsets = &*scroll_offsets_;
+      }
+      RasterBufferProvider::PlaybackToMemory(
+          memory, format_, size_, stride, raster_source_.get(),
+          raster_full_rect_, raster_full_rect_, transform_, color_space_,
+          settings);
     }
-    RasterBufferProvider::PlaybackToMemory(
-        memory, format_, size_, stride, raster_source_.get(),
-        raster_full_rect_, raster_full_rect_, transform_, color_space_,
-        settings);
     images_.reset();
   }
 
@@ -149,9 +151,8 @@ void ZeroCopyRasterBufferImpl::RecordReplayEventFreePlayback(
     note = std::make_unique<RecordReplayTileRasterNote>(
         base::WrapRefCounted(raster_source));
   }
-  // The note this replaces, and with it maybe the last reference to a raster
-  // source, is dropped here in both modes, with recorded events allowed.
-  RecordReplaySetRasterNote(mailbox, std::move(note));
+  record_replay_replaced_note_ =
+      RecordReplaySetRasterNote(mailbox, std::move(note));
 }
 
 ZeroCopyRasterBufferImpl::ZeroCopyRasterBufferImpl(
@@ -322,7 +323,9 @@ void ZeroCopyRasterBufferProvider::Flush() {}
 
 bool ZeroCopyRasterBufferProvider::CanPartialRasterIntoProvidedResource()
     const {
-  return true;
+  // [RecordReplay] Event-free raster rasters tiles in full, so the images
+  // whose decodes and animation frames tiles prepare are the ones it draws.
+  return !(is_software_ && RecordReplayEventFreeRaster());
 }
 
 bool ZeroCopyRasterBufferProvider::IsResourceReadyToDraw(

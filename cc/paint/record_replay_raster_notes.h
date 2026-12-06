@@ -31,9 +31,11 @@ namespace cc {
 // each tile's last raster until the tile is rastered again or destroyed, so
 // display lists are destroyed at the same points.
 //
-// Limitations: a replay copies each decoded image a tile draws for that tile's
-// note, so images drawn across many tiles cost a copy per tile until the note
-// is rastered or replaced. Images inside paint worklet records aren't
+// Limitations: each tile keeps the raster source of its last raster, in both
+// modes, so a raster source no tile shows any more lives until its tiles are
+// rastered again. A replay also copies each decoded image a tile draws for that
+// tile's note, so images drawn across many tiles cost a copy per tile until the
+// note is rastered or replaced. Images inside paint worklet records aren't
 // prefetched, so neither mode draws them.
 CC_PAINT_EXPORT bool RecordReplayEventFreeRaster();
 
@@ -58,12 +60,9 @@ class CC_PAINT_EXPORT RecordReplayPrefetchedImageProvider
 
   ScopedResult GetRasterContent(const DrawImage& draw_image) override;
 
-  size_t misses() const { return misses_; }
-
  private:
   struct Entry;
   std::vector<std::unique_ptr<Entry>> entries_;
-  size_t misses_ = 0;
 };
 
 // An image provider that forwards to another one, keeping what it hands out in
@@ -95,10 +94,11 @@ class CC_PAINT_EXPORT RecordReplayRasterNote {
   virtual void RasterInto(void* memory, size_t stride) = 0;
 };
 
-// Notes are keyed by the tile's shared image. Setting or forgetting one
-// destroys the note it replaces with recorded events allowed, on the calling
-// thread, which is the same in both modes.
-CC_PAINT_EXPORT void RecordReplaySetRasterNote(
+// Notes are keyed by the tile's shared image. Setting one returns the note it
+// replaces, for the caller to destroy with recorded events allowed, and
+// forgetting one destroys it so, on the compositor thread in both modes.
+CC_PAINT_EXPORT std::unique_ptr<RecordReplayRasterNote>
+RecordReplaySetRasterNote(
     const gpu::Mailbox& mailbox,
     std::unique_ptr<RecordReplayRasterNote> note);
 CC_PAINT_EXPORT void RecordReplayForgetRasterNote(const gpu::Mailbox& mailbox);
