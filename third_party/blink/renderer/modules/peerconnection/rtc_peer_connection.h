@@ -57,6 +57,7 @@
 #include "third_party/blink/renderer/modules/peerconnection/rtc_peer_connection_handler.h"
 #include "third_party/blink/renderer/modules/peerconnection/rtc_rtp_transceiver.h"
 #include "third_party/blink/renderer/modules/peerconnection/rtp_contributing_source_cache.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_weak_set.h"
 #include "third_party/blink/renderer/platform/bindings/script_wrappable.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_map.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_set.h"
@@ -541,9 +542,9 @@ class MODULES_EXPORT RTCPeerConnection final
   // Every RTCDtlsTransport in creation order, while recording or replaying.
   // CloseInternal() closes these instead of walking
   // dtls_transports_by_native_transport_, whose order follows the native
-  // transports' addresses and whose weak entries a GC that happens on one
-  // side only could drop.
-  HeapVector<Member<RTCDtlsTransport>> replay_strong_dtls_transports_;
+  // transports' addresses, and a transport leaves this set at the GC poll after
+  // the recording's GC collected it, on both sides.
+  RecordReplayWeakSet<RTCDtlsTransport> record_replay_dtls_transports_;
 
   std::unique_ptr<RTCPeerConnectionHandler> peer_handler_;
 
@@ -598,14 +599,24 @@ class MODULES_EXPORT RTCPeerConnection final
   // and https://w3c.github.io/webrtc-extensions/#ice-csp-modifications.
   bool are_ice_candidates_administratively_prohibited_ = false;
 
-  // While recording/replaying, a peer connection is never collected. The fork's
-  // HeapObserverSet keeps it while its context lives, but once the context is
-  // destroyed it is collected at a GC-dependent point, and its sweep tears down
-  // the RTCRtpSenders (removing their WebRTC audio sinks from the local tracks
-  // the capture thread delivers to) and the RTCPeerConnectionHandler
-  // (MediaStreamTrackMetrics sends RemoveTrack over mojo, and the native peer
-  // connection is released on the signaling thread), all with events
-  // disallowed.
+  // While recording or replaying, the GC collecting a closed peer connection
+  // destroys its RTCPeerConnectionHandler at the GC poll after the recording's
+  // GC collected it, on both sides, instead of from Dispose(): the handler's
+  // destruction releases the RTP senders' track adapters (removing their
+  // WebRTC audio sinks from the local tracks the capture thread delivers to),
+  // sends RemoveTrack over mojo, and releases the native peer connection on
+  // the signaling thread. When recording, Dispose() hands the handler to the
+  // release, which holds `record_replay_disposed_handler_`. The replay keeps
+  // the connection alive until the release disposes it.
+  int record_replay_dispose_id_ = 0;
+  scoped_refptr<
+      base::RefCountedData<std::unique_ptr<RTCPeerConnectionHandler>>>
+      record_replay_disposed_handler_;
+  static void RecordReplayDispose(
+      scoped_refptr<
+          base::RefCountedData<std::unique_ptr<RTCPeerConnectionHandler>>>,
+      RTCPeerConnection*);
+  // Where the release can't be tracked, the connection is never collected.
   SelfKeepAlive<RTCPeerConnection> replay_strong_self_{{}};
 };
 
