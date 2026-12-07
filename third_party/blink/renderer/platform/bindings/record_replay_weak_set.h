@@ -329,16 +329,13 @@ class RecordReplayWeakSet {
   // For an owner which copies the set itself before calling back. Both sides
   // then keep the same members in the copy. The copy must be made before this
   // runs the GC poll, so that a member the recording's GC collects while
-  // copying is released by this poll. A copy of a set which isn't linked is
-  // then sorted by the members' ids, which both sides give them.
+  // copying is released by this poll. While recording or replaying, a copy of
+  // a set which isn't linked is also sorted by the members' ids, which both
+  // sides give them.
   template <typename Vector>
   void RecordReplayDropReleased(Vector& copy) const {
     if constexpr (!kIsLinked) {
-      if (members_) {
-        std::sort(copy.begin(), copy.end(), [](const auto& a, const auto& b) {
-          return RecordReplayOrderId(a) < RecordReplayOrderId(b);
-        });
-      }
+      RecordReplaySortById(copy);
     }
     HeapHashSet<WeakMember<T>> released = TakeReleased();
     if (released.empty()) {
@@ -390,6 +387,38 @@ class RecordReplayWeakSet {
       return value->RecordReplayId();
     } else {
       return recordreplay::PointerId(value);
+    }
+  }
+
+  // Looks up each member's id once. A member without one would take a place
+  // which can differ between the sides.
+  template <typename Copy>
+  static void RecordReplaySortById(Copy& copy) {
+    if (copy.size() < 2 ||
+        !recordreplay::IsRecordingOrReplaying("pointer-ids")) {
+      return;
+    }
+    Vector<std::pair<int, wtf_size_t>> order;
+    order.reserve(copy.size());
+    for (wtf_size_t i = 0; i < copy.size(); i++) {
+      int id = RecordReplayOrderId(copy[i]);
+      CHECK(id > 0 || recordreplay::HasDivergedFromRecording());
+      order.emplace_back(id, i);
+    }
+    std::sort(order.begin(), order.end());
+    // Place k takes the member at order[k].second. This follows each cycle of
+    // that permutation, marking the places it fills.
+    for (wtf_size_t i = 0; i < order.size(); i++) {
+      T* first = copy[i];
+      wtf_size_t place = i;
+      while (order[place].second != i) {
+        wtf_size_t from = order[place].second;
+        copy[place] = copy[from];
+        order[place].second = place;
+        place = from;
+      }
+      copy[place] = first;
+      order[place].second = place;
     }
   }
 
