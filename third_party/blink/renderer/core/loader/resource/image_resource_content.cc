@@ -385,11 +385,14 @@ void ImageResourceContent::NotifyObservers(
     {
       ProhibitAddRemoveObserverInScope prohibit_add_remove_observer_in_scope(
           this);
-      finished_observers_as_vector.assign(finished_observers_.Values());
+      // Not assign(), which keeps the size it read before allocating, while
+      // the GC can drop members from the set during that allocation.
+      finished_observers_as_vector.reserve(finished_observers_.size());
+      for (const auto& it : finished_observers_) {
+        finished_observers_as_vector.push_back(it.key);
+      }
       finished_observers_.RecordReplayDropReleased(
           finished_observers_as_vector);
-      std::sort(finished_observers_as_vector.begin(), finished_observers_as_vector.end(),
-                recordreplay::CompareMemberByPointerId<Member<ImageResourceObserver>>());
     }
 
     for (ImageResourceObserver* observer : finished_observers_as_vector) {
@@ -402,10 +405,11 @@ void ImageResourceContent::NotifyObservers(
     {
       ProhibitAddRemoveObserverInScope prohibit_add_remove_observer_in_scope(
           this);
-      observers_as_vector.assign(observers_.Values());
+      observers_as_vector.reserve(observers_.size());
+      for (const auto& it : observers_) {
+        observers_as_vector.push_back(it.key);
+      }
       observers_.RecordReplayDropReleased(observers_as_vector);
-      std::sort(observers_as_vector.begin(), observers_as_vector.end(),
-                recordreplay::CompareMemberByPointerId<Member<ImageResourceObserver>>());
     }
 
     for (ImageResourceObserver* observer : observers_as_vector) {
