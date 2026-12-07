@@ -118,7 +118,7 @@ class PLATFORM_EXPORT RecordReplayGCRelease final
     }
     base::OnceClosure keep_alive;
     if (recordreplay::IsReplaying()) {
-      keep_alive = BindOnce([](T*) {}, WrapPersistent(object));
+      keep_alive = blink::BindOnce([](T*) {}, WrapPersistent(object));
     }
     return TrackRelease(isolate, std::move(unlink), std::move(release),
                         std::move(keep_alive));
