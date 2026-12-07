@@ -217,20 +217,17 @@ class RecordReplayWeakMembers final
     }
   };
 
-  // A pinned member without either id would take a place which can differ
-  // between the sides.
+  // Pinned members of a type with neither id keep their hash table order
+  // among themselves, which can differ between the sides. Members are pinned
+  // only where V8 can't track a release, such as after the isolate's releases
+  // were cleared.
   static int PinnedOrderId(const T* value) {
-    if (!recordreplay::IsRecordingOrReplaying("pointer-ids")) {
-      return 0;
-    }
-    int id;
     if constexpr (has_record_replay_id<T>) {
-      id = value->RecordReplayId();
-    } else {
-      id = recordreplay::PointerId(value);
+      return value->RecordReplayId();
+    } else if (recordreplay::IsRecordingOrReplaying("pointer-ids")) {
+      return recordreplay::PointerId(value);
     }
-    CHECK(id > 0 || recordreplay::HasDivergedFromRecording());
-    return id;
+    return 0;
   }
 
   // The unlink gets the member weakly: null when recording, and alive when
