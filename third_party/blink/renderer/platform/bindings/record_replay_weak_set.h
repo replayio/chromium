@@ -5,6 +5,8 @@
 #ifndef THIRD_PARTY_BLINK_RENDERER_PLATFORM_BINDINGS_RECORD_REPLAY_WEAK_SET_H_
 #define THIRD_PARTY_BLINK_RENDERER_PLATFORM_BINDINGS_RECORD_REPLAY_WEAK_SET_H_
 
+#include <algorithm>
+
 #include "base/record_replay.h"
 #include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_map.h"
@@ -192,9 +194,11 @@ class RecordReplayWeakMembers final
 //
 // Code which reads the members while recording or replaying drops the released
 // ones first, or the replay also finds members the recording's GC collected.
-// RecordReplayForEach() visits them in the set's order, which is the same on
-// both sides only for a linked set, as a GC clears the slots of what it
-// collects while the replay erases them.
+// RecordReplayForEach() visits them in the set's order for a linked set. Any
+// other set's order can differ between the sides, as a GC leaves empty slots
+// for what it collects while the replay erases them at the GC poll, which can
+// also shrink the table. Its copies go by the members' RecordReplayId(), or
+// their pointer ids, instead (see RecordReplayDropReleased()).
 template <typename T, typename Set = HeapLinkedHashSet<WeakMember<T>>>
 class RecordReplayWeakSet {
   DISALLOW_NEW();
@@ -297,11 +301,11 @@ class RecordReplayWeakSet {
   }
 
   // Iterates like a range-based for loop, except while recording or
-  // replaying. Both sides then call `callable` for the same members: it runs
-  // over a strong copy in the set's order, made before the GC poll which
-  // releases the members the recording's GC collected, and calls back for
-  // those still in the set at their turn. Members a callback adds are not
-  // visited.
+  // replaying. Both sides then call `callable` for the same members in the
+  // same order: it runs over a strong copy, made before the GC poll which
+  // releases the members the recording's GC collected and ordered as
+  // RecordReplayDropReleased() orders it, and calls back for those still in
+  // the set at their turn. Members a callback adds are not visited.
   template <typename Callable>
   void RecordReplayForEach(const Callable& callable) {
     if (!members_) {
@@ -325,9 +329,14 @@ class RecordReplayWeakSet {
   // For an owner which copies the set itself before calling back. Both sides
   // then keep the same members in the copy. The copy must be made before this
   // runs the GC poll, so that a member the recording's GC collects while
-  // copying is released by this poll.
+  // copying is released by this poll. While recording or replaying, a copy of
+  // a set which isn't linked is also sorted by the members' ids, which both
+  // sides give them.
   template <typename Vector>
   void RecordReplayDropReleased(Vector& copy) const {
+    if constexpr (!kIsLinked) {
+      RecordReplaySortById(copy);
+    }
     HeapHashSet<WeakMember<T>> released = TakeReleased();
     if (released.empty()) {
       return;
@@ -367,6 +376,52 @@ class RecordReplayWeakSet {
   }
 
  private:
+  template <typename V, typename Traits, typename Allocator>
+  static std::true_type IsLinked(const LinkedHashSet<V, Traits, Allocator>*);
+  static std::false_type IsLinked(const void*);
+  static constexpr bool kIsLinked =
+      decltype(IsLinked(static_cast<Set*>(nullptr)))::value;
+
+  static int RecordReplayOrderId(const T* value) {
+    if constexpr (has_record_replay_id<T>) {
+      return value->RecordReplayId();
+    } else {
+      return recordreplay::PointerId(value);
+    }
+  }
+
+  // Looks up each member's id once. A member without one would take a place
+  // which can differ between the sides.
+  template <typename Copy>
+  static void RecordReplaySortById(Copy& copy) {
+    if (copy.size() < 2 ||
+        !recordreplay::IsRecordingOrReplaying("pointer-ids")) {
+      return;
+    }
+    Vector<std::pair<int, wtf_size_t>> order;
+    order.reserve(copy.size());
+    for (wtf_size_t i = 0; i < copy.size(); i++) {
+      int id = RecordReplayOrderId(copy[i]);
+      CHECK(id > 0 || recordreplay::HasDivergedFromRecording());
+      order.emplace_back(id, i);
+    }
+    std::sort(order.begin(), order.end());
+    // Place k takes the member at order[k].second. This follows each cycle of
+    // that permutation, marking the places it fills.
+    for (wtf_size_t i = 0; i < order.size(); i++) {
+      T* first = copy[i];
+      wtf_size_t place = i;
+      while (order[place].second != i) {
+        wtf_size_t from = order[place].second;
+        copy[place] = copy[from];
+        order[place].second = place;
+        place = from;
+      }
+      copy[place] = first;
+      order[place].second = place;
+    }
+  }
+
   // An owner's custom weak processing removes members the GC collected. Their
   // entries in `members_` go with them, and the GC can't allocate.
   static bool InGC() {
