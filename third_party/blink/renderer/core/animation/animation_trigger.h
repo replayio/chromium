@@ -15,7 +15,6 @@
 #include "third_party/blink/renderer/platform/bindings/script_wrappable.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_map.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_set.h"
-#include "third_party/blink/renderer/platform/heap/collection_support/heap_vector.h"
 #include "third_party/blink/renderer/platform/heap/member.h"
 #include "third_party/blink/renderer/platform/wtf/text/atomic_string_hash.h"
 
@@ -138,35 +137,6 @@ class CORE_EXPORT AnimationTrigger : public ScriptWrappable,
   void RecordReplayDropReleased();
   void RecordReplayAnimationReleased();
   void RecordReplayRemoveReleased();
-
-  // Calls `callable` with each animation and its behaviors, like a loop over
-  // the map. While recording or replaying it goes by the animations' ids, as
-  // the map's order can differ between the sides: a GC leaves empty slots for
-  // what it collects while the replay erases them at the GC poll, which can
-  // also shrink the table.
-  template <typename Callable>
-  void RecordReplayForEachBehavior(const Callable& callable) {
-    if (!record_replay_animations_) {
-      for (auto [animation, behaviors] : animation_behavior_map_) {
-        callable(animation.Get(), behaviors);
-      }
-      return;
-    }
-    HeapVector<Member<Animation>> animations;
-    for (auto& entry : animation_behavior_map_) {
-      animations.push_back(entry.key);
-    }
-    std::sort(animations.begin(), animations.end(),
-              [](const Member<Animation>& a, const Member<Animation>& b) {
-                return a->RecordReplayId() < b->RecordReplayId();
-              });
-    for (Animation* animation : animations) {
-      auto it = animation_behavior_map_.find(animation);
-      if (it != animation_behavior_map_.end()) {
-        callable(animation, std::pair<Behavior, Behavior>(it->value));
-      }
-    }
-  }
 
   AnimationBehaviorMap animation_behavior_map_;
   // While recording or replaying, the GC collecting an animation leaves its

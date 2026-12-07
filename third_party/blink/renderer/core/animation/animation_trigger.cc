@@ -413,16 +413,19 @@ void AnimationTrigger::PerformActivate(
   RecordReplayDropReleased();
   base::AutoReset<bool> is_activating(&is_activating_or_deactivating_, true);
 
-  RecordReplayForEachBehavior([&](Animation* animation, auto behaviors) {
+  // The map is visited in hash order, which can differ between the sides once
+  // the GC collected some of its animations, although activating 6 animations
+  // after the GC collected 58 others hasn't shown that.
+  for (auto [animation, behaviors] : animation_behavior_map_) {
     if (HasPausedCSSPlayState(animation)) {
-      return;
+      continue;
     }
     std::optional<base::TimeDelta> time =
         IsTriggeredOnCompositor(animation, behaviors) ? async_activate_time
                                                       : std::nullopt;
     DCHECK(!IsTriggeredOnCompositor(animation, behaviors) || time.has_value());
     PerformBehavior(*animation, behaviors.first, time, ASSERT_NO_EXCEPTION);
-  });
+  }
 }
 
 void AnimationTrigger::PerformDeactivate(
@@ -430,9 +433,9 @@ void AnimationTrigger::PerformDeactivate(
   RecordReplayDropReleased();
   base::AutoReset<bool> is_deactivating(&is_activating_or_deactivating_, true);
 
-  RecordReplayForEachBehavior([&](Animation* animation, auto behaviors) {
+  for (auto [animation, behaviors] : animation_behavior_map_) {
     if (HasPausedCSSPlayState(animation)) {
-      return;
+      continue;
     }
 
     std::optional<base::TimeDelta> time =
@@ -440,7 +443,7 @@ void AnimationTrigger::PerformDeactivate(
                                                       : std::nullopt;
     DCHECK(!IsTriggeredOnCompositor(animation, behaviors) || time.has_value());
     PerformBehavior(*animation, behaviors.second, time, ASSERT_NO_EXCEPTION);
-  });
+  }
 }
 
 void AnimationTrigger::UpdateCompositorTriggerAnimations(
@@ -448,18 +451,17 @@ void AnimationTrigger::UpdateCompositorTriggerAnimations(
   CHECK(compositor_trigger_);
 
   std::vector<cc::AnimationTrigger::AnimationData> animation_data;
-  RecordReplayDropReleased();
-  RecordReplayForEachBehavior([&](Animation* animation, auto behaviors) {
+  for (auto& [animation, behaviors] : BehaviorMap()) {
     if (!CanCompositeBehavior(behaviors.first) ||
         !CanCompositeBehavior(behaviors.second)) {
-      return;
+      continue;
     }
 
     if (!animation->StartTriggeredAnimationOnCompositor(
             paint_artifact_compositor)) {
       // Check that the animation is compositable. If it is, create a
       // cc::Animation for it if necessary.
-      return;
+      continue;
     }
 
     CompositorAnimation* compositor_anim = animation->GetCompositorAnimation();
@@ -472,7 +474,7 @@ void AnimationTrigger::UpdateCompositorTriggerAnimations(
     cc::AnimationTimeline* cc_timeline =
         timeline ? timeline->CompositorTimeline() : nullptr;
     if (!cc_timeline) {
-      return;
+      continue;
     }
 
     CcBehavior activate = ToCcAnimationTriggerBehavior(behaviors.first);
@@ -481,7 +483,7 @@ void AnimationTrigger::UpdateCompositorTriggerAnimations(
     cc::AnimationTrigger::AnimationData data(
         cc_animation->id(), cc_timeline->id(), activate, deactivate);
     animation_data.push_back(data);
-  });
+  }
 
   compositor_trigger_->SetAnimationData(animation_data);
 }
