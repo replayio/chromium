@@ -1859,7 +1859,7 @@ void CSSAnimations::CalculateCompositorAnimationUpdate(
   };
 
   Animation::NativePaintWorkletReasons npw_reasons = 0;
-  for (auto& entry : element_animations->Animations()) {
+  for (auto& entry : element_animations->RecordReplayLiveAnimations()) {
     Animation& animation = *entry.key;
     if (snapshot(animation.effect())) {
       update.UpdateCompositorKeyframes(&animation);
@@ -1927,7 +1927,7 @@ void CSSAnimations::CalculateAnimationUpdate(
   if (logical_property_mapping_change && element_animations) {
     // Update computed keyframes for any running animations that depend on
     // logical properties.
-    for (auto& entry : element_animations->Animations()) {
+    for (auto& entry : element_animations->RecordReplayLiveAnimations()) {
       Animation* animation = entry.key;
       if (auto* keyframe_effect =
               DynamicTo<KeyframeEffect>(animation->effect())) {

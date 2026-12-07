@@ -84,6 +84,7 @@
 #include "third_party/blink/renderer/core/style/computed_style_constants.h"
 #include "third_party/blink/renderer/core/svg/svg_element.h"
 #include "third_party/blink/renderer/platform/animation/compositor_animation.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_weak_set.h"
 #include "third_party/blink/renderer/platform/bindings/script_forbidden_scope.h"
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
 #include "third_party/blink/renderer/platform/heap/persistent.h"
@@ -1955,7 +1956,7 @@ void Animation::PlayInternal(AutoRewind auto_rewind,
 
   CompositorPendingReason reason = CompositorPendingReason::kPendingUpdate;
   if (RuntimeEnabledFeatures::CompositorTimelineTriggerEnabled() &&
-      !triggers_.empty() && HasActiveAnimationsOnCompositor()) {
+      !GetTriggers().empty() && HasActiveAnimationsOnCompositor()) {
     // If this is a triggered animation, we may have already created a
     // compositor animation that is sitting "idle" on the compositor thread.
     // As such, PreCommit may not see a need to create a playing compositor
@@ -4031,6 +4032,7 @@ void Animation::UpdateCompositedPaintStatus(CompositorPendingReason reason) {
 }
 
 void Animation::Trace(Visitor* visitor) const {
+  visitor->Trace(record_replay_triggers_);
   visitor->Trace(content_);
   visitor->Trace(document_);
   visitor->Trace(timeline_);
@@ -4094,7 +4096,18 @@ void Animation::ResetPlayback() {
 }
 
 void Animation::AddTrigger(AnimationTrigger* trigger) {
+  RecordReplayDropReleasedTriggers();
   triggers_.insert(trigger);
+  if (recordreplay::IsRecordingOrReplaying("leak-references", "Animation")) {
+    if (!record_replay_triggers_) {
+      record_replay_triggers_ =
+          MakeGarbageCollected<RecordReplayWeakMembers<AnimationTrigger>>();
+    }
+    if (!record_replay_triggers_->Contains(trigger)) {
+      // Blink enters each thread's isolate for the thread's lifetime.
+      record_replay_triggers_->Track(v8::Isolate::TryGetCurrent(), trigger);
+    }
+  }
   // TODO(crbug.com/474398437): Support multiple triggers per animation when
   // the working group resolevs to do so:
   // https://github.com/w3c/csswg-drafts/issues/12399#issuecomment-3089703026
@@ -4103,13 +4116,28 @@ void Animation::AddTrigger(AnimationTrigger* trigger) {
 
 void Animation::RemoveTrigger(AnimationTrigger* trigger) {
   triggers_.erase(trigger);
+  if (record_replay_triggers_) {
+    record_replay_triggers_->Forget(trigger);
+  }
 }
 
 const HeapHashSet<WeakMember<AnimationTrigger>>& Animation::GetTriggers() {
+  RecordReplayDropReleasedTriggers();
   return triggers_;
 }
 
+void Animation::RecordReplayDropReleasedTriggers() {
+  if (!record_replay_triggers_ || cppgc::subtle::HeapState::IsInAtomicPause(
+                                      ThreadState::Current()->heap_handle())) {
+    return;
+  }
+  for (AnimationTrigger* trigger : record_replay_triggers_->TakeReleased()) {
+    triggers_.erase(trigger);
+  }
+}
+
 void Animation::DisassociateTriggers() {
+  RecordReplayDropReleasedTriggers();
   HeapHashSet<WeakMember<AnimationTrigger>> triggers;
   triggers.swap(triggers_);
   for (AnimationTrigger* trigger : triggers) {
