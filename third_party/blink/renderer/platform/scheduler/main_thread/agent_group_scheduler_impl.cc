@@ -131,9 +131,6 @@ v8::Isolate* AgentGroupSchedulerImpl::Isolate() {
 void AgentGroupSchedulerImpl::AddAgent(Agent* agent) {
   DCHECK(!agents_.Contains(agent));
   agents_.insert(agent);
-
-  if (recordreplay::IsRecordingOrReplaying("leak-references", "AgentGroupSchedulerImpl"))
-    replay_agents_strong_.insert(agent);
 }
 
 void AgentGroupSchedulerImpl::PerformMicrotaskCheckpoint() {
@@ -148,7 +145,7 @@ void AgentGroupSchedulerImpl::PerformMicrotaskCheckpoint() {
     recordreplay::Assert(
         "[RUN-2056-2365] AgentGroupSchedulerImpl::PerformMicrotaskCheckpoint "
         "%d %d %d",
-        RecordReplayId(), (int)agents_.size(), agent->RecordReplayId());
+        RecordReplayId(), (int)agents.size(), agent->RecordReplayId());
     agent->PerformMicrotaskCheckpoint();
   }
 
@@ -158,7 +155,6 @@ void AgentGroupSchedulerImpl::PerformMicrotaskCheckpoint() {
 void AgentGroupSchedulerImpl::Trace(Visitor* visitor) const {
   AgentGroupScheduler::Trace(visitor);
   visitor->Trace(agents_);
-  visitor->Trace(replay_agents_strong_);
 }
 
 void AgentGroupSchedulerImpl::AddPageSchedulerForTesting(

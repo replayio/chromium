@@ -65,6 +65,7 @@
 #include "third_party/blink/renderer/core/svg/graphics/svg_image_for_container.h"
 #include "third_party/blink/renderer/core/timing/soft_navigation_heuristics.h"
 #include "third_party/blink/renderer/platform/bindings/exception_state.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/bindings/script_state.h"
 #include "third_party/blink/renderer/platform/bindings/v8_per_isolate_data.h"
 #include "third_party/blink/renderer/platform/graphics/bitmap_image.h"
@@ -177,9 +178,37 @@ void ImageLoader::Dispose() {
       << "; has pending load event=" << pending_load_event_.IsActive()
       << ", has pending error event=" << pending_error_event_.IsActive();
 
+  if (RecordReplayGCRelease::OnCollected(record_replay_release_id_)) {
+    record_replay_delay_->data = std::move(delay_until_image_notify_finished_);
+    return;
+  }
   if (image_content_) {
     delay_until_image_notify_finished_ = nullptr;
   }
+}
+
+void ImageLoader::RecordReplayTrackDelay() {
+  if (record_replay_release_id_ || !recordreplay::IsRecordingOrReplaying()) {
+    return;
+  }
+  auto delay = base::MakeRefCounted<RecordReplayDelay>();
+  record_replay_release_id_ = RecordReplayGCRelease::Track(
+      v8::Isolate::TryGetCurrent(), this,
+      blink::BindOnce(&ImageLoader::RecordReplayEndDelay,
+                      WrapWeakPersistent(this), delay));
+  if (record_replay_release_id_) {
+    record_replay_delay_ = std::move(delay);
+  }
+}
+
+// static
+void ImageLoader::RecordReplayEndDelay(ImageLoader* loader,
+                                       scoped_refptr<RecordReplayDelay> delay) {
+  // Only alive when replaying.
+  if (loader) {
+    loader->delay_until_image_notify_finished_ = nullptr;
+  }
+  delay->data = nullptr;
 }
 
 static bool ImageTypeNeedsDecode(const Image& image) {
@@ -828,6 +857,7 @@ void ImageLoader::ImageChanged(ImageResourceContent* content,
       !RuntimeEnabledFeatures::LazyImageConformantLoadEventTimingEnabled()) {
     delay_until_image_notify_finished_ =
         std::make_unique<IncrementLoadEventDelayCount>(document);
+    RecordReplayTrackDelay();
   }
 }
 

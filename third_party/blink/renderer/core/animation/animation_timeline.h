@@ -12,6 +12,7 @@
 #include "third_party/blink/renderer/core/animation/timeline_range.h"
 #include "third_party/blink/renderer/core/core_export.h"
 #include "third_party/blink/renderer/core/css/cssom/css_numeric_value.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_weak_set.h"
 #include "third_party/blink/renderer/platform/bindings/script_wrappable.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_map.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_set.h"
@@ -176,12 +177,11 @@ class CORE_EXPORT AnimationTimeline : public ScriptWrappable {
   HeapHashSet<Member<Animation>, blink::MemberHashRecordReplayId<Animation>>
       animations_needing_update_;
   // All animations attached to this timeline.
-  HeapHashSet<WeakMember<Animation>, blink::WeakMemberHashRecordReplayId<Animation>> animations_;
-
-  // Strongly held references on animations when recording/replaying. Updating the
-  // animations can interact with the recording and the animations should be consistent
-  // between recording and replaying.
-  HeapHashSet<Member<Animation>> record_replay_animations_strong_;
+  // Updating the animations interacts with the recording, so they must not
+  // leave this set whenever a GC collects them.
+  RecordReplayPinnedSet<HeapHashSet<WeakMember<Animation>,
+                                    blink::WeakMemberHashRecordReplayId<Animation>>>
+      animations_;
   // Triggers which depend on this timeline.
   HeapHashSet<Member<TimelineTrigger>> triggers_;
 

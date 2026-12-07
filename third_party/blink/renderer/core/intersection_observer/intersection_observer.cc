@@ -397,9 +397,6 @@ void IntersectionObserver::observe(Element* target,
       MakeGarbageCollected<IntersectionObservation>(*this, *target);
   target->EnsureIntersectionObserverData().AddObservation(*observation);
   observations_.insert(observation);
-  if (recordreplay::IsRecordingOrReplaying("leak-references", "IntersectionObserver")) {
-    replay_strong_observations_.insert(observation);
-  }
   if (root()) {
     root()
         ->GetDocument()
@@ -429,9 +426,6 @@ void IntersectionObserver::unobserve(Element* target,
 
   observation->Disconnect();
   observations_.erase(observation);
-  if (recordreplay::IsRecordingOrReplaying("leak-references", "IntersectionObserver")) {
-    replay_strong_observations_.erase(observation);
-  }
   active_observations_.erase(observation);
   if (root() && observations_.empty()) {
     root()
@@ -445,9 +439,6 @@ void IntersectionObserver::disconnect(ExceptionState& exception_state) {
   for (auto& observation : observations_)
     observation->Disconnect();
   observations_.clear();
-  if (recordreplay::IsRecordingOrReplaying("leak-references", "IntersectionObserver")) {
-    replay_strong_observations_.clear();
-  }
   active_observations_.clear();
   if (root()) {
     root()
@@ -526,7 +517,6 @@ void IntersectionObserver::Trace(Visitor* visitor) const {
       IntersectionObserver, &IntersectionObserver::ProcessCustomWeakness>(this);
   visitor->Trace(delegate_);
   visitor->Trace(observations_);
-  visitor->Trace(replay_strong_observations_);
   visitor->Trace(replay_strong_root_);
   visitor->Trace(active_observations_);
   ScriptWrappable::Trace(visitor);

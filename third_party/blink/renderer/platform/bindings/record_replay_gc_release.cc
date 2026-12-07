@@ -65,6 +65,13 @@ bool RecordReplayGCRelease::OnCollected(int id) {
 }
 
 // static
+void RecordReplayGCRelease::Untrack(int id) {
+  if (v8::Isolate* isolate = v8::Isolate::TryGetCurrent()) {
+    v8::replayio::UntrackReplayGCRelease(isolate, id);
+  }
+}
+
+// static
 void RecordReplayGCRelease::ForcePoll(v8::Isolate* isolate) {
   // Only the releases, not V8's GC poll: that one also clears WeakRefs, which
   // only happens between script jobs, and a task nested in script (e.g. one a

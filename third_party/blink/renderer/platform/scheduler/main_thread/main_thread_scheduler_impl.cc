@@ -2569,9 +2569,8 @@ base::TimeTicks MainThreadSchedulerImpl::NowTicks() const {
 
 void MainThreadSchedulerImpl::AddAgentGroupScheduler(
     AgentGroupSchedulerImpl* agent_group_scheduler) {
-  bool is_new_entry = main_thread_only()
-                          .agent_group_schedulers->insert(agent_group_scheduler)
-                          .is_new_entry;
+  bool is_new_entry = main_thread_only().agent_group_schedulers->insert(
+      agent_group_scheduler);
   REPLAY_ASSERT(
       "[RUN-2056-2316] MainThreadSchedulerImpl::AddAgentGroupScheduler %d %d",
       agent_group_scheduler->RecordReplayId(), is_new_entry);

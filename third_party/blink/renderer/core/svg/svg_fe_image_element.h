@@ -81,6 +81,7 @@ class SVGFEImageElement final : public SVGFilterPrimitiveStandardAttributes,
   Member<SVGAnimatedPreserveAspectRatio> preserve_aspect_ratio_;
 
   Member<ImageResourceContent> cached_image_;
+  int record_replay_release_id_ = 0;
   Member<IdTargetObserver> target_id_observer_;
 };
 
