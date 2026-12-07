@@ -10,6 +10,7 @@
 #include "third_party/blink/renderer/core/animation/animation.h"
 #include "third_party/blink/renderer/core/animation/animation_timeline.h"
 #include "third_party/blink/renderer/core/animation/css/css_animation.h"
+#include "third_party/blink/renderer/core/dom/document.h"
 #include "third_party/blink/renderer/core/frame/web_feature.h"
 #include "third_party/blink/renderer/platform/animation/compositor_animation.h"
 #include "third_party/blink/renderer/platform/instrumentation/use_counter.h"
@@ -301,6 +302,15 @@ void AnimationTrigger::addAnimation(
 }
 
 void AnimationTrigger::removeAnimation(Animation* animation) {
+  // While recording or replaying, an animation the GC collects, whose
+  // pre-finalizer removes it, leaves at the GC poll after the recording's GC
+  // collected it instead, as the GC runs at different points on each side (see
+  // RecordReplayAnimationReleased()).
+  if (record_replay_animations_ && cppgc::subtle::HeapState::IsInAtomicPause(
+                                       ThreadState::Current()->heap_handle())) {
+    return;
+  }
+
   CHECK(!is_activating_or_deactivating_);
 
   if (!animation) {
@@ -346,13 +356,19 @@ void AnimationTrigger::DidRemoveAnimation(Animation* animation) {}
 void AnimationTrigger::UpdateBehaviorMap(Animation& animation,
                                          Behavior activate_behavior,
                                          Behavior deactivate_behavior) {
-  animation_behavior_map_.Set(
-      &animation, std::make_pair<>(activate_behavior, deactivate_behavior));
-  if (recordreplay::IsRecordingOrReplaying("leak-references",
-                                           "AnimationTrigger")) {
+  bool is_new_entry =
+      animation_behavior_map_
+          .Set(&animation,
+               std::make_pair<>(activate_behavior, deactivate_behavior))
+          .is_new_entry;
+  if (is_new_entry && recordreplay::IsRecordingOrReplaying(
+                          "leak-references", "AnimationTrigger")) {
     if (!record_replay_animations_) {
       record_replay_animations_ =
           MakeGarbageCollected<RecordReplayWeakMembers<Animation>>();
+      record_replay_animations_->SetOnReleased(
+          BindRepeating(&AnimationTrigger::RecordReplayAnimationReleased,
+                        WrapWeakPersistent(this)));
     }
     // Blink enters each thread's isolate for the thread's lifetime.
     record_replay_animations_->Track(v8::Isolate::TryGetCurrent(), &animation);
@@ -371,21 +387,42 @@ void AnimationTrigger::RecordReplayDropReleased() {
   }
 }
 
+// The GC poll releasing an animation the recording's GC collected does what
+// the animation's pre-finalizer does upstream when it removes the animation
+// (see removeAnimation()). That poll can run while the map, or the timeline's
+// triggers, are iterated, so it leaves that to a task.
+void AnimationTrigger::RecordReplayAnimationReleased() {
+  Document* document = RecordReplayDocument();
+  if (record_replay_removal_posted_ || !document) {
+    return;
+  }
+  record_replay_removal_posted_ = true;
+  document->GetTaskRunner(TaskType::kInternalDefault)
+      ->PostTask(FROM_HERE,
+                 BindOnce(&AnimationTrigger::RecordReplayRemoveReleased,
+                          WrapWeakPersistent(this)));
+}
+
+void AnimationTrigger::RecordReplayRemoveReleased() {
+  record_replay_removal_posted_ = false;
+  DidRemoveAnimation(nullptr);
+}
+
 void AnimationTrigger::PerformActivate(
     std::optional<base::TimeDelta> async_activate_time) {
   RecordReplayDropReleased();
   base::AutoReset<bool> is_activating(&is_activating_or_deactivating_, true);
 
-  for (auto [animation, behaviors] : animation_behavior_map_) {
+  RecordReplayForEachBehavior([&](Animation* animation, auto behaviors) {
     if (HasPausedCSSPlayState(animation)) {
-      continue;
+      return;
     }
     std::optional<base::TimeDelta> time =
         IsTriggeredOnCompositor(animation, behaviors) ? async_activate_time
                                                       : std::nullopt;
     DCHECK(!IsTriggeredOnCompositor(animation, behaviors) || time.has_value());
     PerformBehavior(*animation, behaviors.first, time, ASSERT_NO_EXCEPTION);
-  }
+  });
 }
 
 void AnimationTrigger::PerformDeactivate(
@@ -393,9 +430,9 @@ void AnimationTrigger::PerformDeactivate(
   RecordReplayDropReleased();
   base::AutoReset<bool> is_deactivating(&is_activating_or_deactivating_, true);
 
-  for (auto [animation, behaviors] : animation_behavior_map_) {
+  RecordReplayForEachBehavior([&](Animation* animation, auto behaviors) {
     if (HasPausedCSSPlayState(animation)) {
-      continue;
+      return;
     }
 
     std::optional<base::TimeDelta> time =
@@ -403,7 +440,7 @@ void AnimationTrigger::PerformDeactivate(
                                                       : std::nullopt;
     DCHECK(!IsTriggeredOnCompositor(animation, behaviors) || time.has_value());
     PerformBehavior(*animation, behaviors.second, time, ASSERT_NO_EXCEPTION);
-  }
+  });
 }
 
 void AnimationTrigger::UpdateCompositorTriggerAnimations(
@@ -411,17 +448,18 @@ void AnimationTrigger::UpdateCompositorTriggerAnimations(
   CHECK(compositor_trigger_);
 
   std::vector<cc::AnimationTrigger::AnimationData> animation_data;
-  for (auto& [animation, behaviors] : BehaviorMap()) {
+  RecordReplayDropReleased();
+  RecordReplayForEachBehavior([&](Animation* animation, auto behaviors) {
     if (!CanCompositeBehavior(behaviors.first) ||
         !CanCompositeBehavior(behaviors.second)) {
-      continue;
+      return;
     }
 
     if (!animation->StartTriggeredAnimationOnCompositor(
             paint_artifact_compositor)) {
       // Check that the animation is compositable. If it is, create a
       // cc::Animation for it if necessary.
-      continue;
+      return;
     }
 
     CompositorAnimation* compositor_anim = animation->GetCompositorAnimation();
@@ -434,7 +472,7 @@ void AnimationTrigger::UpdateCompositorTriggerAnimations(
     cc::AnimationTimeline* cc_timeline =
         timeline ? timeline->CompositorTimeline() : nullptr;
     if (!cc_timeline) {
-      continue;
+      return;
     }
 
     CcBehavior activate = ToCcAnimationTriggerBehavior(behaviors.first);
@@ -443,7 +481,7 @@ void AnimationTrigger::UpdateCompositorTriggerAnimations(
     cc::AnimationTrigger::AnimationData data(
         cc_animation->id(), cc_timeline->id(), activate, deactivate);
     animation_data.push_back(data);
-  }
+  });
 
   compositor_trigger_->SetAnimationData(animation_data);
 }

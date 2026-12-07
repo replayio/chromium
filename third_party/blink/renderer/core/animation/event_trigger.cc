@@ -62,6 +62,10 @@ void EventTrigger::Invoke() {
   PerformActivate();
 }
 
+Document* EventTrigger::RecordReplayDocument() {
+  return event_target_ ? &event_target_->GetDocument() : nullptr;
+}
+
 void EventTrigger::Trace(Visitor* visitor) const {
   visitor->Trace(event_target_);
   visitor->Trace(event_listener_);

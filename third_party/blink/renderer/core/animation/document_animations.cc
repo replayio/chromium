@@ -381,10 +381,10 @@ void DocumentAnimations::DetachCompositorTriggers() {
     return;
   }
 
-  for (auto& trigger : triggers_) {
+  triggers_.RecordReplayForEach([&](AnimationTrigger* trigger) {
     cc::AnimationTrigger* compositor_trigger = trigger->CompositorTrigger();
     if (!compositor_trigger) {
-      continue;
+      return;
     }
 
     if (cc::AnimationHost* host =
@@ -392,7 +392,7 @@ void DocumentAnimations::DetachCompositorTriggers() {
                 *document_->GetFrame())) {
       host->DetachTrigger(compositor_trigger);
     }
-  }
+  });
 }
 
 void DocumentAnimations::Trace(Visitor* visitor) const {
@@ -515,9 +515,9 @@ void DocumentAnimations::UpdateCompositorAnimationTriggers(
     return;
   }
 
-  for (AnimationTrigger* trigger : triggers_) {
+  triggers_.RecordReplayForEach([&](AnimationTrigger* trigger) {
     trigger->UpdateCompositorTrigger(paint_artifact_compositor);
-  }
+  });
 }
 
 void DocumentAnimations::UpdateAnimationTriggerAttachments() {
