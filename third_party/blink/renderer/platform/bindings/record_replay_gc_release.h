@@ -113,6 +113,13 @@ class PLATFORM_EXPORT RecordReplayGCRelease final
   static void DropKeepAlive(int id);
 
   static void ForcePoll(v8::Isolate* isolate);
+  // Like ForcePoll(), for the current thread's isolate. Cheaper without
+  // recording, where it doesn't look the isolate up.
+  static void ForcePoll();
+
+  // Whether the GC's atomic pause runs, where an owner's weak processing
+  // removes what the GC collected, and nothing can allocate.
+  static bool InGC();
 
   explicit RecordReplayGCRelease(v8::Isolate* isolate);
 

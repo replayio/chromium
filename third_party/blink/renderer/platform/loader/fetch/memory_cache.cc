@@ -135,9 +135,7 @@ int GetResourceTypePriority(ResourceType type) {
 // While recording or replaying, removes the entries whose resources the
 // recording's GC collected, so that both sides find the same ones.
 void RecordReplayDropReleased() {
-  if (recordreplay::IsRecordingOrReplaying()) {
-    RecordReplayGCRelease::ForcePoll(v8::Isolate::TryGetCurrent());
-  }
+  RecordReplayGCRelease::ForcePoll();
 }
 
 }  // namespace
@@ -457,9 +455,11 @@ HeapVector<Member<Resource>> MemoryCache::ResourcesForURL(
   DCHECK(IsMainThread());
   KURL url = RemoveFragmentIdentifierIfNeeded(resource_url);
   HeapVector<Member<Resource>> results;
-  // Allocates before the GC poll, so no GC collects a resource after it.
-  results.reserve(resource_maps_.size());
-  RecordReplayDropReleased();
+  if (recordreplay::IsRecordingOrReplaying()) {
+    // Allocates before the GC poll, so no GC collects a resource after it.
+    results.reserve(resource_maps_.size());
+    RecordReplayDropReleased();
+  }
   for (const auto& resource_maps_it : resource_maps_) {
     const auto resources_it = resource_maps_it.value->find(url);
     if (resources_it == resource_maps_it.value->end())

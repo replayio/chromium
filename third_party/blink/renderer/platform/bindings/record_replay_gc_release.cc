@@ -5,7 +5,9 @@
 #include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
+#include "third_party/blink/renderer/platform/heap/thread_state.h"
 #include "third_party/blink/renderer/platform/heap/thread_state_scopes.h"
+#include "v8/include/cppgc/heap-state.h"
 
 namespace blink {
 
@@ -138,6 +140,19 @@ void RecordReplayGCRelease::ForcePoll(v8::Isolate* isolate) {
   if (isolate) {
     v8::replayio::PollReplayGCReleases(isolate);
   }
+}
+
+// static
+void RecordReplayGCRelease::ForcePoll() {
+  if (recordreplay::IsRecordingOrReplaying()) {
+    ForcePoll(v8::Isolate::TryGetCurrent());
+  }
+}
+
+// static
+bool RecordReplayGCRelease::InGC() {
+  return cppgc::subtle::HeapState::IsInAtomicPause(
+      ThreadState::Current()->heap_handle());
 }
 
 void RecordReplayGCRelease::WillBeDestroyed() {

@@ -397,7 +397,7 @@ void IntersectionObserver::RecordReplayRootCollected(
 }
 
 Node* IntersectionObserver::rootForBinding() {
-  RecordReplayGCRelease::ForcePoll(v8::Isolate::TryGetCurrent());
+  RecordReplayGCRelease::ForcePoll();
   return root();
 }
 
@@ -407,7 +407,7 @@ bool IntersectionObserver::RootIsValid() const {
 
 void IntersectionObserver::observe(Element* target,
                                    ExceptionState& exception_state) {
-  RecordReplayGCRelease::ForcePoll(v8::Isolate::TryGetCurrent());
+  RecordReplayGCRelease::ForcePoll();
   if (!RootIsValid() || !target)
     return;
 
@@ -437,7 +437,7 @@ void IntersectionObserver::observe(Element* target,
 
 void IntersectionObserver::unobserve(Element* target,
                                      ExceptionState& exception_state) {
-  RecordReplayGCRelease::ForcePoll(v8::Isolate::TryGetCurrent());
+  RecordReplayGCRelease::ForcePoll();
   if (!target || !target->IntersectionObserverData())
     return;
 
@@ -458,7 +458,7 @@ void IntersectionObserver::unobserve(Element* target,
 }
 
 void IntersectionObserver::disconnect(ExceptionState& exception_state) {
-  RecordReplayGCRelease::ForcePoll(v8::Isolate::TryGetCurrent());
+  RecordReplayGCRelease::ForcePoll();
   observations_.RecordReplayForEach(
       [](IntersectionObservation* observation) { observation->Disconnect(); });
   observations_.clear();

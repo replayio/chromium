@@ -5,6 +5,9 @@
 #ifndef THIRD_PARTY_BLINK_RENDERER_PLATFORM_BINDINGS_RECORD_REPLAY_WEAK_SET_H_
 #define THIRD_PARTY_BLINK_RENDERER_PLATFORM_BINDINGS_RECORD_REPLAY_WEAK_SET_H_
 
+#include <tuple>
+#include <utility>
+
 #include "base/record_replay.h"
 #include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_map.h"
@@ -347,6 +350,7 @@ class RecordReplayWeakSet {
       return;
     }
     HeapVector<Member<T>> values;
+    values.reserve(set_.size());
     for (T* value : set_) {
       values.push_back(value);
     }
@@ -403,24 +407,31 @@ class RecordReplayWeakSet {
   }
 
  private:
+  template <typename... Sets>
+  friend void RecordReplayDropAllReleased(const Sets&... sets);
+
   // An owner's custom weak processing removes members the GC collected. Their
   // entries in `members_` go with them, and the GC can't allocate.
-  static bool InGC() {
-    return cppgc::subtle::HeapState::IsInAtomicPause(
-        ThreadState::Current()->heap_handle());
-  }
-
   void Forget(T* value) {
-    if (members_ && !InGC() && !set_.Contains(value)) {
+    if (members_ && !RecordReplayGCRelease::InGC() && !set_.Contains(value)) {
       members_->Forget(value);
     }
   }
 
   HeapHashSet<WeakMember<T>> TakeReleased() const {
-    if (!members_ || InGC()) {
+    if (!members_ || RecordReplayGCRelease::InGC()) {
       return {};
     }
     HeapHashSet<WeakMember<T>> released = members_->TakeReleased();
+    EraseReleased(released);
+    return released;
+  }
+
+  HeapHashSet<WeakMember<T>> TakePolled() const {
+    return members_ ? members_->TakePolled() : HeapHashSet<WeakMember<T>>();
+  }
+
+  void EraseReleased(const HeapHashSet<WeakMember<T>>& released) const {
     for (T* value : released) {
       // A counted set, whose RemoveAll() takes a member. A plain set's takes
       // a collection.
@@ -430,12 +441,27 @@ class RecordReplayWeakSet {
         set_.erase(value);
       }
     }
-    return released;
   }
 
   mutable Set set_;
   Member<RecordReplayWeakMembers<T>> members_;
 };
+
+// For an owner which reads several of its sets together, such as to find
+// whether any has members: one GC poll releases the members of all of them.
+// It takes the released members of every set before erasing any, as an erase
+// can allocate, and so collect members the poll then didn't release.
+template <typename... Sets>
+void RecordReplayDropAllReleased(const Sets&... sets) {
+  if (!(sets.members_ || ...) || RecordReplayGCRelease::InGC()) {
+    return;
+  }
+  RecordReplayGCRelease::ForcePoll(v8::Isolate::TryGetCurrent());
+  auto released = std::make_tuple(sets.TakePolled()...);
+  [&]<size_t... I>(std::index_sequence<I...>) {
+    (sets.EraseReleased(std::get<I>(released)), ...);
+  }(std::index_sequence_for<Sets...>());
+}
 
 // For an owner whose map holds its values weakly, such as a cache which
 // creates a value again when the GC collected the old one. While recording or

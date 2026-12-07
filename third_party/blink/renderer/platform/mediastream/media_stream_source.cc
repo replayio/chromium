@@ -237,9 +237,8 @@ void MediaStreamSource::OnDeviceCaptureConfigurationChange(
 
   // Observers may dispatch events which create and add new Observers;
   // take a snapshot so as to safely iterate.
-  HeapVector<Member<Observer>> observers;
-  observers_.RecordReplayForEach(
-      [&](Observer* observer) { observers.push_back(observer); });
+  HeapVector<Member<Observer>> observers(observers_);
+  observers_.RecordReplayDropReleased(observers);
   for (auto observer : observers) {
     observer->SourceChangedCaptureConfiguration();
   }
@@ -260,9 +259,8 @@ void MediaStreamSource::OnDeviceCaptureHandleChange(
 
   // Observers may dispatch events which create and add new Observers;
   // take a snapshot so as to safely iterate.
-  HeapVector<Member<Observer>> observers;
-  observers_.RecordReplayForEach(
-      [&](Observer* observer) { observers.push_back(observer); });
+  HeapVector<Member<Observer>> observers(observers_);
+  observers_.RecordReplayDropReleased(observers);
   for (auto observer : observers) {
     observer->SourceChangedCaptureHandle();
   }
@@ -277,9 +275,8 @@ void MediaStreamSource::OnZoomLevelChange(const MediaStreamDevice& device,
 
   // Observers may dispatch events which create and add new Observers;
   // take a snapshot so as to safely iterate.
-  HeapVector<Member<Observer>> observers;
-  observers_.RecordReplayForEach(
-      [&](Observer* observer) { observers.push_back(observer); });
+  HeapVector<Member<Observer>> observers(observers_);
+  observers_.RecordReplayDropReleased(observers);
   for (auto observer : observers) {
     observer->SourceChangedZoomLevel(zoom_level);
   }
