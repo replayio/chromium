@@ -80,6 +80,11 @@ class CORE_EXPORT AnimationTrigger : public ScriptWrappable,
 
   void Dispose();
 
+  // While recording or replaying, does what the pre-finalizers of the
+  // animations the GC poll released since do upstream when they remove them
+  // (see RecordReplayAnimationReleased()).
+  void RecordReplayRemoveReleased();
+
   void Trace(Visitor* visitor) const override;
 
  protected:
@@ -110,8 +115,6 @@ class CORE_EXPORT AnimationTrigger : public ScriptWrappable,
   // timeline. For an event trigger, it corresponds to the document to which the
   // event source (the element) is connected.
   virtual Document* GetDocument() { return nullptr; }
-  // The document whose task runner RecordReplayAnimationReleased() posts to.
-  virtual Document* RecordReplayDocument() { return GetDocument(); }
 
   // The (main thread) cc::AnimationTrigger corresponding to |this|. The impl
   // thread version is cloned from this.
@@ -136,14 +139,13 @@ class CORE_EXPORT AnimationTrigger : public ScriptWrappable,
 
   void RecordReplayDropReleased();
   void RecordReplayAnimationReleased();
-  void RecordReplayRemoveReleased();
 
   AnimationBehaviorMap animation_behavior_map_;
   // While recording or replaying, the GC collecting an animation leaves its
   // entry in the map until the GC poll after the recording's GC collected it
   // (see RecordReplayWeakMembers), so BehaviorMap() drops those first.
   Member<RecordReplayWeakMembers<Animation>> record_replay_animations_;
-  bool record_replay_removal_posted_ = false;
+  bool record_replay_animation_released_ = false;
 };
 
 }  // namespace blink

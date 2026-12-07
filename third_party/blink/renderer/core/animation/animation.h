@@ -64,6 +64,8 @@ class AnimationTimeline;
 class AnimationTrigger;
 class Element;
 class PaintArtifactCompositor;
+template <typename T>
+class RecordReplayWeakMembers;
 class StyleChangeReasonForTracing;
 class TreeScope;
 class TimelineRange;
@@ -636,6 +638,7 @@ class CORE_EXPORT Animation : public EventTarget,
       ExceptionState& exception_state);
 
   void DisassociateTriggers();
+  void RecordReplayDropReleasedTriggers();
 
   // Returns the effective zoom for the keyframe effect's target, or 1.f if
   // there is no keyframe effect or no target with computed style.
@@ -822,6 +825,11 @@ class CORE_EXPORT Animation : public EventTarget,
   bool paused_for_trigger_ = false;
 
   HeapHashSet<WeakMember<AnimationTrigger>> triggers_;
+  // While recording or replaying, the GC collecting a trigger leaves it in
+  // `triggers_` until the GC poll after the recording's GC collected it (see
+  // RecordReplayWeakMembers), so GetTriggers() and the other readers drop
+  // those first.
+  Member<RecordReplayWeakMembers<AnimationTrigger>> record_replay_triggers_;
 
   AnimationTriggerData trigger_data_;
 

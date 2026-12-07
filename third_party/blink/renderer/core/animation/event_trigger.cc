@@ -59,11 +59,12 @@ void EventTrigger::Invoke() {
   // TODO(441908430): EventTriggers should account for deactivate events &
   // behaviors. When an event occurs, we should determine, based on the event
   // and the trigger's state, whether activate or deactivate has occurred.
+  //
+  // While recording or replaying, the listener stays until an event after the
+  // GC poll which released the trigger's last animation, instead of leaving
+  // when the GC collects that animation.
+  RecordReplayRemoveReleased();
   PerformActivate();
-}
-
-Document* EventTrigger::RecordReplayDocument() {
-  return event_target_ ? &event_target_->GetDocument() : nullptr;
 }
 
 void EventTrigger::Trace(Visitor* visitor) const {

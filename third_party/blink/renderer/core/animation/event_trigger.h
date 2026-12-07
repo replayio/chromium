@@ -44,7 +44,6 @@ class CORE_EXPORT EventTrigger : public AnimationTrigger {
 
   void DidAddAnimation() override;
   void DidRemoveAnimation(Animation* animation) override;
-  Document* RecordReplayDocument() override;
   void ClearListenerIfNecessary();
 
   String event_type_;

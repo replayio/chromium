@@ -237,6 +237,14 @@ void DocumentAnimations::UpdateAnimations(
     document_->View()->ScheduleAnimation(cc::BeginMainFrameReason::kAnimation);
   }
 
+  // While recording or replaying, triggers remove here the animations the GC
+  // polls released since, which upstream their pre-finalizers remove.
+  if (recordreplay::IsRecordingOrReplaying("leak-references",
+                                           "DocumentAnimations")) {
+    triggers_.RecordReplayForEach([](AnimationTrigger* trigger) {
+      trigger->RecordReplayRemoveReleased();
+    });
+  }
   UpdateCompositorAnimationTriggers(paint_artifact_compositor);
 
   document_->GetWorkletAnimationController().UpdateAnimationStates();

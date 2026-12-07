@@ -10,7 +10,6 @@
 #include "third_party/blink/renderer/core/animation/animation.h"
 #include "third_party/blink/renderer/core/animation/animation_timeline.h"
 #include "third_party/blink/renderer/core/animation/css/css_animation.h"
-#include "third_party/blink/renderer/core/dom/document.h"
 #include "third_party/blink/renderer/core/frame/web_feature.h"
 #include "third_party/blink/renderer/platform/animation/compositor_animation.h"
 #include "third_party/blink/renderer/platform/instrumentation/use_counter.h"
@@ -303,9 +302,9 @@ void AnimationTrigger::addAnimation(
 
 void AnimationTrigger::removeAnimation(Animation* animation) {
   // While recording or replaying, an animation the GC collects, whose
-  // pre-finalizer removes it, leaves at the GC poll after the recording's GC
-  // collected it instead, as the GC runs at different points on each side (see
-  // RecordReplayAnimationReleased()).
+  // pre-finalizer removes it, leaves after the GC poll which releases it
+  // instead, as the GC runs at different points on each side (see
+  // RecordReplayRemoveReleased()).
   if (record_replay_animations_ && cppgc::subtle::HeapState::IsInAtomicPause(
                                        ThreadState::Current()->heap_handle())) {
     return;
@@ -387,24 +386,19 @@ void AnimationTrigger::RecordReplayDropReleased() {
   }
 }
 
-// The GC poll releasing an animation the recording's GC collected does what
-// the animation's pre-finalizer does upstream when it removes the animation
-// (see removeAnimation()). That poll can run while the map, or the timeline's
-// triggers, are iterated, so it leaves that to a task.
+// The GC poll releasing an animation the recording's GC collected only marks
+// the trigger. That poll also runs this on the replay alone for a trigger the
+// recording's GC collected too, and it can run while the map or the timeline's
+// triggers are iterated.
 void AnimationTrigger::RecordReplayAnimationReleased() {
-  Document* document = RecordReplayDocument();
-  if (record_replay_removal_posted_ || !document) {
-    return;
-  }
-  record_replay_removal_posted_ = true;
-  document->GetTaskRunner(TaskType::kInternalDefault)
-      ->PostTask(FROM_HERE,
-                 BindOnce(&AnimationTrigger::RecordReplayRemoveReleased,
-                          WrapWeakPersistent(this)));
+  record_replay_animation_released_ = true;
 }
 
 void AnimationTrigger::RecordReplayRemoveReleased() {
-  record_replay_removal_posted_ = false;
+  if (!record_replay_animation_released_) {
+    return;
+  }
+  record_replay_animation_released_ = false;
   DidRemoveAnimation(nullptr);
 }
 
