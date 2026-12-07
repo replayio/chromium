@@ -155,7 +155,8 @@ class RecordReplayWeakMembers final
   // Puts `copy` in the order its members were tracked, which both sides share,
   // by their release ids, which V8 hands out in that order. A member pinned
   // where its release couldn't be tracked has none, and goes in front by its
-  // RecordReplayId() or pointer id instead.
+  // RecordReplayId() or pointer id instead. A member a poll released has
+  // neither and goes first, for the owner to drop.
   template <typename Copy>
   void SortByInsertion(Copy& copy) const {
     if (copy.size() < 2) {
@@ -171,8 +172,7 @@ class RecordReplayWeakMembers final
       auto it = tokens_.find(copy[i]);
       if (it != tokens_.end()) {
         entry.release_id = it->value->release_id();
-      }
-      if (!entry.release_id) {
+      } else if (strong_.Contains(copy[i])) {
         entry.pinned_id = PinnedOrderId(copy[i]);
       }
       sorted = sorted && (order.empty() || order.back() < entry);
