@@ -866,10 +866,8 @@ void Resource::RecordReplayClientReleased() {
 }
 
 void Resource::RecordReplayDropReleasedClients() const {
-  clients_.RecordReplayDropReleased();
-  clients_awaiting_callback_.RecordReplayDropReleased();
-  finished_clients_.RecordReplayDropReleased();
-  finish_observers_.RecordReplayDropReleased();
+  RecordReplayDropAllReleased(clients_, clients_awaiting_callback_,
+                              finished_clients_, finish_observers_);
 }
 
 void Resource::DidRemoveClientOrObserver() {

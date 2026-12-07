@@ -298,8 +298,7 @@ class CORE_EXPORT ImageResourceContent final
   // Both sides read the observers after dropping those the recording's GC
   // collected, and notify them in pointer id order.
   void RecordReplayDropReleasedObservers() const {
-    observers_.RecordReplayDropReleased();
-    finished_observers_.RecordReplayDropReleased();
+    RecordReplayDropAllReleased(observers_, finished_observers_);
   }
   static void RecordReplayObserverCollected(ImageResourceContent* content);
   using ObserverSet = RecordReplayWeakSet<
