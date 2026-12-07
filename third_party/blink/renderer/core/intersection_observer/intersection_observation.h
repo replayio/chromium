@@ -99,19 +99,15 @@ class CORE_EXPORT IntersectionObservation final
   // generate a notification and schedule it for delivery.
   void ProcessIntersectionGeometry(const IntersectionGeometry& geometry,
                                    ComputeIntersectionsContext&);
-  void RecordReplayTargetCollected(RecordReplayGCReleaseToken*);
-  void RecordReplayUntrackTarget();
 
   Member<IntersectionObserver> observer_;
   WeakMember<Element> target_;
   // While recording or replaying, the target's collection clears target_ at
   // the GC poll after the recording's GC collected it, on both sides, and the
   // controller polls before it reads the targets. The entry dies with the
-  // target, and its token notes that. Where the release can't be tracked, the
-  // target is kept alive instead, until the observation is disconnected.
+  // target, and its token notes that.
   HeapHashMap<WeakMember<Element>, Member<RecordReplayGCReleaseToken>>
       record_replay_target_token_;
-  Member<Element> replay_strong_target_;
   HeapVector<Member<IntersectionObserverEntry>> entries_;
   base::TimeTicks last_run_time_;
 

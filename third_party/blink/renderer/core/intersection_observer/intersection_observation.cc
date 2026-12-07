@@ -24,33 +24,20 @@ IntersectionObservation::IntersectionObservation(IntersectionObserver& observer,
     : observer_(observer), target_(&target) {
   // Pointer registration is needed for sorting in IntersectionObserverController::ComputeIntersections.
   recordreplay::RegisterPointer("IntersectionObservation", this);
-  // See record_replay_target_token_.
-  if (recordreplay::IsRecordingOrReplaying("leak-references",
-                                           "IntersectionObservation")) {
-    if (auto* token = RecordReplayGCReleaseToken::Track(
-            v8::Isolate::TryGetCurrent(), &target,
-            BindOnce(&IntersectionObservation::RecordReplayTargetCollected,
-                     WrapWeakPersistent(this)))) {
-      record_replay_target_token_.Set(&target, token);
-    } else {
-      replay_strong_target_ = &target;
-    }
+  // See record_replay_target_token_. The release finds target_ already
+  // cleared when recording.
+  if (auto* token = RecordReplayGCReleaseToken::Track(
+          v8::Isolate::TryGetCurrent(), &target,
+          BindOnce(
+              [](IntersectionObservation* observation,
+                 RecordReplayGCReleaseToken*) {
+                if (observation) {
+                  observation->target_ = nullptr;
+                }
+              },
+              WrapWeakPersistent(this)))) {
+    record_replay_target_token_.Set(&target, token);
   }
-}
-
-void IntersectionObservation::RecordReplayTargetCollected(
-    RecordReplayGCReleaseToken* token) {
-  // Already null when recording, where the GC cleared the target.
-  target_ = nullptr;
-  record_replay_target_token_.clear();
-}
-
-void IntersectionObservation::RecordReplayUntrackTarget() {
-  for (auto& token : record_replay_target_token_.Values()) {
-    token->Untrack();
-  }
-  record_replay_target_token_.clear();
-  replay_strong_target_ = nullptr;
 }
 
 int64_t IntersectionObservation::ComputeIntersection(
@@ -140,7 +127,6 @@ void IntersectionObservation::Disconnect() {
   }
   entries_.clear();
   observer_.Clear();
-  RecordReplayUntrackTarget();
 }
 
 void IntersectionObservation::Trace(Visitor* visitor) const {
@@ -148,7 +134,6 @@ void IntersectionObservation::Trace(Visitor* visitor) const {
   visitor->Trace(entries_);
   visitor->Trace(target_);
   visitor->Trace(record_replay_target_token_);
-  visitor->Trace(replay_strong_target_);
 }
 
 bool IntersectionObservation::CanUseCachedRectsForTesting(
