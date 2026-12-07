@@ -43,8 +43,9 @@ ElementAnimations::ElementAnimations() : animation_style_change_(false) {}
 ElementAnimations::~ElementAnimations() = default;
 
 void ElementAnimations::RestartAnimationOnCompositor() {
-  RecordReplayForEachAnimation(
-      [](Animation& animation) { animation.RestartAnimationOnCompositor(); });
+  for (const auto& entry : animations_.RecordReplayLive()) {
+    entry.key->RestartAnimationOnCompositor();
+  }
 }
 
 void ElementAnimations::Trace(Visitor* visitor) const {
@@ -245,36 +246,36 @@ bool ElementAnimations::SetCompositedBackgroundColorStatus(
 
 void ElementAnimations::CancelCompositedAnimationsAffectingProperties(
     const CSSBitset& property_bitset) {
-  RecordReplayForEachAnimation([&](Animation& animation) {
-    if (!animation.HasActiveAnimationsOnCompositor()) {
-      return;
+  for (auto& entry : animations_.RecordReplayLive()) {
+    if (!entry.key->HasActiveAnimationsOnCompositor()) {
+      continue;
     }
-    KeyframeEffect* effect = DynamicTo<KeyframeEffect>(animation.effect());
+    KeyframeEffect* effect = DynamicTo<KeyframeEffect>(entry.key->effect());
     if (!effect) {
-      return;
+      continue;
     }
 
     for (const auto& property : effect->Model()->DynamicProperties()) {
       if (property_bitset.Has(property.GetCSSProperty().PropertyID())) {
-        animation.SetCompositorPending(
+        entry.key->SetCompositorPending(
             Animation::CompositorPendingReason::kPendingCancel);
         // No need to check the remaining properties once we have forced the
         // fallback to a main-thread animation.
         break;
       }
     }
-  });
+  }
 }
 
 void ElementAnimations::DowngradeCompositedAnimationsAffectingProperties(
     const AnimatedSourceBitset& properties) {
-  RecordReplayForEachAnimation([&](Animation& animation) {
-    if (!animation.HasActiveAnimationsOnCompositor()) {
-      return;
+  for (auto& entry : animations_.RecordReplayLive()) {
+    if (!entry.key->HasActiveAnimationsOnCompositor()) {
+      continue;
     }
-    KeyframeEffect* effect = DynamicTo<KeyframeEffect>(animation.effect());
+    KeyframeEffect* effect = DynamicTo<KeyframeEffect>(entry.key->effect());
     if (!effect) {
-      return;
+      continue;
     }
 
     for (const auto& property : effect->Model()->DynamicProperties()) {
@@ -283,12 +284,12 @@ void ElementAnimations::DowngradeCompositedAnimationsAffectingProperties(
       if (tracked && properties.Has(*tracked)) {
         // `kPendingDowngrade` skips the composited paint status update, which
         // must not run in pre-paint.
-        animation.SetCompositorPending(
+        entry.key->SetCompositorPending(
             Animation::CompositorPendingReason::kPendingDowngrade);
         break;
       }
     }
-  });
+  }
 }
 
 }  // namespace blink

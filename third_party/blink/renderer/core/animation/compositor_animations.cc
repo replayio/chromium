@@ -695,31 +695,31 @@ void CompositorAnimations::CancelIncompatibleAnimationsOnCompositor(
   ElementAnimations* element_animations = target_element.GetElementAnimations();
   DCHECK(element_animations);
 
-  element_animations->RecordReplayForEachAnimation(
-      [&](Animation& attached_animation) {
-        const auto* effect =
-            DynamicTo<KeyframeEffect>(attached_animation.effect());
-        if (!effect || effect->EffectTarget() != target_element) {
-          return;
-        }
+  for (const auto& entry : element_animations->RecordReplayLiveAnimations()) {
+    Animation* attached_animation = entry.key;
+    const auto* effect =
+        DynamicTo<KeyframeEffect>(attached_animation->effect());
+    if (!effect || effect->EffectTarget() != target_element) {
+      continue;
+    }
 
-        if (!ConsiderAnimationAsIncompatible(attached_animation,
-                                             animation_to_add, effect_to_add)) {
-          return;
-        }
+    if (!ConsiderAnimationAsIncompatible(*attached_animation, animation_to_add,
+                                         effect_to_add)) {
+      continue;
+    }
 
-        for (size_t i = 0; i < kCompositableProperties.size(); i++) {
-          if (!affects_property[i]) {
-            continue;
-          }
+    for (size_t i = 0; i < kCompositableProperties.size(); i++) {
+      if (!affects_property[i]) {
+        continue;
+      }
 
-          PropertyHandle property(CSSProperty::Get(kCompositableProperties[i]));
-          if (effect->Affects(property)) {
-            attached_animation.CancelAnimationOnCompositor();
-            break;
-          }
-        }
-      });
+      PropertyHandle property(CSSProperty::Get(kCompositableProperties[i]));
+      if (effect->Affects(property)) {
+        attached_animation->CancelAnimationOnCompositor();
+        break;
+      }
+    }
+  }
 }
 
 void CompositorAnimations::StartAnimationOnCompositor(
