@@ -1006,7 +1006,7 @@ void SVGElement::SetNeedsStyleRecalcForInstances(
   if (set.empty())
     return;
 
-  for (SVGElement* instance : set.RecordReplayLive())
+  for (SVGElement* instance : set)
     instance->SetNeedsStyleRecalc(change_type, reason);
 }
 

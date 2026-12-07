@@ -6,6 +6,7 @@
 #define THIRD_PARTY_BLINK_RENDERER_PLATFORM_BINDINGS_RECORD_REPLAY_WEAK_SET_H_
 
 #include <algorithm>
+#include <optional>
 #include <tuple>
 #include <utility>
 
@@ -366,7 +367,9 @@ class RecordReplayWeakSet {
       STACK_ALLOCATED();
 
      public:
-      Iterator(const LiveRange& range, const_iterator it, wtf_size_t index)
+      Iterator(const LiveRange& range,
+               std::optional<const_iterator> it,
+               wtf_size_t index)
           : range_(range), it_(it), index_(index) {
         SkipLeft();
       }
@@ -374,7 +377,8 @@ class RecordReplayWeakSet {
       // A reference, so that loops which take the set's elements by
       // reference keep working. It lasts until the next increment.
       Value& operator*() const {
-        value_ = Value(range_.copied_ ? range_.copy_[index_].Get() : Get(*it_));
+        value_ =
+            Value(range_.copied_ ? range_.copy_[index_].Get() : Get(**it_));
         return value_;
       }
 
@@ -383,13 +387,13 @@ class RecordReplayWeakSet {
           ++index_;
           SkipLeft();
         } else {
-          ++it_;
+          ++*it_;
         }
         return *this;
       }
 
       bool operator==(const Iterator& other) const {
-        return range_.copied_ ? index_ == other.index_ : it_ == other.it_;
+        return range_.copied_ ? index_ == other.index_ : *it_ == *other.it_;
       }
 
      private:
@@ -411,7 +415,10 @@ class RecordReplayWeakSet {
       }
 
       const LiveRange& range_;
-      const_iterator it_;
+      // None over the copy, as an iterator of a weak set keeps its backing
+      // strong while it lives, which would keep members alive that the loop
+      // adds and drops.
+      std::optional<const_iterator> it_;
       wtf_size_t index_;
       mutable Value value_{nullptr};
     };
@@ -428,10 +435,16 @@ class RecordReplayWeakSet {
     }
 
     Iterator begin() const {
-      return Iterator(*this, copied_ ? set_.end() : set_.begin(), 0);
+      if (copied_) {
+        return Iterator(*this, std::nullopt, 0);
+      }
+      return Iterator(*this, set_.begin(), 0);
     }
     Iterator end() const {
-      return Iterator(*this, set_.end(), copied_ ? copy_.size() : 0);
+      if (copied_) {
+        return Iterator(*this, std::nullopt, copy_.size());
+      }
+      return Iterator(*this, set_.end(), 0);
     }
 
    private:
