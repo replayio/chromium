@@ -309,13 +309,16 @@ void AnimationTrigger::removeAnimation(Animation* animation) {
 
   animation->RemoveTrigger(this);
   animation_behavior_map_.erase(animation);
+  if (record_replay_animations_) {
+    record_replay_animations_->Forget(animation);
+  }
   DidRemoveAnimation(animation);
 }
 
 HeapVector<Member<Animation>> AnimationTrigger::getAnimations() {
   HeapVector<Member<Animation>> animations;
 
-  for (auto& [animation, behaviors] : animation_behavior_map_) {
+  for (auto& [animation, behaviors] : BehaviorMap()) {
     animations.push_back(animation);
   }
 
@@ -345,10 +348,32 @@ void AnimationTrigger::UpdateBehaviorMap(Animation& animation,
                                          Behavior deactivate_behavior) {
   animation_behavior_map_.Set(
       &animation, std::make_pair<>(activate_behavior, deactivate_behavior));
+  if (recordreplay::IsRecordingOrReplaying("leak-references",
+                                           "AnimationTrigger")) {
+    if (!record_replay_animations_) {
+      record_replay_animations_ =
+          MakeGarbageCollected<RecordReplayWeakMembers<Animation>>();
+    }
+    // Blink enters each thread's isolate for the thread's lifetime.
+    record_replay_animations_->Track(v8::Isolate::TryGetCurrent(), &animation);
+  }
+}
+
+void AnimationTrigger::RecordReplayDropReleased() {
+  // Activation leaves the map as it is.
+  if (!record_replay_animations_ || is_activating_or_deactivating_ ||
+      cppgc::subtle::HeapState::IsInAtomicPause(
+          ThreadState::Current()->heap_handle())) {
+    return;
+  }
+  for (Animation* animation : record_replay_animations_->TakeReleased()) {
+    animation_behavior_map_.erase(animation);
+  }
 }
 
 void AnimationTrigger::PerformActivate(
     std::optional<base::TimeDelta> async_activate_time) {
+  RecordReplayDropReleased();
   base::AutoReset<bool> is_activating(&is_activating_or_deactivating_, true);
 
   for (auto [animation, behaviors] : animation_behavior_map_) {
@@ -365,6 +390,7 @@ void AnimationTrigger::PerformActivate(
 
 void AnimationTrigger::PerformDeactivate(
     std::optional<base::TimeDelta> async_deactivate_time) {
+  RecordReplayDropReleased();
   base::AutoReset<bool> is_deactivating(&is_activating_or_deactivating_, true);
 
   for (auto [animation, behaviors] : animation_behavior_map_) {
@@ -385,7 +411,7 @@ void AnimationTrigger::UpdateCompositorTriggerAnimations(
   CHECK(compositor_trigger_);
 
   std::vector<cc::AnimationTrigger::AnimationData> animation_data;
-  for (auto& [animation, behaviors] : animation_behavior_map_) {
+  for (auto& [animation, behaviors] : BehaviorMap()) {
     if (!CanCompositeBehavior(behaviors.first) ||
         !CanCompositeBehavior(behaviors.second)) {
       continue;
@@ -473,6 +499,7 @@ bool AnimationTrigger::IsTriggeredOnCompositor(
 
 void AnimationTrigger::Trace(Visitor* visitor) const {
   visitor->Trace(animation_behavior_map_);
+  visitor->Trace(record_replay_animations_);
   ScriptWrappable::Trace(visitor);
 }
 

@@ -11,6 +11,7 @@
 #include "third_party/blink/renderer/bindings/core/v8/v8_animation_trigger_behavior.h"
 #include "third_party/blink/renderer/core/animation/animation.h"
 #include "third_party/blink/renderer/core/style/computed_style_constants.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_weak_set.h"
 #include "third_party/blink/renderer/platform/bindings/script_wrappable.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_map.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_set.h"
@@ -54,7 +55,10 @@ class CORE_EXPORT AnimationTrigger : public ScriptWrappable,
   virtual bool IsTimelineTrigger() const;
   virtual bool IsEventTrigger() const;
 
-  AnimationBehaviorMap& BehaviorMap() { return animation_behavior_map_; }
+  AnimationBehaviorMap& BehaviorMap() {
+    RecordReplayDropReleased();
+    return animation_behavior_map_;
+  }
   void UpdateBehaviorMap(Animation& animation,
                          Behavior activate_behavior,
                          Behavior deactivate_behavior);
@@ -128,7 +132,13 @@ class CORE_EXPORT AnimationTrigger : public ScriptWrappable,
   void UpdateCompositorTriggerAnimations(
       const PaintArtifactCompositor* paint_artifact_compositor);
 
+  void RecordReplayDropReleased();
+
   AnimationBehaviorMap animation_behavior_map_;
+  // While recording or replaying, the GC collecting an animation leaves its
+  // entry in the map until the GC poll after the recording's GC collected it
+  // (see RecordReplayWeakMembers), so BehaviorMap() drops those first.
+  Member<RecordReplayWeakMembers<Animation>> record_replay_animations_;
 };
 
 }  // namespace blink
