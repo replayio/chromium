@@ -40,6 +40,10 @@ class CanvasCaptureMediaStreamTrack final : public MediaStreamTrackImpl {
   void Trace(Visitor*) const override;
 
  private:
+  // While recording or replaying, the listener's collection stops its handler
+  // at a GC poll. Where that can't be tracked, the track keeps itself alive.
+  void RecordReplayPinUnlessCollectible();
+
   Member<HTMLCanvasElement> canvas_element_;
   Member<CanvasDrawListener> draw_listener_;
 };

@@ -103,6 +103,10 @@ class PLATFORM_EXPORT MediaStreamComponent : public GarbageCollectedMixin {
   virtual void AddSourceObserver(MediaStreamSource::Observer*) = 0;
 
   virtual String ToString() const = 0;
+
+  // Whether, while recording or replaying, the GC collecting this stops its
+  // platform track at a GC poll (see MediaStreamComponentImpl).
+  virtual bool RecordReplayStopsWhenCollected() const { return false; }
 };
 
 class PLATFORM_EXPORT MediaStreamComponents final
