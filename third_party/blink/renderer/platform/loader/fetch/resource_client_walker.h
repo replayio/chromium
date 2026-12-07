@@ -25,6 +25,9 @@
 #ifndef THIRD_PARTY_BLINK_RENDERER_PLATFORM_LOADER_FETCH_RESOURCE_CLIENT_WALKER_H_
 #define THIRD_PARTY_BLINK_RENDERER_PLATFORM_LOADER_FETCH_RESOURCE_CLIENT_WALKER_H_
 
+#include <algorithm>
+
+#include "base/record_replay.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_counted_set.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_vector.h"
 #include "third_party/blink/renderer/platform/heap/member.h"
@@ -45,6 +48,14 @@ class ResourceClientWalker {
   explicit ResourceClientWalker(const Resource::ClientSet& set)
       : client_set_(set), client_vector_(client_set_.Values()) {
     client_set_.RecordReplayDropReleased(client_vector_);
+    // The set's order depends on when the GC collected other clients, which
+    // the recording's GC leaves as empty slots while the replay erases them
+    // at the GC poll, and an erase can shrink the set.
+    if (recordreplay::IsRecordingOrReplaying("pointer-ids")) {
+      std::sort(
+          client_vector_.begin(), client_vector_.end(),
+          recordreplay::CompareMemberByPointerId<Member<ResourceClient>>());
+    }
   }
 
   T* Next() {
