@@ -4,10 +4,8 @@
 
 #include "third_party/blink/renderer/core/workers/worklet_module_responses_map.h"
 
-#include <algorithm>
 #include <optional>
 
-#include "base/record_replay.h"
 #include "base/task/single_thread_task_runner.h"
 #include "third_party/blink/renderer/platform/scheduler/public/post_cross_thread_task.h"
 #include "third_party/blink/renderer/platform/wtf/cross_thread_functional.h"
@@ -27,32 +25,7 @@ void WorkletModuleResponsesMap::Entry::AddClient(
     scoped_refptr<base::SingleThreadTaskRunner> client_task_runner) {
   // Clients can be added only while a module script is being fetched.
   CHECK_EQ(state_, State::kFetching);
-  // Registered for OrderedClients().
-  recordreplay::RegisterPointer("WorkletModuleResponsesMap::Entry client",
-                                client);
   clients_.insert(client, client_task_runner);
-}
-
-// The clients in the order they were added, when recording or replaying. The
-// map orders them by their addresses' hash, and the tasks posted to them have
-// to be posted in the same order when replaying.
-std::vector<WorkletModuleResponsesMap::Entry::ClientAndTaskRunner>
-WorkletModuleResponsesMap::Entry::OrderedClients() {
-  std::vector<ClientAndTaskRunner> clients;
-  for (auto& it : clients_) {
-    clients.emplace_back(it.key, it.value);
-  }
-  if (recordreplay::IsRecordingOrReplaying("pointer-ids")) {
-    std::sort(clients.begin(), clients.end(),
-              [](const ClientAndTaskRunner& a, const ClientAndTaskRunner& b) {
-                return recordreplay::CompareByPointerId()(a.first.Get(),
-                                                          b.first.Get());
-              });
-    for (const auto& client : clients) {
-      recordreplay::UnregisterPointer(client.first.Get());
-    }
-  }
-  return clients;
 }
 
 // Implementation of the second half of the custom fetch defined in the
@@ -71,10 +44,10 @@ void WorkletModuleResponsesMap::Entry::SetParams(
   params_or_error_.emplace(params.IsolatedCopy());
   CHECK(std::get<ModuleScriptCreationParams>(*params_or_error_)
             .IsSafeToSendToAnotherThread());
-  for (auto& [client, task_runner] : OrderedClients()) {
+  for (auto& it : clients_) {
     PostCrossThreadTask(
-        *task_runner, FROM_HERE,
-        CrossThreadBindOnce(&ModuleScriptFetcher::Client::OnFetched, client,
+        *it.value, FROM_HERE,
+        CrossThreadBindOnce(&ModuleScriptFetcher::Client::OnFetched, it.key,
                             params.IsolatedCopy()));
   }
 
@@ -87,10 +60,10 @@ void WorkletModuleResponsesMap::Entry::SetError(WorkletModuleError error) {
 
   params_or_error_.emplace(error);
   // TODO(nhiroki): Add |error_messages| to the context's message storage.
-  for (auto& [client, task_runner] : OrderedClients()) {
+  for (auto& it : clients_) {
     PostCrossThreadTask(
-        *task_runner, FROM_HERE,
-        CrossThreadBindOnce(&ModuleScriptFetcher::Client::OnFailed, client));
+        *it.value, FROM_HERE,
+        CrossThreadBindOnce(&ModuleScriptFetcher::Client::OnFailed, it.key));
   }
   clients_.clear();
 }
