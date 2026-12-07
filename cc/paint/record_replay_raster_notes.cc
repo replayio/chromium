@@ -185,9 +185,8 @@ namespace {
 struct RasterNotes {
   // Isn't ordered: what it guards never reaches recorded state. A replay holds
   // it while it rasters a note, so a raster worker setting a note, or the
-  // compositor thread forgetting one, waits for that raster. The raster can
-  // take ordered locks with events disallowed (see OrderedLock in the recorder
-  // for when that can wait on a recorded thread).
+  // compositor thread forgetting one, waits for that raster. The raster shares
+  // no ordered-lock state with recorded threads, so it never waits for them.
   base::Lock lock;
   std::map<gpu::Mailbox, std::unique_ptr<RecordReplayRasterNote>> notes
       GUARDED_BY(lock);
