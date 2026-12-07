@@ -100,8 +100,8 @@ class CORE_EXPORT SourceSignalCompositionManager
 
   void AddDependentSignal(DependentSignalCompositionManager&);
 
-  // Replay: readers iterate with RecordReplayForEach().
-  RecordReplayWeakSet<AbortSignal>& GetDependentSignals() {
+  // Replay: readers iterate with RecordReplayLive().
+  const RecordReplayWeakSet<AbortSignal>& GetDependentSignals() {
     return dependent_signals_;
   }
 
@@ -133,8 +133,8 @@ class CORE_EXPORT DependentSignalCompositionManager
 
   bool IsDependentSignalManager() const override { return true; }
 
-  // Replay: readers iterate with RecordReplayForEach().
-  RecordReplayWeakSet<AbortSignal>& GetSourceSignals() {
+  // Replay: readers iterate with RecordReplayLive().
+  const RecordReplayWeakSet<AbortSignal>& GetSourceSignals() {
     return source_signals_;
   }
 
@@ -143,6 +143,7 @@ class CORE_EXPORT DependentSignalCompositionManager
 
  private:
   void AddSourceSignal(AbortSignal&);
+
   static void OnSourceCollected(DependentSignalCompositionManager*,
                                 RecordReplayGCReleaseToken*);
 

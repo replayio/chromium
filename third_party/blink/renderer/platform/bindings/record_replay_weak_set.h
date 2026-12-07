@@ -221,13 +221,13 @@ class RecordReplayWeakMembers final
 
 // A weak set, HeapLinkedHashSet<WeakMember<T>> unless `Set` says otherwise,
 // whose members, while recording or replaying, leave it at the first
-// RecordReplayForEach() or RecordReplayDropReleased() after the recording's GC
+// RecordReplayLive() or RecordReplayDropReleased() after the recording's GC
 // collected them, instead of whenever a GC does (see RecordReplayWeakMembers).
 // Without recording it is a plain weak set.
 //
 // Code which reads the members while recording or replaying drops the released
 // ones first, or the replay also finds members the recording's GC collected.
-// RecordReplayForEach() visits them in the set's order for a linked set. Any
+// RecordReplayLive() visits them in the set's order for a linked set. Any
 // other set's order can differ between the sides, as a GC leaves empty slots
 // for what it collects while the replay erases them at the GC poll, which can
 // also shrink the table. Its copies go by the members' RecordReplayId(), or
@@ -249,22 +249,22 @@ class RecordReplayWeakSet {
     other.members_ = nullptr;
   }
 
-  // Returns whether the member is new.
-  bool insert(T* value) {
+  // Returns the set's AddResult. Tracking the member can start a GC, which can
+  // move the set's table, so only its is_new_entry stays valid.
+  auto insert(T* value) {
+    auto result = set_.insert(value);
     // A counted set tracks a member once, from its first insert.
-    if (!set_.insert(value).is_new_entry) {
-      return false;
-    }
-    if (!recordreplay::IsRecordingOrReplaying("leak-references",
+    if (!result.is_new_entry ||
+        !recordreplay::IsRecordingOrReplaying("leak-references",
                                               "RecordReplayWeakSet")) {
-      return true;
+      return result;
     }
     if (!members_) {
       members_ = MakeGarbageCollected<RecordReplayWeakMembers<T>>();
     }
     // Blink enters each thread's isolate for the thread's lifetime.
     members_->Track(v8::Isolate::TryGetCurrent(), value);
-    return true;
+    return result;
   }
 
   // While recording or replaying, keeps `values` alive for as long as `value`
@@ -340,30 +340,120 @@ class RecordReplayWeakSet {
     }
   }
 
-  // Iterates like a range-based for loop, except while recording or
-  // replaying. Both sides then call `callable` for the same members in the
-  // same order: it runs over a strong copy, made before the GC poll which
-  // releases the members the recording's GC collected and ordered as
-  // RecordReplayDropReleased() orders it, and calls back for those still in
-  // the set at their turn. Members a callback adds are not visited.
+  // A range for a loop over the members, in place of the set itself (see
+  // RecordReplayLive()).
+  class LiveRange {
+    STACK_ALLOCATED();
+
+   public:
+    // A member as the loop gets it, which converts to the member and has what
+    // the set's own elements offer.
+    class Value {
+      STACK_ALLOCATED();
+
+     public:
+      explicit Value(T* value) : value_(value) {}
+      T* Get() const { return value_; }
+      T* operator->() const { return value_; }
+      T& operator*() const { return *value_; }
+      operator T*() const { return value_; }
+
+     private:
+      T* value_;
+    };
+
+    class Iterator {
+      STACK_ALLOCATED();
+
+     public:
+      Iterator(const LiveRange& range, const_iterator it, wtf_size_t index)
+          : range_(range), it_(it), index_(index) {
+        SkipLeft();
+      }
+
+      // A reference, so that loops which take the set's elements by
+      // reference keep working. It lasts until the next increment.
+      Value& operator*() const {
+        value_ = Value(range_.copied_ ? range_.copy_[index_].Get() : Get(*it_));
+        return value_;
+      }
+
+      Iterator& operator++() {
+        if (range_.copied_) {
+          ++index_;
+          SkipLeft();
+        } else {
+          ++it_;
+        }
+        return *this;
+      }
+
+      bool operator==(const Iterator& other) const {
+        return range_.copied_ ? index_ == other.index_ : it_ == other.it_;
+      }
+
+     private:
+      // A counted set iterates over its entries.
+      static T* Get(const auto& element) {
+        if constexpr (requires { element.key; }) {
+          return element.key.Get();
+        } else {
+          return element.Get();
+        }
+      }
+
+      // Skips the members of the copy which left the set since.
+      void SkipLeft() {
+        while (range_.copied_ && index_ < range_.copy_.size() &&
+               !range_.set_.Contains(range_.copy_[index_].Get())) {
+          ++index_;
+        }
+      }
+
+      const LiveRange& range_;
+      const_iterator it_;
+      wtf_size_t index_;
+      mutable Value value_{nullptr};
+    };
+
+    explicit LiveRange(const RecordReplayWeakSet& set)
+        : set_(set.set_), copied_(!!set.members_) {
+      if (copied_) {
+        copy_.reserve(set_.size());
+        for (T* value : set_) {
+          copy_.push_back(value);
+        }
+        set.RecordReplayDropReleased(copy_);
+      }
+    }
+
+    Iterator begin() const {
+      return Iterator(*this, copied_ ? set_.end() : set_.begin(), 0);
+    }
+    Iterator end() const {
+      return Iterator(*this, set_.end(), copied_ ? copy_.size() : 0);
+    }
+
+   private:
+    const Set& set_;
+    const bool copied_;
+    HeapVector<Member<T>> copy_;
+  };
+
+  // For a loop over the members, as `for (T* value : set.RecordReplayLive())`,
+  // which is a loop over the set except while recording or replaying. Both
+  // sides then visit the same members: the loop runs over a strong copy in the
+  // set's order, made before the GC poll which releases the members the
+  // recording's GC collected, and skips those which left the set by their
+  // turn. Members the loop adds are not visited. Call it in the loop's header,
+  // so the copy lives as long as the loop.
+  LiveRange RecordReplayLive() const { return LiveRange(*this); }
+
+  // Like a loop over RecordReplayLive().
   template <typename Callable>
   void RecordReplayForEach(const Callable& callable) {
-    if (!members_) {
-      for (T* value : set_) {
-        callable(value);
-      }
-      return;
-    }
-    HeapVector<Member<T>> values;
-    values.reserve(set_.size());
-    for (T* value : set_) {
-      values.push_back(value);
-    }
-    RecordReplayDropReleased(values);
-    for (T* value : values) {
-      if (set_.Contains(value)) {
-        callable(value);
-      }
+    for (T* value : RecordReplayLive()) {
+      callable(value);
     }
   }
 

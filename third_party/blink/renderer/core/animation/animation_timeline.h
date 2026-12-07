@@ -127,7 +127,9 @@ class CORE_EXPORT AnimationTimeline : public ScriptWrappable {
   void ClearOutdatedAnimation(Animation*);
 
   virtual wtf_size_t AnimationsNeedingUpdateCount() const;
-  RecordReplayWeakSet<Animation>& GetAnimations() const { return animations_; }
+  const RecordReplayWeakSet<Animation>& GetAnimations() const {
+    return animations_;
+  }
   const HeapHashSet<Member<TimelineTrigger>>& GetTriggers() const {
     return triggers_;
   }
@@ -180,8 +182,8 @@ class CORE_EXPORT AnimationTimeline : public ScriptWrappable {
   // All animations attached to this timeline.
   // Updating the animations interacts with the recording, so while recording
   // or replaying they leave this set at the same points on both sides, and
-  // loops over it use RecordReplayForEach().
-  mutable RecordReplayWeakSet<Animation> animations_;
+  // loops over it use RecordReplayLive().
+  RecordReplayWeakSet<Animation> animations_;
   // Triggers which depend on this timeline.
   HeapHashSet<Member<TimelineTrigger>> triggers_;
 

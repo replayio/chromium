@@ -111,9 +111,7 @@ class CORE_EXPORT CachedMatchedProperties final
 
   void Clear();
 
-  void Trace(Visitor* visitor) const {
-    visitor->Trace(entries);
-  }
+  void Trace(Visitor* visitor) const { visitor->Trace(entries); }
 
   bool CorrespondsTo(const MatchedPropertiesVector& lookup_properties) const;
   void RefreshKey(const MatchedPropertiesVector& lookup_properties);

@@ -140,8 +140,7 @@ namespace {
 bool RecordReplayInGC() {
   return recordreplay::IsRecordingOrReplaying("leak-references",
                                               "RecordReplayWeakSet") &&
-         cppgc::subtle::HeapState::IsInAtomicPause(
-             ThreadState::Current()->heap_handle());
+         RecordReplayGCRelease::InGC();
 }
 
 using GCedFinishObserverSet =
