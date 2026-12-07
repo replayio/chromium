@@ -49,8 +49,10 @@ DependentSignalCompositionManager::DependentSignalCompositionManager(
       auto* source_manager = To<DependentSignalCompositionManager>(
           source->GetCompositionManager(GetCompositionType()));
       DCHECK(source_manager);
-      source_manager->GetSourceSignals().RecordReplayForEach(
-          [&](AbortSignal* signal) { AddSourceSignal(*signal); });
+      for (auto& signal :
+           source_manager->GetSourceSignals().RecordReplayLive()) {
+        AddSourceSignal(*signal);
+      }
     } else {
       AddSourceSignal(*source.Get());
     }
@@ -123,9 +125,8 @@ void DependentSignalCompositionManager::OnSourceSettled(
   // be empty if this source was removed during prefinalization. That's okay --
   // we only need to detect that the collection is empty on this path (if the
   // signal is being kept alive by the registry).
-  AbortSignal* source = &source_manager.GetSignal();
-  source_signals_.erase(source);
-  auto it = record_replay_source_tokens_.find(source);
+  source_signals_.erase(&source_manager.GetSignal());
+  auto it = record_replay_source_tokens_.find(&source_manager.GetSignal());
   if (it != record_replay_source_tokens_.end()) {
     it->value->Untrack();
     record_replay_source_tokens_.erase(it);
@@ -183,7 +184,7 @@ void SourceSignalCompositionManager::AddDependentSignal(
 void SourceSignalCompositionManager::Settle() {
   AbortSignalCompositionManager::Settle();
 
-  dependent_signals_.RecordReplayForEach([&](AbortSignal* signal) {
+  for (auto& signal : dependent_signals_.RecordReplayLive()) {
     auto* manager = To<DependentSignalCompositionManager>(
         signal->GetCompositionManager(GetCompositionType()));
     DCHECK(manager);
@@ -191,10 +192,10 @@ void SourceSignalCompositionManager::Settle() {
     // during prefinalization and another source already notified it, or if the
     // signal was aborted.
     if (manager->IsSettled()) {
-      return;
+      continue;
     }
     manager->OnSourceSettled(*this);
-  });
+  }
   dependent_signals_.clear();
 }
 

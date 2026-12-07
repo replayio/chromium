@@ -177,10 +177,10 @@ void MediaStreamSource::SetReadyState(ReadyState ready_state) {
     // weak persistents to allow cancelling callbacks in case they are reclaimed
     // until the callback is executed.
     Vector<base::OnceClosure> observer_callbacks;
-    observers_.RecordReplayForEach([&](Observer* observer) {
+    for (const auto& it : observers_.RecordReplayLive()) {
       observer_callbacks.push_back(BindOnce(&Observer::SourceChangedState,
-                                            WrapWeakPersistent(observer)));
-    });
+                                            WrapWeakPersistent(it.Get())));
+    }
     for (auto& observer_callback : observer_callbacks) {
       std::move(observer_callback).Run();
     }

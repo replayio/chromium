@@ -339,11 +339,11 @@ void DocumentAnimations::PrepareAnimationsForSVGImageReset(
   // not collected for resuming.
   animations_to_reset.Clear();
   for (auto& timeline : timelines_) {
-    timeline->GetAnimations().RecordReplayForEach([&](Animation* animation) {
-      auto* css_animation = DynamicTo<CSSAnimation>(animation);
+    for (const auto& animation : timeline->GetAnimations().RecordReplayLive()) {
+      auto* css_animation = DynamicTo<CSSAnimation>(animation.Get());
       if (!css_animation || css_animation->ReplaceStateRemoved() ||
           !css_animation->effect()) {
-        return;
+        continue;
       }
       const bool should_resume_after_paint = !css_animation->Paused();
       css_animation->SetCurrentTimeInternal(AnimationTimeDelta());
@@ -351,7 +351,7 @@ void DocumentAnimations::PrepareAnimationsForSVGImageReset(
         css_animation->pause();
         animations_to_reset.Add(*css_animation);
       }
-    });
+    }
   }
 }
 
@@ -431,21 +431,21 @@ void DocumentAnimations::GetAnimationsTargetingTreeScope(
   // This method follows the timelines in a given docmuent and append all the
   // animations to the reference animations.
   for (auto& timeline : timelines_) {
-    timeline->GetAnimations().RecordReplayForEach([&](Animation* animation) {
+    for (const auto& animation : timeline->GetAnimations().RecordReplayLive()) {
       if (animation->ReplaceStateRemoved())
-        return;
+        continue;
       if (!animation->effect() || (!animation->effect()->IsCurrent() &&
                                    !animation->effect()->IsInEffect())) {
-        return;
+        continue;
       }
       auto* effect = DynamicTo<KeyframeEffect>(animation->effect());
       Element* target = effect->target();
       if (!target || !target->isConnected())
-        return;
+        continue;
       if (&tree_scope != &target->GetTreeScope())
-        return;
+        continue;
       animations.push_back(animation);
-    });
+    }
   }
 }
 
@@ -569,28 +569,28 @@ void DocumentAnimations::RetargetAnimationsForPseudoElement(
   PseudoId pseudo_id = new_effect_target->GetPseudoId();
   AtomicString pseudo_argument = new_effect_target->GetPseudoArgument();
   for (auto& timeline : timelines_) {
-    timeline->GetAnimations().RecordReplayForEach([&](Animation* animation) {
+    for (auto& animation : timeline->GetAnimations().RecordReplayLive()) {
       if (animation->ReplaceStateRemoved()) {
-        return;
+        continue;
       }
       if (!animation->effect() || (!animation->effect()->IsCurrent() &&
                                    !animation->effect()->IsInEffect())) {
-        return;
+        continue;
       }
       KeyframeEffect* effect = DynamicTo<KeyframeEffect>(animation->effect());
       if (!effect) {
-        return;
+        continue;
       }
       Element* target = effect->target();
       if (!target || !target->isConnected()) {
-        return;
+        continue;
       }
       if (*target != originating_element) {
-        return;
+        continue;
       }
       Element* effect_target = effect->EffectTarget();
       if (effect_target == new_effect_target) {
-        return;
+        continue;
       }
       if (PseudoElement* candidate = DynamicTo<PseudoElement>(effect_target)) {
         if (candidate->GetPseudoId() == pseudo_id &&
@@ -598,7 +598,7 @@ void DocumentAnimations::RetargetAnimationsForPseudoElement(
           effect->UpdateEffectTarget(new_effect_target);
         }
       }
-    });
+    }
   }
 }
 

@@ -116,8 +116,10 @@ void DOMTaskSignal::SignalPriorityChange(V8TaskPriority::Enum priority,
   const V8TaskPriority::Enum previous_priority = priority_;
   priority_ = priority;
 
-  priority_change_algorithms_.RecordReplayForEach(
-      [](AlgorithmHandle* handle) { handle->GetAlgorithm()->Run(); });
+  for (AlgorithmHandle* handle :
+       priority_change_algorithms_.RecordReplayLive()) {
+    handle->GetAlgorithm()->Run();
+  }
 
   auto* init = TaskPriorityChangeEventInit::Create();
   init->setPreviousPriority(previous_priority);
@@ -130,11 +132,11 @@ void DOMTaskSignal::SignalPriorityChange(V8TaskPriority::Enum priority,
     // since having an active iterator will strongify weak references, making
     // the following iteration safe. Signaling priority change on newly added
     // dependent signals has no effect since the new priority is already set.
-    source_signal_manager->GetDependentSignals().RecordReplayForEach(
-        [&](AbortSignal* abort_signal) {
-          To<DOMTaskSignal>(abort_signal)
-              ->SignalPriorityChange(priority, exception_state);
-        });
+    for (auto& abort_signal :
+         source_signal_manager->GetDependentSignals().RecordReplayLive()) {
+      To<DOMTaskSignal>(abort_signal.Get())
+          ->SignalPriorityChange(priority, exception_state);
+    }
   }
 
   is_priority_changing_ = false;

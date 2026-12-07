@@ -459,8 +459,8 @@ void IntersectionObserver::unobserve(Element* target,
 
 void IntersectionObserver::disconnect(ExceptionState& exception_state) {
   RecordReplayGCRelease::ForcePoll();
-  observations_.RecordReplayForEach(
-      [](IntersectionObservation* observation) { observation->Disconnect(); });
+  for (auto& observation : observations_.RecordReplayLive())
+    observation->Disconnect();
   observations_.clear();
   active_observations_.clear();
   if (root()) {
@@ -474,9 +474,8 @@ void IntersectionObserver::disconnect(ExceptionState& exception_state) {
 HeapVector<Member<IntersectionObserverEntry>> IntersectionObserver::takeRecords(
     ExceptionState& exception_state) {
   HeapVector<Member<IntersectionObserverEntry>> entries;
-  observations_.RecordReplayForEach([&](IntersectionObservation* observation) {
+  for (auto& observation : observations_.RecordReplayLive())
     observation->TakeRecords(entries);
-  });
   active_observations_.clear();
   return entries;
 }
@@ -525,9 +524,8 @@ void IntersectionObserver::Deliver() {
   recordreplay::AutoDependencyExecution execute(
     recordreplay::NewDependencyGraphNode("{\"kind\":\"intersectionChanged\"}")
   );
-  observations_.RecordReplayForEach([&](IntersectionObservation* observation) {
+  for (auto& observation : observations_.RecordReplayLive())
     observation->TakeRecords(entries);
-  });
   active_observations_.clear();
   if (entries.size())
     delegate_->Deliver(entries, *this);

@@ -1006,15 +1006,7 @@ void SVGElement::SetNeedsStyleRecalcForInstances(
   if (set.empty())
     return;
 
-  HeapVector<Member<SVGElement>> members;
   for (SVGElement* instance : set)
-    members.push_back(instance);
-  std::sort(members.begin(), members.end(),
-            [](SVGElement* a, SVGElement* b) {
-              return recordreplay::CompareByRecordReplayId()(a, b);
-            });
-
-  for (SVGElement* instance : members)
     instance->SetNeedsStyleRecalc(change_type, reason);
 }
 

@@ -158,18 +158,18 @@ void AnimationTimeline::ServiceAnimations(TimingUpdateReason reason) {
 // https://drafts.csswg.org/web-animations-1/#removing-replaced-animations
 void AnimationTimeline::getReplaceableAnimations(
     AnimationTimeline::ReplaceableAnimationsMap* replaceable_animations_map) {
-  animations_.RecordReplayForEach([&](Animation* animation) {
+  for (Animation* animation : animations_.RecordReplayLive()) {
     // Initial conditions for removal:
     // * has an associated animation effect whose effect target is a descendant
     //    of doc, and
     // * is replaceable
     if (!animation->IsReplaceable())
-      return;
+      continue;
     DCHECK(animation->effect());
     Element* target = To<KeyframeEffect>(animation->effect())->EffectTarget();
     DCHECK(target);
     if (target->GetDocument() != animation->GetDocument())
-      return;
+      continue;
 
     auto inserted = replaceable_animations_map->insert(target, nullptr);
     if (inserted.is_new_entry) {
@@ -177,7 +177,7 @@ void AnimationTimeline::getReplaceableAnimations(
           MakeGarbageCollected<GCedHeapVector<Member<Animation>>>();
     }
     inserted.stored_value->value->push_back(animation);
-  });
+  }
 }
 
 void AnimationTimeline::SetOutdatedAnimation(Animation* animation) {
@@ -214,18 +214,19 @@ void AnimationTimeline::MarkAnimationsCompositorPending(bool source_changed) {
                      : Animation::CompositorPendingReason::kPendingUpdate;
   recordreplay::Assert("[RUN-1641] AnimationTimeline::MarkAnimationsCompositorPending %d", RecordReplayId());
 
-  animations_.RecordReplayForEach(
-      [&](Animation* animation) { animation->SetCompositorPending(reason); });
+  for (const auto& animation : animations_.RecordReplayLive()) {
+    animation->SetCompositorPending(reason);
+  }
 
   recordreplay::Assert("[RUN-1641] AnimationTimeline::MarkAnimationsCompositorPending Done");
 }
 
 void AnimationTimeline::MarkPendingIfCompositorPropertyAnimationChanges(
     const PaintArtifactCompositor* paint_artifact_compositor) {
-  animations_.RecordReplayForEach([&](Animation* animation) {
+  for (const auto& animation : animations_.RecordReplayLive()) {
     animation->MarkPendingIfCompositorPropertyAnimationChanges(
         paint_artifact_compositor);
-  });
+  }
 }
 
 void AnimationTimeline::AddTrigger(TimelineTrigger* trigger) {
