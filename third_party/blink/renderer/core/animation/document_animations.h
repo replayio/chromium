@@ -114,10 +114,10 @@ class CORE_EXPORT DocumentAnimations final
   // Detach animation triggers on the compositor.
   void DetachCompositorTriggers();
 
-  const HeapHashSet<WeakMember<AnimationTimeline>>& GetTimelinesForTesting()
-      const {
-    return timelines_;
-  }
+  using TimelineSet =
+      RecordReplayWeakSet<AnimationTimeline,
+                          HeapHashSet<WeakMember<AnimationTimeline>>>;
+  const TimelineSet& GetTimelinesForTesting() const { return timelines_; }
 
   using TriggerAttachmentMap =
       HeapHashMap<Member<const TriggerScopedName>,
@@ -187,7 +187,10 @@ class CORE_EXPORT DocumentAnimations final
       const PaintArtifactCompositor*);
 
   Member<Document> document_;
-  HeapHashSet<WeakMember<AnimationTimeline>> timelines_;
+  // While recording or replaying, the GC collecting a timeline leaves it in
+  // the set until the GC poll after the recording's GC collected it (see
+  // RecordReplayWeakSet), so loops over it use RecordReplayLive().
+  TimelineSet timelines_;
   // While recording or replaying, the GC collecting a trigger leaves it in the
   // set until the GC poll after the recording's GC collected it (see
   // RecordReplayWeakSet), so the loops over it drop those first.

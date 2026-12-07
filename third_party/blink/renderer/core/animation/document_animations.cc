@@ -65,11 +65,10 @@ namespace blink {
 
 namespace {
 
-void UpdateAnimationTiming(
-    Document& document,
-    HeapHashSet<WeakMember<AnimationTimeline>>& timelines,
-    TimingUpdateReason reason) {
-  for (auto& timeline : timelines) {
+void UpdateAnimationTiming(Document& document,
+                           DocumentAnimations::TimelineSet& timelines,
+                           TimingUpdateReason reason) {
+  for (auto& timeline : timelines.RecordReplayLive()) {
     recordreplay::Assert("[RUN-1436-2225] UpdateAnimationTiming %d", timeline->RecordReplayId());
     timeline->ServiceAnimations(reason);
   }
@@ -198,8 +197,9 @@ void DocumentAnimations::UpdateAnimationTimingForAnimationFrame() {
 
   // 2. Remove replaced animations for doc.
   ReplaceableAnimationsMap replaceable_animations_map;
-  for (auto& timeline : timelines_)
+  for (auto& timeline : timelines_.RecordReplayLive()) {
     timeline->getReplaceableAnimations(&replaceable_animations_map);
+  }
   RemoveReplacedAnimations(&replaceable_animations_map);
 
   // 3. Perform a microtask checkpoint
@@ -210,7 +210,7 @@ void DocumentAnimations::UpdateAnimationTimingForAnimationFrame() {
 }
 
 bool DocumentAnimations::NeedsAnimationTimingUpdate() {
-  for (auto& timeline : timelines_) {
+  for (auto& timeline : timelines_.RecordReplayLive()) {
     if (timeline->HasOutdatedAnimation() ||
         timeline->NeedsAnimationTimingUpdate())
       return true;
@@ -249,7 +249,7 @@ void DocumentAnimations::UpdateAnimations(
 
   document_->GetWorkletAnimationController().UpdateAnimationStates();
   document_->GetFrame()->ScheduleNextServiceForPostLayoutSnapshotClients();
-  for (auto& timeline : timelines_) {
+  for (auto& timeline : timelines_.RecordReplayLive()) {
     // ScrollSnapshotTimelines are already handled as PostLayoutSnapshotClients
     // above.
     if (!timeline->IsScrollSnapshotTimeline()) {
@@ -260,7 +260,7 @@ void DocumentAnimations::UpdateAnimations(
 
 void DocumentAnimations::MarkPendingIfCompositorPropertyAnimationChanges(
     const PaintArtifactCompositor* paint_artifact_compositor) {
-  for (auto& timeline : timelines_) {
+  for (auto& timeline : timelines_.RecordReplayLive()) {
     timeline->MarkPendingIfCompositorPropertyAnimationChanges(
         paint_artifact_compositor);
   }
@@ -270,7 +270,7 @@ size_t DocumentAnimations::GetAnimationsCount() {
   wtf_size_t total_animations_count = 0;
   if (document_->View()) {
     if (document_->View()->GetCompositorAnimationHost()) {
-      for (auto& timeline : timelines_) {
+      for (auto& timeline : timelines_.RecordReplayLive()) {
         if (timeline->HasAnimations())
           total_animations_count += timeline->AnimationsNeedingUpdateCount();
       }
@@ -280,8 +280,9 @@ size_t DocumentAnimations::GetAnimationsCount() {
 }
 
 void DocumentAnimations::MarkAnimationsCompositorPending() {
-  for (auto& timeline : timelines_)
+  for (auto& timeline : timelines_.RecordReplayLive()) {
     timeline->MarkAnimationsCompositorPending();
+  }
 }
 
 HeapVector<Member<Animation>> DocumentAnimations::getAnimations(
@@ -346,7 +347,7 @@ void DocumentAnimations::PrepareAnimationsForSVGImageReset(
   // them later. Explicitly paused animations keep their paused state and are
   // not collected for resuming.
   animations_to_reset.Clear();
-  for (auto& timeline : timelines_) {
+  for (auto& timeline : timelines_.RecordReplayLive()) {
     for (const auto& animation : timeline->GetAnimations().RecordReplayLive()) {
       auto* css_animation = DynamicTo<CSSAnimation>(animation.Get());
       if (!css_animation || css_animation->ReplaceStateRemoved() ||
@@ -369,7 +370,7 @@ void DocumentAnimations::DetachCompositorTimelines() {
       !document_->GetPage())
     return;
 
-  for (auto& timeline : timelines_) {
+  for (auto& timeline : timelines_.RecordReplayLive()) {
     cc::AnimationTimeline* compositor_timeline = timeline->CompositorTimeline();
     if (!compositor_timeline)
       continue;
@@ -438,7 +439,7 @@ void DocumentAnimations::GetAnimationsTargetingTreeScope(
     const TreeScope& tree_scope) {
   // This method follows the timelines in a given docmuent and append all the
   // animations to the reference animations.
-  for (auto& timeline : timelines_) {
+  for (auto& timeline : timelines_.RecordReplayLive()) {
     for (const auto& animation : timeline->GetAnimations().RecordReplayLive()) {
       if (animation->ReplaceStateRemoved())
         continue;
@@ -576,7 +577,7 @@ void DocumentAnimations::RetargetAnimationsForPseudoElement(
       new_effect_target->UltimateOriginatingElement();
   PseudoId pseudo_id = new_effect_target->GetPseudoId();
   AtomicString pseudo_argument = new_effect_target->GetPseudoArgument();
-  for (auto& timeline : timelines_) {
+  for (auto& timeline : timelines_.RecordReplayLive()) {
     for (auto& animation : timeline->GetAnimations().RecordReplayLive()) {
       if (animation->ReplaceStateRemoved()) {
         continue;
