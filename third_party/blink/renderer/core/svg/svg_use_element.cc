@@ -611,7 +611,7 @@ void SVGUseElement::InvalidateShadowTree() {
 
 void SVGUseElement::InvalidateTargetReference() {
   InvalidateShadowTree();
-  for (SVGElement* instance : InstancesForElement())
+  for (SVGElement* instance : InstancesForElement().RecordReplayLive())
     To<SVGUseElement>(instance)->InvalidateShadowTree();
 }
 

@@ -74,7 +74,9 @@ class CORE_EXPORT MediaQueryMatcher final
   Member<Document> document_;
   Member<MediaQueryEvaluator> evaluator_;
 
-  using MediaQueryListSet = RecordReplayWeakSet<MediaQueryList>;
+  using MediaQueryListSet =
+      RecordReplayWeakSet<MediaQueryList,
+                          HeapLinkedHashSet<WeakMember<MediaQueryList>>>;
   MediaQueryListSet media_lists_;
 
   using ViewportListenerSet = HeapLinkedHashSet<Member<MediaQueryListListener>>;

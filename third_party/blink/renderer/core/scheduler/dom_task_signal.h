@@ -69,7 +69,9 @@ class CORE_EXPORT DOMTaskSignal final : public AbortSignal {
   // Replay: a handle the GC collects leaves this at the same point on both
   // sides (see RecordReplayWeakSet), so that a priority change updates the same
   // task queues.
-  RecordReplayWeakSet<AlgorithmHandle> priority_change_algorithms_;
+  RecordReplayWeakSet<AlgorithmHandle,
+                      HeapLinkedHashSet<WeakMember<AlgorithmHandle>>>
+      priority_change_algorithms_;
   Member<AbortSignalCompositionManager> priority_composition_manager_;
   bool is_priority_changing_ = false;
 };

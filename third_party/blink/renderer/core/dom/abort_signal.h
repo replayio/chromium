@@ -209,7 +209,10 @@ class CORE_EXPORT AbortSignal : public EventTarget,
   // time, which differs between recording and replaying. While recording or
   // replaying, a handle the recording's GC collected leaves this at the GC poll
   // in RunAbortSteps(), so both sides run the same algorithms.
-  RecordReplayWeakSet<AbortSignal::AlgorithmHandle> abort_algorithms_;
+  RecordReplayWeakSet<
+      AbortSignal::AlgorithmHandle,
+      HeapLinkedHashSet<WeakMember<AbortSignal::AlgorithmHandle>>>
+      abort_algorithms_;
   SignalType signal_type_;
 
   // This is set to a DependentSignalCompositionManager for composite signals or

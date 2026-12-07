@@ -111,6 +111,10 @@ class TextFragmentGenerationNavigationTest;
 
 typedef uint64_t LinkHash;
 
+using RecordReplayPageVisibilityObserverSet =
+    RecordReplayWeakSet<PageVisibilityObserver,
+                        HeapLinkedHashSet<WeakMember<PageVisibilityObserver>>>;
+
 // A Page roughly corresponds to a tab or popup window in a browser. It owns a
 // tree of frames (a blink::FrameTree). The root frame is called the main frame.
 //
@@ -476,7 +480,7 @@ class CORE_EXPORT Page final : public GarbageCollected<Page>,
     return history_navigation_virtual_time_pauser_;
   }
 
-  RecordReplayWeakSet<PageVisibilityObserver>& PageVisibilityObserverSet() {
+  RecordReplayPageVisibilityObserverSet& PageVisibilityObserverSet() {
     return page_visibility_observer_set_;
   }
 
@@ -610,7 +614,7 @@ class CORE_EXPORT Page final : public GarbageCollected<Page>,
   const Member<FocusController> focus_controller_;
   const Member<ContextMenuController> context_menu_controller_;
   const Member<PageScaleConstraintsSet> page_scale_constraints_set_;
-  RecordReplayWeakSet<PageVisibilityObserver> page_visibility_observer_set_;
+  RecordReplayPageVisibilityObserverSet page_visibility_observer_set_;
   const Member<PointerLockController> pointer_lock_controller_;
   Member<ScrollingCoordinator> scrolling_coordinator_;
   const Member<BrowserControls> browser_controls_;

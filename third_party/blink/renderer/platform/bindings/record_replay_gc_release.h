@@ -217,6 +217,8 @@ class PLATFORM_EXPORT RecordReplayGCReleaseToken final
   void Dispose() { RecordReplayGCRelease::OnCollected(release_id_); }
   void Trace(Visitor*) const {}
 
+  int release_id() const { return release_id_; }
+
  private:
   template <typename T>
   static RecordReplayGCReleaseToken* TrackPhase(v8::Isolate* isolate,
