@@ -125,7 +125,8 @@ void DOMScheduler::Trace(Visitor* visitor) const {
   visitor->Trace(fixed_priority_task_signals_);
   visitor->Trace(signal_to_task_queue_map_);
   visitor->Trace(signal_to_continuation_queue_map_);
-  visitor->Trace(replay_strong_signal_);
+  visitor->Trace(record_replay_task_queues_);
+  visitor->Trace(record_replay_continuation_queues_);
   ScriptWrappable::Trace(visitor);
   ExecutionContextLifecycleObserver::Trace(visitor);
   Supplement<ExecutionContext>::Trace(visitor);
@@ -316,13 +317,11 @@ DOMScheduler::DOMTaskQueue* DOMScheduler::CreateDynamicPriorityTaskQueue(
   CHECK(task_queue);
   auto* dom_task_queue =
       MakeGarbageCollected<DOMTaskQueue>(std::move(task_queue), priority);
-  if (recordreplay::EnterLeakMemory("DOMScheduler")) {
-    replay_strong_signal_.insert(signal);
-  }
   auto* handle = signal->AddPriorityChangeAlgorithm(BindRepeating(
       &DOMScheduler::OnPriorityChange, WrapWeakPersistent(this),
       WrapWeakPersistent(signal), WrapWeakPersistent(dom_task_queue)));
   dom_task_queue->SetPriorityChangeHandle(handle);
+  dom_task_queue->RecordReplayDestroyAtRelease();
   return dom_task_queue;
 }
 
@@ -350,10 +349,14 @@ DOMScheduler::DOMTaskQueue* DOMScheduler::GetTaskQueue(
                : fixed_priority_continuation_queues_[static_cast<wtf_size_t>(
                      priority)];
   } else {
-    SignalToTaskQueueMap& queue_map =
-        queue_type == WebSchedulingQueueType::kTaskQueue
-            ? signal_to_task_queue_map_
-            : signal_to_continuation_queue_map_;
+    bool is_task_queue = queue_type == WebSchedulingQueueType::kTaskQueue;
+    SignalToTaskQueueMap& queue_map = is_task_queue
+                                          ? signal_to_task_queue_map_
+                                          : signal_to_continuation_queue_map_;
+    RecordReplayWeakValues<DOMTaskQueue>& record_replay_queues =
+        is_task_queue ? record_replay_task_queues_
+                      : record_replay_continuation_queues_;
+    record_replay_queues.RecordReplayDropReleased(queue_map);
     if (queue_map.Contains(task_signal)) {
       return queue_map.at(task_signal);
     }
@@ -361,6 +364,7 @@ DOMScheduler::DOMTaskQueue* DOMScheduler::GetTaskQueue(
     auto* dom_task_queue =
         CreateDynamicPriorityTaskQueue(task_signal, queue_type);
     queue_map.insert(task_signal, dom_task_queue);
+    record_replay_queues.Track(dom_task_queue);
     return dom_task_queue;
   }
 }
@@ -386,12 +390,35 @@ DOMScheduler::DOMTaskQueue::DOMTaskQueue(
 
 void DOMScheduler::DOMTaskQueue::Trace(Visitor* visitor) const {
   visitor->Trace(priority_change_handle_);
+  visitor->Trace(record_replay_release_token_);
+}
+
+void DOMScheduler::DOMTaskQueue::RecordReplayDestroyAtRelease() {
+  if (!recordreplay::IsRecordingOrReplaying("leak-references",
+                                            "DOMScheduler")) {
+    return;
+  }
+  record_replay_task_queue_ = base::MakeRefCounted<RecordReplayTaskQueue>(
+      std::move(web_scheduling_task_queue_));
+  // Where the release isn't tracked, the queue goes with this as usual.
+  record_replay_release_token_ = RecordReplayGCReleaseToken::TrackRelease(
+      v8::Isolate::TryGetCurrent(), this,
+      blink::BindOnce(
+          [](scoped_refptr<RecordReplayTaskQueue> queue,
+             RecordReplayGCReleaseToken*) { queue->data.reset(); },
+          record_replay_task_queue_));
+}
+
+WebSchedulingTaskQueue&
+DOMScheduler::DOMTaskQueue::GetWebSchedulingTaskQueue() {
+  return record_replay_task_queue_ ? *record_replay_task_queue_->data
+                                   : *web_scheduling_task_queue_;
 }
 
 void DOMScheduler::DOMTaskQueue::SetPriority(WebSchedulingPriority priority) {
   if (priority_ == priority)
     return;
-  web_scheduling_task_queue_->SetPriority(priority);
+  GetWebSchedulingTaskQueue().SetPriority(priority);
   priority_ = priority;
 }
 

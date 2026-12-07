@@ -70,6 +70,7 @@
 // Replay includes: we need these because their hash function depends on |RecordReplayId|.
 #include "third_party/blink/renderer/platform/loader/fetch/resource_client.h"
 #include "third_party/blink/renderer/platform/loader/fetch/resource_finish_observer.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_weak_set.h"
 
 namespace base {
 class Clock;
@@ -514,9 +515,23 @@ class PLATFORM_EXPORT Resource : public GarbageCollected<Resource>,
   MaybeCreateBackgroundResponseProcessorFactory();
 
   virtual bool HasClientsOrObservers() const {
+    RecordReplayDropReleasedClients();
     return !clients_.empty() || !clients_awaiting_callback_.empty() ||
            !finished_clients_.empty() || !finish_observers_.empty();
   }
+
+  // While recording or replaying, the GC collecting a client or observer
+  // leaves it in its set until the GC poll after the recording's GC collected
+  // it (see RecordReplayWeakSet), so code which reads the sets drops those
+  // first.
+  using ClientSet = RecordReplayWeakSet<
+      ResourceClient,
+      HeapHashCountedSet<WeakMember<ResourceClient>,
+                         blink::WeakMemberHashRecordReplayId<ResourceClient>>>;
+  using FinishObserverSet = RecordReplayWeakSet<
+      ResourceFinishObserver,
+      HeapHashSet<WeakMember<ResourceFinishObserver>,
+                  blink::WeakMemberHashRecordReplayId<ResourceFinishObserver>>>;
 
  protected:
   Resource(const ResourceRequestHead&,
@@ -568,11 +583,7 @@ class PLATFORM_EXPORT Resource : public GarbageCollected<Resource>,
   // Returns the memory dump name used for tracing. See Resource::OnMemoryDump.
   String GetMemoryDumpName() const;
 
-  const HeapHashCountedSet<WeakMember<ResourceClient>,
-                           blink::WeakMemberHashRecordReplayId<ResourceClient>>&
-  Clients() const {
-    return clients_;
-  }
+  const ClientSet& Clients() const { return clients_; }
 
   void SetCachePolicyBypassingCache();
   void ClearRangeRequestHeader();
@@ -654,21 +665,14 @@ class PLATFORM_EXPORT Resource : public GarbageCollected<Resource>,
   // Ordered list of all redirects followed while fetching this resource.
   Vector<RedirectPair> redirect_chain_;
 
-  HeapHashCountedSet<WeakMember<ResourceClient>,
-                     blink::WeakMemberHashRecordReplayId<ResourceClient>> clients_;
-  HeapHashCountedSet<WeakMember<ResourceClient>,
-                     blink::WeakMemberHashRecordReplayId<ResourceClient>> clients_awaiting_callback_;
-  HeapHashCountedSet<WeakMember<ResourceClient>,
-                     blink::WeakMemberHashRecordReplayId<ResourceClient>> finished_clients_;
-  HeapHashSet<WeakMember<ResourceFinishObserver>,
-              blink::WeakMemberHashRecordReplayId<ResourceFinishObserver>> finish_observers_;
+  void RecordReplayInsertClient(ClientSet&, ResourceClient*);
+  void RecordReplayClientReleased();
+  void RecordReplayDropReleasedClients() const;
 
-  // RUN-1724: Keep strong references to prevent above data structures from becoming
-  // divergent.
-  // [RUN-1457 cleanup]
-  HeapHashSet<Member<ResourceClient>> replay_clients_strong_;
-  // [RUN-1457 cleanup]
-  HeapHashSet<Member<ResourceFinishObserver>> replay_finish_observers_strong_;
+  ClientSet clients_;
+  ClientSet clients_awaiting_callback_;
+  ClientSet finished_clients_;
+  FinishObserverSet finish_observers_;
 
   ResourceLoaderOptions options_;
 

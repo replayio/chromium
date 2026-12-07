@@ -73,12 +73,17 @@ class RecordReplayWeakMembers final
     auto* token = RecordReplayGCReleaseToken::Track(
         isolate, value,
         BindOnce(&RecordReplayWeakMembers::Release, WrapWeakPersistent(this),
-                 WrapWeakPersistent(value)));
+                 WrapWeakPersistent(value), generation_));
     if (token) {
       tokens_.Set(value, token);
     } else {
       strong_.insert(value);
     }
+  }
+
+  // Whether the member is tracked or pinned.
+  bool Contains(T* value) const {
+    return tokens_.Contains(value) || strong_.Contains(value);
   }
 
   // Keeps `values` alive for as long as the member is, on each side.
@@ -109,6 +114,7 @@ class RecordReplayWeakMembers final
   // changes the GC polls on one side only. Their releases then do nothing, so
   // the replay no longer keeps the members alive for them.
   void Clear() {
+    generation_++;
     for (auto& entry : tokens_) {
       entry.value->DropKeepAlive();
     }
@@ -123,8 +129,17 @@ class RecordReplayWeakMembers final
   // recording, where the GC already dropped them.
   HeapHashSet<WeakMember<T>> TakeReleased() {
     RecordReplayGCRelease::ForcePoll(v8::Isolate::TryGetCurrent());
-    return std::move(released_);
+    return TakePolled();
   }
+
+  bool HasOnReleased() const { return !!on_released_; }
+  void SetOnReleased(base::RepeatingClosure on_released) {
+    on_released_ = std::move(on_released);
+  }
+
+  // Like TakeReleased(), for an owner which just took those of its other
+  // members, whose poll ran these releases too.
+  HeapHashSet<WeakMember<T>> TakePolled() { return std::move(released_); }
 
   void Trace(Visitor* visitor) const {
     visitor->Trace(tokens_);
@@ -138,18 +153,24 @@ class RecordReplayWeakMembers final
   // replaying.
   static void Release(RecordReplayWeakMembers* members,
                       T* value,
+                      int generation,
                       RecordReplayGCReleaseToken* token) {
-    if (!members || !value) {
-      return;
-    }
     // Skips the release of a registration which was cleared, as the member
     // may have been added again since.
-    auto it = members->tokens_.find(value);
-    if (it == members->tokens_.end() || it->value != token) {
+    if (!members || generation != members->generation_) {
       return;
     }
-    members->tokens_.erase(it);
-    members->released_.insert(value);
+    if (value) {
+      auto it = members->tokens_.find(value);
+      if (it != members->tokens_.end() && it->value == token) {
+        members->tokens_.erase(it);
+        members->released_.insert(value);
+      }
+    }
+    // Also when recording, where the GC already dropped the member.
+    if (members->on_released_) {
+      members->on_released_.Run();
+    }
   }
 
   // Each entry dies with its member, and its token reports the collection.
@@ -158,6 +179,9 @@ class RecordReplayWeakMembers final
   HeapHashSet<WeakMember<T>> released_;
   // Each entry dies with its member.
   HeapHashMap<WeakMember<T>, Member<RecordReplayRetainedBase>> retained_;
+  base::RepeatingClosure on_released_;
+  // Counts the calls to Clear(), whose releases then do nothing.
+  int generation_ = 0;
 };
 
 // A weak set, HeapLinkedHashSet<WeakMember<T>> unless `Set` says otherwise,
@@ -178,6 +202,15 @@ class RecordReplayWeakSet {
  public:
   using iterator = typename Set::iterator;
   using const_iterator = typename Set::const_iterator;
+
+  RecordReplayWeakSet() = default;
+  // The releases of the members refer to `members_`, not to the set, so they
+  // move along with it.
+  RecordReplayWeakSet(RecordReplayWeakSet&& other)
+      : set_(std::move(other.set_)), members_(std::move(other.members_)) {
+    other.set_.clear();
+    other.members_ = nullptr;
+  }
 
   // Returns whether the member is new.
   bool insert(T* value) {
@@ -213,10 +246,31 @@ class RecordReplayWeakSet {
     }
   }
 
-  // For a counted set the member leaves it with its last erase.
-  void erase(T* value) {
-    set_.erase(value);
-    Forget(value);
+  // While recording or replaying, runs the callback `make_on_released` returns
+  // at each GC poll which releases a member the recording's GC collected, as
+  // the member's unlink (see RecordReplayGCRelease::TrackUnlink()). This is for
+  // an owner which does something when the GC collects a member, such as from
+  // the member's pre-finalizer, which then has to happen at that poll instead.
+  // Call it after each insert, as the set only keeps the callback once it has
+  // tracked a member.
+  template <typename MakeOnReleased>
+  void RecordReplayOnReleased(MakeOnReleased make_on_released) {
+    if (members_ && !members_->HasOnReleased()) {
+      members_->SetOnReleased(make_on_released());
+    }
+  }
+
+  // For a counted set the member leaves it with its last erase. Returns what
+  // the set's erase() does.
+  auto erase(T* value) {
+    if constexpr (std::is_void_v<decltype(set_.erase(value))>) {
+      set_.erase(value);
+      Forget(value);
+    } else {
+      auto erased = set_.erase(value);
+      Forget(value);
+      return erased;
+    }
   }
 
   // For a counted set.
@@ -273,7 +327,7 @@ class RecordReplayWeakSet {
   // runs the GC poll, so that a member the recording's GC collects while
   // copying is released by this poll.
   template <typename Vector>
-  void RecordReplayDropReleased(Vector& copy) {
+  void RecordReplayDropReleased(Vector& copy) const {
     HeapHashSet<WeakMember<T>> released = TakeReleased();
     if (released.empty()) {
       return;
@@ -332,7 +386,9 @@ class RecordReplayWeakSet {
     }
     HeapHashSet<WeakMember<T>> released = members_->TakeReleased();
     for (T* value : released) {
-      if constexpr (requires(Set& set) { set.RemoveAll(value); }) {
+      // A counted set, whose RemoveAll() takes a member. A plain set's takes
+      // a collection.
+      if constexpr (requires(const Set& set) { set.count(value); }) {
         set_.RemoveAll(value);
       } else {
         set_.erase(value);
@@ -345,11 +401,69 @@ class RecordReplayWeakSet {
   Member<RecordReplayWeakMembers<T>> members_;
 };
 
-// For a set an object which isn't garbage collected holds via a Persistent.
+// For an owner whose map holds its values weakly, such as a cache which
+// creates a value again when the GC collected the old one. While recording or
+// replaying, an entry leaves the map at the first RecordReplayDropReleased()
+// after the recording's GC collected its value, instead of whenever a GC does,
+// so that both sides create a value again at the same lookups (see
+// RecordReplayWeakMembers). Without recording it does nothing.
 template <typename T>
+class RecordReplayWeakValues {
+  DISALLOW_NEW();
+
+ public:
+  // For a value the map got, in place of `old_value` if that isn't null.
+  void Track(T* value, T* old_value = nullptr) {
+    if (!recordreplay::IsRecordingOrReplaying("leak-references",
+                                              "RecordReplayWeakValues")) {
+      return;
+    }
+    if (!members_) {
+      members_ = MakeGarbageCollected<RecordReplayWeakMembers<T>>();
+    }
+    if (old_value) {
+      members_->Forget(old_value);
+    }
+    // Blink enters each thread's isolate for the thread's lifetime.
+    members_->Track(v8::Isolate::TryGetCurrent(), value);
+  }
+
+  // Returns the values the recording's GC collected which the owner still
+  // has. That is none when recording, where the GC already cleared them.
+  HeapHashSet<WeakMember<T>> TakeReleased() {
+    return members_ ? members_->TakeReleased() : HeapHashSet<WeakMember<T>>();
+  }
+
+  // Erases the entries of `map` whose values the recording's GC collected,
+  // and returns those values for the owner's other weak references to them.
+  template <typename Map>
+  HeapHashSet<WeakMember<T>> RecordReplayDropReleased(Map& map) {
+    HeapHashSet<WeakMember<T>> released = TakeReleased();
+    if (!released.empty()) {
+      map.erase_if([&](const auto& entry) {
+        return released.Contains(entry.value.Get());
+      });
+    }
+    return released;
+  }
+
+  void Trace(Visitor* visitor) const { visitor->Trace(members_); }
+
+ private:
+  Member<RecordReplayWeakMembers<T>> members_;
+};
+
+// For a set an object which isn't garbage collected holds via a Persistent.
+template <typename T, typename Set = HeapLinkedHashSet<WeakMember<T>>>
 class GCedRecordReplayWeakSet final
-    : public GarbageCollected<GCedRecordReplayWeakSet<T>>,
-      public RecordReplayWeakSet<T> {};
+    : public GarbageCollected<GCedRecordReplayWeakSet<T, Set>>,
+      public RecordReplayWeakSet<T, Set> {
+ public:
+  GCedRecordReplayWeakSet() = default;
+  // Takes the members and their releases from `other`, which is left empty.
+  explicit GCedRecordReplayWeakSet(RecordReplayWeakSet<T, Set>&& other)
+      : RecordReplayWeakSet<T, Set>(std::move(other)) {}
+};
 
 // Wraps an owner's weak set so that, while recording or replaying, each member
 // stays alive for as long as the set has it, instead of leaving it whenever a

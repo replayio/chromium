@@ -30,6 +30,7 @@
 #include "third_party/blink/renderer/core/css/resolver/style_adjuster.h"
 #include "third_party/blink/renderer/core/element_type_enum.h"
 #include "third_party/blink/renderer/core/style/computed_style.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_weak_set.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_map.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_set.h"
 #include "third_party/blink/renderer/platform/heap/forward.h"
@@ -55,11 +56,6 @@ class CORE_EXPORT CachedMatchedProperties final
     MatchedProperties::Data data;
   };
   Vector<Key> matched_properties;
-  // Strong references to CSSPropertyValueSet to avoid weak pointer
-  // nondeterminism during record/replay (see "leak-references").
-  HeapVector<Member<CSSPropertyValueSet>> replay_matched_properties_strong_;
-  HeapVector<Member<const MixinParameterBindings>>
-      replay_mixin_parameter_bindings_strong_;
 
   struct Entry {
     DISALLOW_NEW();
@@ -117,8 +113,6 @@ class CORE_EXPORT CachedMatchedProperties final
 
   void Trace(Visitor* visitor) const {
     visitor->Trace(entries);
-    visitor->Trace(replay_matched_properties_strong_);
-    visitor->Trace(replay_mixin_parameter_bindings_strong_);
   }
 
   bool CorrespondsTo(const MatchedPropertiesVector& lookup_properties) const;
@@ -197,8 +191,19 @@ class CORE_EXPORT MatchedPropertiesCache {
 
   // The cache is cleaned and pruned from the collector, at a point which isn't
   // the same on a replay, and whether a style is found here decides how it's
-  // resolved. While recording or replaying the collector leaves the cache
-  // alone and Add() prunes it, at the same limits.
+  // resolved. While recording or replaying the replay keeps the property sets
+  // of the keys alive until the recording's GC collects them, and Find() and
+  // Add() drop the entries of what it collected first, on both sides. The
+  // collector only removes the entries whose sets it collected, which the
+  // replay's collector finds only after the sets were dropped. Add() prunes
+  // the cache, at the collector's limits.
+  //
+  // An entry whose properties were modified since they were hashed is left to
+  // Find(), which drops it when it next looks it up, instead of to the
+  // collector. Until then it keeps its style alive.
+  static bool RecordReplayActive();
+  void RecordReplayTrack(const MatchedPropertiesVector&);
+  void RecordReplayDropReleased();
   void RecordReplayPrune();
 
   // Erase all MPC entries where the given predicate returns true,
@@ -208,6 +213,11 @@ class CORE_EXPORT MatchedPropertiesCache {
 
   Cache cache_;
   unsigned cache_entries_ = 0;
+
+  Member<RecordReplayWeakMembers<CSSPropertyValueSet>>
+      record_replay_properties_;
+  Member<RecordReplayWeakMembers<const MixinParameterBindings>>
+      record_replay_bindings_;
 
   // Virtual clock for LRU purposes (last_used in each CachedMatchedProperties).
   // If this wraps (more than four billion lookups or inserts), we will evict

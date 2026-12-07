@@ -340,15 +340,18 @@ IntersectionObserver::IntersectionObserver(
       expose_occluder_id_(params.expose_occluder_id),
       hit_node_cb_(std::move(params.hit_node_cb)) {
   if (params.root) {
-    // The GC collecting the root would disconnect the observer at a point
-    // which doesn't replay. Keeping the root alive costs only a detached
-    // subtree per observer. RecordReplayGCRelease could disconnect the observer
-    // at a GC poll instead, but reads of a detached root would then have to
-    // replay whether the recording still had it, as prototyped in
-    // https://github.com/replayio/chromium/pull/1784.
+    // See record_replay_root_token_.
     if (recordreplay::IsRecordingOrReplaying("leak-references",
                                              "IntersectionObserver")) {
-      replay_strong_root_ = params.root;
+      if (auto* token = RecordReplayGCReleaseToken::TrackRelease(
+              v8::Isolate::TryGetCurrent(), params.root,
+              BindOnce(&IntersectionObserver::RecordReplayRootCollected,
+                       WrapWeakPersistent(this)))) {
+        record_replay_root_token_.Set(params.root, token);
+        record_replay_root_tracked_ = true;
+      } else {
+        replay_strong_root_ = params.root;
+      }
     }
     if (params.root->IsDocumentNode()) {
       To<Document>(params.root)
@@ -377,8 +380,25 @@ void IntersectionObserver::ProcessCustomWeakness(const LivenessBroker& info) {
   // any remaining obsevations must be dismantled.
   if (root() && !info.IsHeapObjectAlive(root()))
     root_ = nullptr;
+  // See record_replay_root_token_.
+  if (record_replay_root_tracked_) {
+    return;
+  }
   if (!RootIsImplicit() && !root())
     disconnect();
+}
+
+void IntersectionObserver::RecordReplayRootCollected(
+    RecordReplayGCReleaseToken* token) {
+  // Null when recording, where the GC cleared the root already.
+  root_ = nullptr;
+  record_replay_root_token_.clear();
+  disconnect();
+}
+
+Node* IntersectionObserver::rootForBinding() {
+  RecordReplayGCRelease::ForcePoll(v8::Isolate::TryGetCurrent());
+  return root();
 }
 
 bool IntersectionObserver::RootIsValid() const {
@@ -387,6 +407,7 @@ bool IntersectionObserver::RootIsValid() const {
 
 void IntersectionObserver::observe(Element* target,
                                    ExceptionState& exception_state) {
+  RecordReplayGCRelease::ForcePoll(v8::Isolate::TryGetCurrent());
   if (!RootIsValid() || !target)
     return;
 
@@ -416,6 +437,7 @@ void IntersectionObserver::observe(Element* target,
 
 void IntersectionObserver::unobserve(Element* target,
                                      ExceptionState& exception_state) {
+  RecordReplayGCRelease::ForcePoll(v8::Isolate::TryGetCurrent());
   if (!target || !target->IntersectionObserverData())
     return;
 
@@ -427,7 +449,7 @@ void IntersectionObserver::unobserve(Element* target,
   observation->Disconnect();
   observations_.erase(observation);
   active_observations_.erase(observation);
-  if (root() && observations_.empty()) {
+  if (root() && !HasObservations()) {
     root()
         ->GetDocument()
         .EnsureIntersectionObserverController()
@@ -436,8 +458,9 @@ void IntersectionObserver::unobserve(Element* target,
 }
 
 void IntersectionObserver::disconnect(ExceptionState& exception_state) {
-  for (auto& observation : observations_)
-    observation->Disconnect();
+  RecordReplayGCRelease::ForcePoll(v8::Isolate::TryGetCurrent());
+  observations_.RecordReplayForEach(
+      [](IntersectionObservation* observation) { observation->Disconnect(); });
   observations_.clear();
   active_observations_.clear();
   if (root()) {
@@ -451,8 +474,9 @@ void IntersectionObserver::disconnect(ExceptionState& exception_state) {
 HeapVector<Member<IntersectionObserverEntry>> IntersectionObserver::takeRecords(
     ExceptionState& exception_state) {
   HeapVector<Member<IntersectionObserverEntry>> entries;
-  for (auto& observation : observations_)
+  observations_.RecordReplayForEach([&](IntersectionObservation* observation) {
     observation->TakeRecords(entries);
+  });
   active_observations_.clear();
   return entries;
 }
@@ -501,8 +525,9 @@ void IntersectionObserver::Deliver() {
   recordreplay::AutoDependencyExecution execute(
     recordreplay::NewDependencyGraphNode("{\"kind\":\"intersectionChanged\"}")
   );
-  for (auto& observation : observations_)
+  observations_.RecordReplayForEach([&](IntersectionObservation* observation) {
     observation->TakeRecords(entries);
+  });
   active_observations_.clear();
   if (entries.size())
     delegate_->Deliver(entries, *this);
@@ -517,6 +542,7 @@ void IntersectionObserver::Trace(Visitor* visitor) const {
       IntersectionObserver, &IntersectionObserver::ProcessCustomWeakness>(this);
   visitor->Trace(delegate_);
   visitor->Trace(observations_);
+  visitor->Trace(record_replay_root_token_);
   visitor->Trace(replay_strong_root_);
   visitor->Trace(active_observations_);
   ScriptWrappable::Trace(visitor);

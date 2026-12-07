@@ -279,13 +279,14 @@ void AbortSignal::SignalAbort(ScriptState* script_state,
   // or event dispatch.
   SetAbortReason(script_state, reason);
 
-  for (auto& signal : source_signal_manager->GetDependentSignals()) {
-    CHECK(signal.Get());
-    if (!signal->aborted()) {
-      signal->SetAbortReason(script_state, abort_reason_);
-      dependent_signals_to_abort.push_back(signal);
-    }
-  }
+  source_signal_manager->GetDependentSignals().RecordReplayForEach(
+      [&](AbortSignal* signal) {
+        CHECK(signal);
+        if (!signal->aborted()) {
+          signal->SetAbortReason(script_state, abort_reason_);
+          dependent_signals_to_abort.push_back(signal);
+        }
+      });
 
   RunAbortSteps();
 
