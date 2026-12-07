@@ -12,6 +12,7 @@
 #include "third_party/blink/renderer/core/core_export.h"
 #include "third_party/blink/renderer/core/dom/dom_high_res_time_stamp.h"
 #include "third_party/blink/renderer/core/intersection_observer/intersection_geometry.h"
+#include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_map.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_vector.h"
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
 
@@ -21,6 +22,7 @@ class ComputeIntersectionsContext;
 class Element;
 class IntersectionObserver;
 class IntersectionObserverEntry;
+class RecordReplayGCReleaseToken;
 
 // IntersectionObservation represents the result of calling
 // IntersectionObserver::observe(target) for some target element; it tracks the
@@ -100,6 +102,12 @@ class CORE_EXPORT IntersectionObservation final
 
   Member<IntersectionObserver> observer_;
   WeakMember<Element> target_;
+  // While recording or replaying, the target's collection clears target_ at
+  // the GC poll after the recording's GC collected it, on both sides, and the
+  // controller polls before it reads the targets. The entry dies with the
+  // target, and its token notes that.
+  HeapHashMap<WeakMember<Element>, Member<RecordReplayGCReleaseToken>>
+      record_replay_target_token_;
   HeapVector<Member<IntersectionObserverEntry>> entries_;
   base::TimeTicks last_run_time_;
 

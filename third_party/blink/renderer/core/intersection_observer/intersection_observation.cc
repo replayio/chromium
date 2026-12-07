@@ -15,6 +15,7 @@
 #include "third_party/blink/renderer/core/layout/layout_box.h"
 #include "third_party/blink/renderer/core/layout/layout_view.h"
 #include "third_party/blink/renderer/core/paint/paint_layer.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 
 namespace blink {
 
@@ -23,6 +24,20 @@ IntersectionObservation::IntersectionObservation(IntersectionObserver& observer,
     : observer_(observer), target_(&target) {
   // Pointer registration is needed for sorting in IntersectionObserverController::ComputeIntersections.
   recordreplay::RegisterPointer("IntersectionObservation", this);
+  // See record_replay_target_token_. The release finds target_ already
+  // cleared when recording.
+  if (auto* token = RecordReplayGCReleaseToken::Track(
+          v8::Isolate::TryGetCurrent(), &target,
+          BindOnce(
+              [](IntersectionObservation* observation,
+                 RecordReplayGCReleaseToken*) {
+                if (observation) {
+                  observation->target_ = nullptr;
+                }
+              },
+              WrapWeakPersistent(this)))) {
+    record_replay_target_token_.Set(&target, token);
+  }
 }
 
 int64_t IntersectionObservation::ComputeIntersection(
@@ -118,6 +133,7 @@ void IntersectionObservation::Trace(Visitor* visitor) const {
   visitor->Trace(observer_);
   visitor->Trace(entries_);
   visitor->Trace(target_);
+  visitor->Trace(record_replay_target_token_);
 }
 
 bool IntersectionObservation::CanUseCachedRectsForTesting(
