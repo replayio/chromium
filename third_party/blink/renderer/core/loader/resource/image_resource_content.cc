@@ -388,8 +388,6 @@ void ImageResourceContent::NotifyObservers(
       finished_observers_as_vector.assign(finished_observers_.Values());
       finished_observers_.RecordReplayDropReleased(
           finished_observers_as_vector);
-      std::sort(finished_observers_as_vector.begin(), finished_observers_as_vector.end(),
-                recordreplay::CompareMemberByPointerId<Member<ImageResourceObserver>>());
     }
 
     for (ImageResourceObserver* observer : finished_observers_as_vector) {
@@ -404,8 +402,6 @@ void ImageResourceContent::NotifyObservers(
           this);
       observers_as_vector.assign(observers_.Values());
       observers_.RecordReplayDropReleased(observers_as_vector);
-      std::sort(observers_as_vector.begin(), observers_as_vector.end(),
-                recordreplay::CompareMemberByPointerId<Member<ImageResourceObserver>>());
     }
 
     for (ImageResourceObserver* observer : observers_as_vector) {
