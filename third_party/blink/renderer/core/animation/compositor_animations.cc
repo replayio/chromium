@@ -699,9 +699,8 @@ void CompositorAnimations::CancelIncompatibleAnimationsOnCompositor(
     Animation* attached_animation = entry.key;
     const auto* effect =
         DynamicTo<KeyframeEffect>(attached_animation->effect());
-    if (!effect || effect->EffectTarget() != target_element) {
+    if (!effect || effect->EffectTarget() != target_element)
       continue;
-    }
 
     if (!ConsiderAnimationAsIncompatible(*attached_animation, animation_to_add,
                                          effect_to_add)) {
@@ -709,9 +708,8 @@ void CompositorAnimations::CancelIncompatibleAnimationsOnCompositor(
     }
 
     for (size_t i = 0; i < kCompositableProperties.size(); i++) {
-      if (!affects_property[i]) {
+      if (!affects_property[i])
         continue;
-      }
 
       PropertyHandle property(CSSProperty::Get(kCompositableProperties[i]));
       if (effect->Affects(property)) {

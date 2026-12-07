@@ -43,9 +43,8 @@ ElementAnimations::ElementAnimations() : animation_style_change_(false) {}
 ElementAnimations::~ElementAnimations() = default;
 
 void ElementAnimations::RestartAnimationOnCompositor() {
-  for (const auto& entry : animations_.RecordReplayLive()) {
+  for (const auto& entry : animations_.RecordReplayLive())
     entry.key->RestartAnimationOnCompositor();
-  }
 }
 
 void ElementAnimations::Trace(Visitor* visitor) const {
