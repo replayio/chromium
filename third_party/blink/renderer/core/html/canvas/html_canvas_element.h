@@ -38,11 +38,13 @@
 #include "third_party/blink/renderer/core/dom/document.h"
 #include "third_party/blink/renderer/core/execution_context/execution_context_lifecycle_observer.h"
 #include "third_party/blink/renderer/core/html/canvas/canvas_rendering_context.h"
+#include "third_party/blink/renderer/core/html/canvas/canvas_draw_listener.h"
 #include "third_party/blink/renderer/core/html/canvas/canvas_rendering_context_host.h"
 #include "third_party/blink/renderer/core/html/canvas/html_canvas_accessibility_manager.h"
 #include "third_party/blink/renderer/core/html/html_element.h"
 #include "third_party/blink/renderer/core/imagebitmap/image_bitmap_source.h"
 #include "third_party/blink/renderer/core/page/page_visibility_observer.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_weak_set.h"
 #include "third_party/blink/renderer/platform/graphics/canvas_resource_dispatcher.h"
 #include "third_party/blink/renderer/platform/graphics/graphics_types_3d.h"
 #include "third_party/blink/renderer/platform/graphics/offscreen_canvas_placeholder.h"
@@ -63,7 +65,6 @@ class TextureLayer;
 namespace blink {
 
 class CanvasContextCreationAttributesCore;
-class CanvasDrawListener;
 class CanvasHighDynamicRangeOptions;
 class CanvasPaintEventInit;
 class CanvasRenderingContextFactory;
@@ -167,7 +168,10 @@ class CORE_EXPORT HTMLCanvasElement final
   void AddListener(CanvasDrawListener*);
   void RemoveListener(CanvasDrawListener*);
   // Derived from OffscreenCanvasPlaceholder.
-  bool HasCanvasCapture() const final { return !listeners_.empty(); }
+  bool HasCanvasCapture() const final {
+    listeners_.RecordReplayDropReleased();
+    return !listeners_.empty();
+  }
 
   // Used for rendering
   void DidDraw(const gfx::Rect&) override;
@@ -462,7 +466,12 @@ class CORE_EXPORT HTMLCanvasElement final
 
   FRIEND_TEST_ALL_PREFIXES(HTMLCanvasElementTest, BrokenCanvasHighRes);
 
-  HeapHashSet<WeakMember<CanvasDrawListener>> listeners_;
+  // While recording or replaying, a listener the recording's GC collected
+  // leaves at the GC poll on both sides (see RecordReplayWeakSet), so readers
+  // drop those first.
+  RecordReplayWeakSet<CanvasDrawListener,
+                      HeapHashSet<WeakMember<CanvasDrawListener>>>
+      listeners_;
 
   Member<CanvasRenderingContext> context_;
   // Used only for WebGL currently.

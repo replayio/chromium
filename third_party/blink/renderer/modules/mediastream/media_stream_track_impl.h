@@ -170,6 +170,10 @@ class MODULES_EXPORT MediaStreamTrackImpl : public MediaStreamTrack,
   // this class as well as of their own class.
   void CloneInternal(MediaStreamTrackImpl*);
 
+  // While recording or replaying, keeps the track alive until it ends, for a
+  // subclass whose collection stops more than its component's does.
+  void RecordReplayPinWhileLive();
+
  private:
   friend class CanvasCaptureMediaStreamTrack;
   friend class InternalsMediaStream;
@@ -243,14 +247,17 @@ class MODULES_EXPORT MediaStreamTrackImpl : public MediaStreamTrack,
   std::optional<bool> restrict_own_audio_setting_;
   Member<V8UnionMediaStreamTrackAudioStatsOrMediaStreamTrackVideoStats> stats_;
 
-  // While recording/replaying, a live track is kept until it ends, and a clone
-  // of an ended track, whose platform track still joins a live source, until
-  // the source ends. A dropped one is otherwise collected at a GC-dependent
-  // point, and its platform track's destructor (run from
-  // MediaStreamComponentImpl's prefinalizer with events disallowed) stops it:
-  // for audio, that removes its consumer from the source, changing the
-  // consumers the capture thread delivers to, or stops the source when it was
-  // the last one.
+  // While recording/replaying, collecting a track's component stops its
+  // platform track at a GC poll (see MediaStreamComponentImpl). Where that
+  // can't be tracked, as for a transferred track's component, or a subclass
+  // owns more that its collection stops (RecordReplayPinWhileLive()), a live
+  // track is kept until it ends, and a clone of an ended track, whose platform track
+  // still joins a live source, until the source ends. A dropped one is
+  // otherwise collected at a GC-dependent point, and its platform track's
+  // destructor (run from MediaStreamComponentImpl's prefinalizer with events
+  // disallowed) stops it: for audio, that removes its consumer from the
+  // source, changing the consumers the capture thread delivers to, or stops
+  // the source when it was the last one.
   SelfKeepAlive<MediaStreamTrackImpl> replay_strong_self_{{}};
 };
 
