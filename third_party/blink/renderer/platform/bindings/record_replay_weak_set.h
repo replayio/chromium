@@ -69,7 +69,7 @@ template <typename T>
 class RecordReplayWeakMembers final
     : public GarbageCollected<RecordReplayWeakMembers<T>> {
  public:
-  void Pin(T* value) { strong_.insert(value); }
+  void Pin(T* value) { strong_.insert(value, ++last_pin_); }
 
   // Lets the GC collect the member, or pins it where the release can't be
   // tracked.
@@ -85,7 +85,7 @@ class RecordReplayWeakMembers final
     if (token) {
       tokens_.Set(value, token);
     } else {
-      strong_.insert(value);
+      strong_.insert(value, ++last_pin_);
     }
   }
 
@@ -154,9 +154,9 @@ class RecordReplayWeakMembers final
 
   // Puts `copy` in the order its members were tracked, which both sides share,
   // by their release ids, which V8 hands out in that order. A member pinned
-  // where its release couldn't be tracked has none, and goes in front by its
-  // RecordReplayId() or pointer id instead. A member a poll released has
-  // neither and goes first, for the owner to drop.
+  // where its release couldn't be tracked has none, and goes in front in the
+  // order it was pinned instead. A member a poll released has neither and
+  // goes first, for the owner to drop.
   template <typename Copy>
   void SortByInsertion(Copy& copy) const {
     if (copy.size() < 2) {
@@ -172,8 +172,8 @@ class RecordReplayWeakMembers final
       auto it = tokens_.find(copy[i]);
       if (it != tokens_.end()) {
         entry.release_id = it->value->release_id();
-      } else if (strong_.Contains(copy[i])) {
-        entry.pinned_id = PinnedOrderId(copy[i]);
+      } else if (auto pinned = strong_.find(copy[i]); pinned != strong_.end()) {
+        entry.pin = pinned->value;
       }
       sorted = sorted && (order.empty() || order.back() < entry);
       order.push_back(entry);
@@ -208,27 +208,14 @@ class RecordReplayWeakMembers final
  private:
   struct OrderEntry {
     int release_id;
-    int pinned_id;
+    int pin;
     wtf_size_t index;
 
     bool operator<(const OrderEntry& other) const {
-      return std::tie(release_id, pinned_id, index) <
-             std::tie(other.release_id, other.pinned_id, other.index);
+      return std::tie(release_id, pin, index) <
+             std::tie(other.release_id, other.pin, other.index);
     }
   };
-
-  // Pinned members of a type with neither id keep their hash table order
-  // among themselves, which can differ between the sides. Members are pinned
-  // only where V8 can't track a release, such as after the isolate's releases
-  // were cleared.
-  static int PinnedOrderId(const T* value) {
-    if constexpr (has_record_replay_id<T>) {
-      return value->RecordReplayId();
-    } else if (recordreplay::IsRecordingOrReplaying("pointer-ids")) {
-      return recordreplay::PointerId(value);
-    }
-    return 0;
-  }
 
   // The unlink gets the member weakly: null when recording, and alive when
   // replaying. The recording's GC can collect the owner together with the
@@ -279,7 +266,10 @@ class RecordReplayWeakMembers final
 
   // Each entry dies with its member, and its token reports the collection.
   HeapHashMap<WeakMember<T>, Member<RecordReplayGCReleaseToken>> tokens_;
-  HeapHashSet<Member<T>> strong_;
+  // The pinned members, by the order they were pinned in, which both sides
+  // share.
+  HeapHashMap<Member<T>, int> strong_;
+  int last_pin_ = 0;
   HeapHashSet<WeakMember<T>> released_;
   // Each entry dies with its member.
   HeapHashMap<WeakMember<T>, Member<RecordReplayRetainedBase>> retained_;
