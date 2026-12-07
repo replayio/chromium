@@ -1859,13 +1859,12 @@ void CSSAnimations::CalculateCompositorAnimationUpdate(
   };
 
   Animation::NativePaintWorkletReasons npw_reasons = 0;
-  for (auto& entry : element_animations->Animations()) {
-    Animation& animation = *entry.key;
+  element_animations->RecordReplayForEachAnimation([&](Animation& animation) {
     if (snapshot(animation.effect())) {
       update.UpdateCompositorKeyframes(&animation);
     }
     npw_reasons |= animation.GetNativePaintWorkletReasons();
-  }
+  });
 
   if (npw_reasons != Animation::NativePaintWorkletProperties::kNoPaintWorklet) {
     CHECK(NativePaintImageGenerator::NativePaintWorkletAnimationsEnabled());
@@ -1927,14 +1926,13 @@ void CSSAnimations::CalculateAnimationUpdate(
   if (logical_property_mapping_change && element_animations) {
     // Update computed keyframes for any running animations that depend on
     // logical properties.
-    for (auto& entry : element_animations->Animations()) {
-      Animation* animation = entry.key;
+    element_animations->RecordReplayForEachAnimation([&](Animation& animation) {
       if (auto* keyframe_effect =
-              DynamicTo<KeyframeEffect>(animation->effect())) {
+              DynamicTo<KeyframeEffect>(animation.effect())) {
         keyframe_effect->SetLogicalPropertyResolutionContext(writing_direction);
-        animation->UpdateIfNecessary();
+        animation.UpdateIfNecessary();
       }
-    }
+    });
   }
 
   const CSSAnimationData* animation_data = style_builder.Animations();

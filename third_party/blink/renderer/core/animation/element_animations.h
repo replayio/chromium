@@ -44,6 +44,7 @@
 #include "third_party/blink/renderer/platform/bindings/record_replay_weak_set.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_counted_set.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_set.h"
+#include "third_party/blink/renderer/platform/heap/collection_support/heap_vector.h"
 #include "third_party/blink/renderer/platform/wtf/hash_counted_set.h"
 
 namespace blink {
@@ -87,6 +88,36 @@ class CORE_EXPORT ElementAnimations final
   AnimationCountedSet& Animations() {
     animations_.RecordReplayDropReleased();
     return animations_;
+  }
+  // For a caller which just called IsEmpty(), which already dropped the
+  // animations the recording's GC collected. Another drop's GC poll would
+  // release nothing more unless something was allocated since.
+  const AnimationCountedSet& AnimationsAfterIsEmpty() const {
+    return animations_;
+  }
+  // Calls `callable` for each animation, like a loop over Animations(). While
+  // recording or replaying it goes over a copy which both sides order the same
+  // way, as the set's order can differ between them (see RecordReplayWeakSet),
+  // and skips the animations which left the set before their turn.
+  template <typename Callable>
+  void RecordReplayForEachAnimation(const Callable& callable) {
+    if (!recordreplay::IsRecordingOrReplaying("leak-references",
+                                              "ElementAnimations")) {
+      for (auto& entry : animations_) {
+        callable(*entry.key);
+      }
+      return;
+    }
+    HeapVector<Member<Animation>> animations;
+    for (auto& entry : animations_) {
+      animations.push_back(entry.key);
+    }
+    animations_.RecordReplayDropReleased(animations);
+    for (Animation* animation : animations) {
+      if (animations_.Contains(animation)) {
+        callable(*animation);
+      }
+    }
   }
   // Worklet Animations which have effects targeting this element.
   WorkletAnimationSet& GetWorkletAnimations() { return worklet_animations_; }
