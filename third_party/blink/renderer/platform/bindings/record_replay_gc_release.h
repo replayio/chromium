@@ -87,18 +87,27 @@ class PLATFORM_EXPORT RecordReplayGCRelease final
   // as that object's owner. The recording's GC can collect it together with
   // the tracked one, while the replay keeps it alive through that. Returns it
   // where the recording found it alive, and null otherwise.
-  //
-  // The replay can also have collected an object the recording found alive,
-  // when nothing kept it alive for the release, such as an observer whose
-  // context was destroyed. Nothing reaches the object any longer then, so the
-  // release skipping it changes nothing either side sees.
   template <typename U>
   static U* RecordedAlive(U* object) {
     if (!recordreplay::RecordReplayValue("RecordReplayGCRelease::RecordedAlive",
                                          !!object)) {
       return nullptr;
     }
+    CHECK(object);
     return object;
+  }
+
+  // Like RecordedAlive(), for an object which nothing keeps alive for the
+  // release when replaying, such as one whose context was destroyed. The
+  // replay can then have collected it while the recording found it alive.
+  // Nothing reaches it any longer, so the release skipping it changes nothing
+  // either side sees.
+  template <typename U>
+  static U* RecordedAliveIfKept(U* object) {
+    return recordreplay::RecordReplayValue(
+               "RecordReplayGCRelease::RecordedAliveIfKept", !!object)
+               ? object
+               : nullptr;
   }
 
   // Returns whether the release runs at the GC poll instead.

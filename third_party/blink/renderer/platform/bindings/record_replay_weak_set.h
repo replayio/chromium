@@ -188,8 +188,10 @@ class RecordReplayWeakMembers final
   static void RunOnReleased(RecordReplayWeakMembers* members,
                             int generation,
                             RecordReplayGCReleaseToken*) {
+    // Only the owner keeps `members` alive, and nothing keeps the owner alive
+    // for this release.
     RecordReplayWeakMembers* alive =
-        RecordReplayGCRelease::RecordedAlive(members);
+        RecordReplayGCRelease::RecordedAliveIfKept(members);
     if (!alive) {
       if (members) {
         members->on_released_pending_ = false;

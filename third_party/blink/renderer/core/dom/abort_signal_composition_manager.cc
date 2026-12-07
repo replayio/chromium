@@ -143,8 +143,9 @@ void DependentSignalCompositionManager::OnSourceCollected(
     DependentSignalCompositionManager* manager,
     RecordReplayGCReleaseToken*) {
   // The replay keeps this alive through a collection the recording's GC made
-  // together with the source's.
-  manager = RecordReplayGCRelease::RecordedAlive(manager);
+  // together with the source's. Settling drops the releases which do so, and
+  // once the dependent's context is destroyed nothing else keeps it alive.
+  manager = RecordReplayGCRelease::RecordedAliveIfKept(manager);
   if (!manager || manager->IsSettled()) {
     return;
   }
