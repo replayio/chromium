@@ -387,9 +387,8 @@ void AnimationTrigger::RecordReplayDropReleased() {
 }
 
 // The GC poll releasing an animation the recording's GC collected only marks
-// the trigger. That poll also runs this on the replay alone for a trigger the
-// recording's GC collected too, and it can run while the map or the timeline's
-// triggers are iterated.
+// the trigger, as that poll can run while the map or the timeline's triggers
+// are iterated.
 void AnimationTrigger::RecordReplayAnimationReleased() {
   record_replay_animation_released_ = true;
 }

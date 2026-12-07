@@ -60,9 +60,10 @@ void EventTrigger::Invoke() {
   // behaviors. When an event occurs, we should determine, based on the event
   // and the trigger's state, whether activate or deactivate has occurred.
   //
-  // While recording or replaying, the listener stays until an event after the
-  // GC poll which released the trigger's last animation, instead of leaving
-  // when the GC collects that animation.
+  // While recording or replaying, the listener, and the trigger it holds, stay
+  // until an event after the GC poll which released the trigger's last
+  // animation, instead of leaving when the GC collects that animation. If the
+  // event never fires, they stay for as long as the event target lives.
   RecordReplayRemoveReleased();
   PerformActivate();
 }

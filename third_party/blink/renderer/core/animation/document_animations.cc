@@ -210,7 +210,10 @@ void DocumentAnimations::UpdateAnimationTimingForAnimationFrame() {
 }
 
 bool DocumentAnimations::NeedsAnimationTimingUpdate() {
-  for (auto& timeline : timelines_.RecordReplayLive()) {
+  // The order doesn't matter here, and nothing is allocated, so this doesn't
+  // need a copy of the set.
+  timelines_.RecordReplayDropReleased();
+  for (auto& timeline : timelines_) {
     if (timeline->HasOutdatedAnimation() ||
         timeline->NeedsAnimationTimingUpdate())
       return true;
