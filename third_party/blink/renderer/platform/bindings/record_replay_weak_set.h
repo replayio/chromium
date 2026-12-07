@@ -154,33 +154,47 @@ class RecordReplayWeakMembers final
 
   // Puts `copy` in the order its members were tracked, which both sides share,
   // by their release ids, which V8 hands out in that order. A member pinned
-  // where its release couldn't be tracked has none, and keeps its place among
-  // the others like it in front, which can differ between the sides.
+  // where its release couldn't be tracked has none, and goes in front by its
+  // RecordReplayId() or pointer id instead.
   template <typename Copy>
   void SortByInsertion(Copy& copy) const {
     if (copy.size() < 2) {
       return;
     }
-    Vector<std::pair<int, wtf_size_t>> order;
+    // Inline, as this runs for each loop over a set while recording, and the
+    // sets are usually small.
+    Vector<OrderEntry, 16> order;
     order.reserve(copy.size());
+    bool sorted = true;
     for (wtf_size_t i = 0; i < copy.size(); i++) {
+      OrderEntry entry{0, 0, i};
       auto it = tokens_.find(copy[i]);
-      order.emplace_back(it != tokens_.end() ? it->value->release_id() : 0, i);
+      if (it != tokens_.end()) {
+        entry.release_id = it->value->release_id();
+      }
+      if (!entry.release_id) {
+        entry.pinned_id = PinnedOrderId(copy[i]);
+      }
+      sorted = sorted && (order.empty() || order.back() < entry);
+      order.push_back(entry);
+    }
+    if (sorted) {
+      return;
     }
     std::sort(order.begin(), order.end());
-    // Place k takes the member at order[k].second. This follows each cycle of
+    // Place k takes the member at order[k].index. This follows each cycle of
     // that permutation, marking the places it fills.
     for (wtf_size_t i = 0; i < order.size(); i++) {
       T* first = copy[i];
       wtf_size_t place = i;
-      while (order[place].second != i) {
-        wtf_size_t from = order[place].second;
+      while (order[place].index != i) {
+        wtf_size_t from = order[place].index;
         copy[place] = copy[from];
-        order[place].second = place;
+        order[place].index = place;
         place = from;
       }
       copy[place] = first;
-      order[place].second = place;
+      order[place].index = place;
     }
   }
 
@@ -192,6 +206,33 @@ class RecordReplayWeakMembers final
   }
 
  private:
+  struct OrderEntry {
+    int release_id;
+    int pinned_id;
+    wtf_size_t index;
+
+    bool operator<(const OrderEntry& other) const {
+      return std::tie(release_id, pinned_id, index) <
+             std::tie(other.release_id, other.pinned_id, other.index);
+    }
+  };
+
+  // A pinned member without either id would take a place which can differ
+  // between the sides.
+  static int PinnedOrderId(const T* value) {
+    if (!recordreplay::IsRecordingOrReplaying("pointer-ids")) {
+      return 0;
+    }
+    int id;
+    if constexpr (has_record_replay_id<T>) {
+      id = value->RecordReplayId();
+    } else {
+      id = recordreplay::PointerId(value);
+    }
+    CHECK(id > 0 || recordreplay::HasDivergedFromRecording());
+    return id;
+  }
+
   // The unlink gets the member weakly: null when recording, and alive when
   // replaying. The recording's GC can collect the owner together with the
   // member, while the replay keeps it alive through that, so this only changes
