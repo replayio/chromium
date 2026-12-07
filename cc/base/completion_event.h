@@ -6,6 +6,7 @@
 #define CC_BASE_COMPLETION_EVENT_H_
 
 #include "base/check.h"
+#include "base/record_replay.h"
 #include "base/synchronization/waitable_event.h"
 #include "base/threading/thread_restrictions.h"
 #include "base/time/time.h"
@@ -47,7 +48,12 @@ class CompletionEvent {
     }
     // http://crbug.com/902653
     base::ScopedAllowBaseSyncPrimitivesOutsideBlockingScope allow_wait;
-    event_.Wait();
+    // [RecordReplay] The main thread waits here on the compositor thread,
+    // which can itself be waiting for a sync IPC reply only the IO thread
+    // delivers, such as the GpuChannel Flush that verifies a frame's sync
+    // tokens. The IO thread sleeps once it has asked the main thread to finish
+    // the recording, so this wait has to be woken for the finish.
+    recordreplay::WaitForReply(event_);
   }
 
   bool TimedWait(const base::TimeDelta& max_time) {

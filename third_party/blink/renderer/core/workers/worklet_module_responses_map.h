@@ -119,7 +119,10 @@ class CORE_EXPORT WorkletModuleResponsesMap final
     std::optional<std::variant<ModuleScriptCreationParams, WorkletModuleError>>
         params_or_error_;
     HashMap<CrossThreadPersistent<ModuleScriptFetcher::Client>,
-            scoped_refptr<base::SingleThreadTaskRunner>>
+            scoped_refptr<base::SingleThreadTaskRunner>,
+            PointerIdHashTraitsMixin<
+                ModuleScriptFetcher::Client,
+                HashTraits<CrossThreadPersistent<ModuleScriptFetcher::Client>>>>
         clients_;
   };
 

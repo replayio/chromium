@@ -75,9 +75,11 @@ void MaybeTerminate(void (*callback)(void*), void* data);
 // browser goes away, the IO thread asks the main thread to finish the
 // recording and then sleeps, so a main thread waiting for a reply the IO thread
 // delivers, or one the browser no longer sends, would never finish it, and the
-// browser kills the renderer first. As in SyncHandleRegistry::Wait, the main
-// thread's wait is woken and the recording is finished from inside it. Other
-// threads don't hold up the finish, so they wait as upstream does, and so does
+// browser kills the renderer first. The same holds for a main thread waiting on
+// another thread that is itself waiting for such a reply. As in
+// SyncHandleRegistry::Wait, the main thread's wait is woken and the recording
+// is finished from inside it. Other threads only hold up the finish through a
+// main thread waiting on them, so they wait as upstream does, and so does
 // the main thread where events are unavailable or passed through, since no
 // recording can be finished there. When this wait is nested in another one
 // that can be woken, such as SyncHandleRegistry::Wait, the outer wait can be
