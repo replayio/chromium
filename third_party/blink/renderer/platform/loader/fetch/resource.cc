@@ -850,11 +850,11 @@ void Resource::RemoveFinishObserver(ResourceFinishObserver* client) {
 
 void Resource::RecordReplayInsertClient(ClientSet& clients,
                                         ResourceClient* client) {
-  clients.insert(client);
   clients.RecordReplayOnReleased([&] {
     return blink::BindRepeating(&Resource::RecordReplayClientReleased,
                          WrapWeakPersistent(this));
   });
+  clients.insert(client);
 }
 
 // The GC poll releasing a client the recording's GC collected does what the

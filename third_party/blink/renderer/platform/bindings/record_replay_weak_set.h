@@ -72,8 +72,11 @@ class RecordReplayWeakMembers final
     Forget(value);
     auto* token = RecordReplayGCReleaseToken::Track(
         isolate, value,
-        BindOnce(&RecordReplayWeakMembers::Release, WrapWeakPersistent(this),
-                 WrapWeakPersistent(value), generation_));
+        BindOnce(&RecordReplayWeakMembers::Unlink, WrapWeakPersistent(this),
+                 WrapWeakPersistent(value), generation_),
+        on_released_ ? BindOnce(&RecordReplayWeakMembers::RunOnReleased,
+                                WrapWeakPersistent(this), generation_)
+                     : RecordReplayGCReleaseToken::Callback());
     if (token) {
       tokens_.Set(value, token);
     } else {
@@ -122,6 +125,7 @@ class RecordReplayWeakMembers final
     strong_.clear();
     released_.clear();
     retained_.clear();
+    on_released_pending_ = false;
   }
 
   // Runs the releases of the members the recording's GC collected, and
@@ -133,7 +137,9 @@ class RecordReplayWeakMembers final
   }
 
   bool HasOnReleased() const { return !!on_released_; }
+  // Only members tracked afterwards run it.
   void SetOnReleased(base::RepeatingClosure on_released) {
+    DCHECK(tokens_.empty());
     on_released_ = std::move(on_released);
   }
 
@@ -149,12 +155,14 @@ class RecordReplayWeakMembers final
   }
 
  private:
-  // The release gets the member weakly: null when recording, and alive when
-  // replaying.
-  static void Release(RecordReplayWeakMembers* members,
-                      T* value,
-                      int generation,
-                      RecordReplayGCReleaseToken* token) {
+  // The unlink gets the member weakly: null when recording, and alive when
+  // replaying. The recording's GC can collect the owner together with the
+  // member, while the replay keeps it alive through that, so this only changes
+  // what the owner's own reads of its members find.
+  static void Unlink(RecordReplayWeakMembers* members,
+                     T* value,
+                     int generation,
+                     RecordReplayGCReleaseToken* token) {
     // Skips the release of a registration which was cleared, as the member
     // may have been added again since.
     if (!members || generation != members->generation_) {
@@ -168,9 +176,28 @@ class RecordReplayWeakMembers final
       }
     }
     // Also when recording, where the GC already dropped the member.
-    if (members->on_released_) {
-      members->on_released_.Run();
+    members->on_released_pending_ = true;
+  }
+
+  // Runs the owner's callback once per poll which releases its members, after
+  // the poll unlinked every collected object, so that it finds the owner's
+  // other collections the same on both sides.
+  static void RunOnReleased(RecordReplayWeakMembers* members,
+                            int generation,
+                            RecordReplayGCReleaseToken*) {
+    RecordReplayWeakMembers* alive =
+        RecordReplayGCRelease::RecordedAlive(members);
+    if (!alive) {
+      if (members) {
+        members->on_released_pending_ = false;
+      }
+      return;
     }
+    if (generation != alive->generation_ || !alive->on_released_pending_) {
+      return;
+    }
+    alive->on_released_pending_ = false;
+    alive->on_released_.Run();
   }
 
   // Each entry dies with its member, and its token reports the collection.
@@ -180,6 +207,8 @@ class RecordReplayWeakMembers final
   // Each entry dies with its member.
   HeapHashMap<WeakMember<T>, Member<RecordReplayRetainedBase>> retained_;
   base::RepeatingClosure on_released_;
+  // Whether this poll unlinked a member, for RunOnReleased().
+  bool on_released_pending_ = false;
   // Counts the calls to Clear(), whose releases then do nothing.
   int generation_ = 0;
 };
@@ -247,15 +276,22 @@ class RecordReplayWeakSet {
   }
 
   // While recording or replaying, runs the callback `make_on_released` returns
-  // at each GC poll which releases a member the recording's GC collected, as
-  // the member's unlink (see RecordReplayGCRelease::TrackUnlink()). This is for
-  // an owner which does something when the GC collects a member, such as from
-  // the member's pre-finalizer, which then has to happen at that poll instead.
-  // Call it after each insert, as the set only keeps the callback once it has
-  // tracked a member.
+  // once at each GC poll which releases members the recording's GC collected,
+  // after the poll unlinked every collected object. This is for an owner which
+  // does something when the GC collects a member, such as from the member's
+  // pre-finalizer, which then has to happen at that poll instead. It doesn't
+  // run where the recording's GC collected the owner together with the member.
+  // Call it before the first insert.
   template <typename MakeOnReleased>
   void RecordReplayOnReleased(MakeOnReleased make_on_released) {
-    if (members_ && !members_->HasOnReleased()) {
+    if (!members_) {
+      if (!recordreplay::IsRecordingOrReplaying("leak-references",
+                                                "RecordReplayWeakSet")) {
+        return;
+      }
+      members_ = MakeGarbageCollected<RecordReplayWeakMembers<T>>();
+    }
+    if (!members_->HasOnReleased()) {
       members_->SetOnReleased(make_on_released());
     }
   }
