@@ -353,14 +353,14 @@ class RecordReplayWeakSet {
       STACK_ALLOCATED();
 
      public:
-      explicit Value(T* value) : value_(value) {}
-      T* Get() const { return value_; }
-      T* operator->() const { return value_; }
-      T& operator*() const { return *value_; }
-      operator T*() const { return value_; }
+      explicit Value(T* value) : key(value) {}
+      T* Get() const { return key; }
+      T* operator->() const { return key; }
+      T& operator*() const { return *key; }
+      operator T*() const { return key; }
 
-     private:
-      T* value_;
+      // For a loop over a counted set, which reads its entries' keys.
+      T* key;
     };
 
     class Iterator {
@@ -377,8 +377,8 @@ class RecordReplayWeakSet {
       // A reference, so that loops which take the set's elements by
       // reference keep working. It lasts until the next increment.
       Value& operator*() const {
-        value_ =
-            Value(range_.copied_ ? range_.copy_[index_].Get() : Get(**it_));
+        value_ = Value(range_.copied_ ? range_.copy_[index_].Get()
+                                      : LiveRange::Get(**it_));
         return value_;
       }
 
@@ -397,15 +397,6 @@ class RecordReplayWeakSet {
       }
 
      private:
-      // A counted set iterates over its entries.
-      static T* Get(const auto& element) {
-        if constexpr (requires { element.key; }) {
-          return element.key.Get();
-        } else {
-          return element.Get();
-        }
-      }
-
       // Skips the members of the copy which left the set since.
       void SkipLeft() {
         while (range_.copied_ && index_ < range_.copy_.size() &&
@@ -427,8 +418,8 @@ class RecordReplayWeakSet {
         : set_(set.set_), copied_(!!set.members_) {
       if (copied_) {
         copy_.reserve(set_.size());
-        for (T* value : set_) {
-          copy_.push_back(value);
+        for (const auto& element : set_) {
+          copy_.push_back(Get(element));
         }
         set.RecordReplayDropReleased(copy_);
       }
@@ -448,6 +439,15 @@ class RecordReplayWeakSet {
     }
 
    private:
+    // A counted set iterates over its entries.
+    static T* Get(const auto& element) {
+      if constexpr (requires { element.key; }) {
+        return element.key.Get();
+      } else {
+        return element.Get();
+      }
+    }
+
     const Set& set_;
     const bool copied_;
     HeapVector<Member<T>> copy_;
@@ -455,11 +455,13 @@ class RecordReplayWeakSet {
 
   // For a loop over the members, as `for (T* value : set.RecordReplayLive())`,
   // which is a loop over the set except while recording or replaying. Both
-  // sides then visit the same members: the loop runs over a strong copy in the
-  // set's order, made before the GC poll which releases the members the
-  // recording's GC collected, and skips those which left the set by their
-  // turn. Members the loop adds are not visited. Call it in the loop's header,
-  // so the copy lives as long as the loop.
+  // sides then visit the same members in the same order: the loop runs over a
+  // strong copy, made before the GC poll which releases the members the
+  // recording's GC collected and ordered as RecordReplayDropReleased() orders
+  // it, and skips those which left the set by their turn. Members the loop
+  // adds are not visited. Over a counted set, the loop reads `entry.key` as it
+  // does over the set. Call it in the loop's header, so the copy lives as long
+  // as the loop.
   LiveRange RecordReplayLive() const { return LiveRange(*this); }
 
   // Like a loop over RecordReplayLive().
