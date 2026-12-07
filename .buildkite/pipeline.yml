@@ -7,7 +7,7 @@ env:
 steps:
   - label: "📝 Chromium Recording Tests (linux-x86_64)"
     key: "chromium-recording-linux-x86_64"
-    timeout_in_minutes: 40
+    timeout_in_minutes: 30
     # In-house suite expected to pass deterministically: take shared e2e agents before E2E jobs.
     priority: 1
     agents:
