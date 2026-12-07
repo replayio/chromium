@@ -28,6 +28,13 @@ class CORE_EXPORT ModuleScriptFetcher : public ResourceClient {
 
   class CORE_EXPORT Client : public GarbageCollectedMixin {
    public:
+    Client() {
+      // Pointer registration is needed for the hash order of
+      // WorkletModuleResponsesMap::Entry::clients_.
+      recordreplay::RegisterPointer("ModuleScriptFetcher::Client", this);
+    }
+    ~Client() { recordreplay::UnregisterPointer(this); }
+
     virtual void NotifyFetchFinishedError(
         const HeapVector<Member<ConsoleMessage>>& error_messages) = 0;
     virtual void NotifyFetchFinishedSuccess(
