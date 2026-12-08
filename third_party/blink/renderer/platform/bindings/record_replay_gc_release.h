@@ -266,21 +266,21 @@ class PLATFORM_EXPORT RecordReplayGCReleaseToken final
 // Releases an object's resources whose teardown other code sees, such as GPU
 // resources whose destruction messages the GPU process, at the GC poll instead
 // of at the GC which collects the object. `Resources` is movable and its
-// destructor frees what it holds.
+// destructor frees what it holds, and `Take` moves them out of the object.
 //
 // The object's pre-finalizer calls OnCollected() before its own teardown. When
-// recording, `Take` moves the resources out of the object into a holder the
-// release frees at the poll, so the teardown finds nothing left to free. When
-// replaying, the release takes them from the object, which the replay keeps
-// alive until then.
-template <typename Resources>
+// recording, `Take` moves the resources into a holder the release frees at the
+// poll, so the teardown finds nothing left to free. When replaying, the release
+// takes them from the object, which the replay keeps alive until then.
+//
+// The isolate's teardown drops releases without running them. A holder still
+// waiting then frees its resources there, and an object collected afterwards
+// frees them with the object, while the replay frees them in its pre-finalizer.
+template <typename T, typename Resources, void (*Take)(T*, Resources&)>
 class RecordReplayGCReleasedResources final {
   DISALLOW_NEW();
 
  public:
-  // `Take` is a function void(T*, Resources&) which moves the resources out
-  // of the object.
-  template <auto Take, typename T>
   void Track(v8::Isolate* isolate, T* object) {
     if (!recordreplay::IsRecordingOrReplaying()) {
       return;
@@ -289,14 +289,12 @@ class RecordReplayGCReleasedResources final {
     auto holder = base::MakeRefCounted<base::RefCountedData<Resources>>();
     id_ = RecordReplayGCRelease::Track(
         isolate, object,
-        blink::BindOnce(&RunRelease<Take, T>, holder,
-                        WrapWeakPersistent(object)));
+        blink::BindOnce(&RunRelease, holder, WrapWeakPersistent(object)));
     if (id_) {
       holder_ = std::move(holder);
     }
   }
 
-  template <auto Take, typename T>
   void OnCollected(T* object) {
     if (RecordReplayGCRelease::OnCollected(id_) &&
         recordreplay::IsRecording()) {
@@ -305,10 +303,8 @@ class RecordReplayGCReleasedResources final {
   }
 
  private:
-  template <auto Take, typename T>
-  static void RunRelease(
-      scoped_refptr<base::RefCountedData<Resources>> holder,
-      T* object) {
+  static void RunRelease(scoped_refptr<base::RefCountedData<Resources>> holder,
+                         T* object) {
     if (object) {
       Take(object, holder->data);
     }

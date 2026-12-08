@@ -572,6 +572,10 @@ void SharedImageInterfaceProxy::CreateSharedImagePool(
 
 void SharedImageInterfaceProxy::DestroySharedImagePool(
     const SharedImagePoolId& pool_id) {
+  // [RecordReplay] A canvas's resource provider destroys its pool when the
+  // collector frees it. The message is for the GPU process, which a replay
+  // doesn't have.
+  recordreplay::AutoPassThroughEventsIfDisallowed pass_through;
   auto params = mojom::DestroySharedImagePoolParams::New();
   params->pool_id = pool_id;
   {

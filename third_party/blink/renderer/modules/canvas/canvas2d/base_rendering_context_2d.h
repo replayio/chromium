@@ -314,7 +314,7 @@ class MODULES_EXPORT BaseRenderingContext2D
   // they are destroyed. See RecordReplayGCReleasedResources.
   void RecordReplayTrackBackingRelease(v8::Isolate* isolate);
   // Called first by a pre-finalizer which resets the backing.
-  void RecordReplayOnCollected();
+  void RecordReplayOnBackingCollected();
 
   void FlushIfRecordingLimitExceeded();
 
@@ -426,7 +426,10 @@ class MODULES_EXPORT BaseRenderingContext2D
   sk_sp<SkSurface> surface_;
   std::unique_ptr<CanvasImageProvider> canvas_image_provider_;
   // [RecordReplay] The providers which ResetBacking() would destroy when the
-  // GC collects the context, destroyed at the GC poll instead.
+  // GC collects the context, and the recorder, whose draws can hold the last
+  // reference to another canvas's GPU image, destroyed at the GC poll instead.
+  // Until then the replay keeps the context alive, and with it its observers,
+  // such as the providers' context-lost callback.
   struct RecordReplayBacking {
     RecordReplayBacking();
     RecordReplayBacking(RecordReplayBacking&&);
@@ -435,10 +438,15 @@ class MODULES_EXPORT BaseRenderingContext2D
 
     std::unique_ptr<Canvas2DResourceProvider> shared_image_provider;
     std::unique_ptr<CanvasImageProvider> canvas_image_provider;
+    std::unique_ptr<MemoryManagedPaintRecorder> recorder;
   };
   static void RecordReplayTakeBacking(BaseRenderingContext2D* context,
                                       RecordReplayBacking& taken);
-  RecordReplayGCReleasedResources<RecordReplayBacking> record_replay_backing_;
+  RecordReplayGCReleasedResources<
+      BaseRenderingContext2D,
+      RecordReplayBacking,
+      &BaseRenderingContext2D::RecordReplayTakeBacking>
+      record_replay_backing_;
   // Even when using a software surface, it may be called upon to
   // rasterize a texture-backed resource, and that resource must be bound to a
   // gpu context for the current thread.

@@ -44,6 +44,7 @@
 #include "third_party/blink/renderer/core/html/html_element.h"
 #include "third_party/blink/renderer/core/imagebitmap/image_bitmap_source.h"
 #include "third_party/blink/renderer/core/page/page_visibility_observer.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/bindings/record_replay_weak_set.h"
 #include "third_party/blink/renderer/platform/graphics/canvas_resource_dispatcher.h"
 #include "third_party/blink/renderer/platform/graphics/graphics_types_3d.h"
@@ -500,7 +501,10 @@ class CORE_EXPORT HTMLCanvasElement final
   };
   static void RecordReplayTakeLayer(HTMLCanvasElement* canvas,
                                     RecordReplayLayer& taken);
-  RecordReplayGCReleasedResources<RecordReplayLayer> record_replay_layer_;
+  RecordReplayGCReleasedResources<HTMLCanvasElement,
+                                  RecordReplayLayer,
+                                  &HTMLCanvasElement::RecordReplayTakeLayer>
+      record_replay_layer_;
 
   bool is_opaque_ = false;
   bool is_displayed_ = false;

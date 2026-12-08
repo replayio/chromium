@@ -319,7 +319,7 @@ bool HTMLCanvasElement::PrepareTransferableResource(
 }
 
 void HTMLCanvasElement::Dispose() {
-  record_replay_layer_.OnCollected<&RecordReplayTakeLayer>(this);
+  record_replay_layer_.OnCollected(this);
   disposing_ = true;
   // It's possible that the placeholder frame has been disposed but its ID still
   // exists. Make sure that it gets unregistered here
@@ -974,14 +974,20 @@ HTMLCanvasElement::RecordReplayLayer&
 HTMLCanvasElement::RecordReplayLayer::operator=(RecordReplayLayer&&) = default;
 
 HTMLCanvasElement::RecordReplayLayer::~RecordReplayLayer() {
-  if (layer) {
-    layer->RemoveFromParent();
-    layer->ClearClient();
+  if (!layer) {
+    return;
   }
+  // The poll can run in script inside a commit, which must not modify layers
+  // (see ResetLayer()). The client is already detached.
+  if (auto* host = layer->layer_tree_host(); host && host->in_will_commit()) {
+    return;
+  }
+  layer->RemoveFromParent();
+  layer->ClearClient();
 }
 
 void HTMLCanvasElement::RecordReplayTrackLayerRelease(v8::Isolate* isolate) {
-  record_replay_layer_.Track<&RecordReplayTakeLayer>(isolate, this);
+  record_replay_layer_.Track(isolate, this);
 }
 
 // static
