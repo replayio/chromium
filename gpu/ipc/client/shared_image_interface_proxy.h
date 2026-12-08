@@ -144,6 +144,24 @@ class SharedImageInterfaceProxy {
   [[nodiscard]] bool AddMailboxOrAddReference(const Mailbox& mailbox)
       EXCLUSIVE_LOCKS_REQUIRED(lock_);
 
+  // [RecordReplay] A shared image or pool which the collector destroys, as it
+  // does a canvas's, goes at a point that isn't the same on a replay. Its
+  // message would change which GPU channel flush carries what, and whether a
+  // flush is posted at all, so where events are disallowed the destruction is
+  // only noted, and the next call which drains it makes it at a point which
+  // replays. Until a page creates or destroys another shared image, the GPU
+  // process keeps what the collector freed.
+  struct RecordReplayCollected {
+    Mailbox mailbox;
+    std::vector<SyncToken> sync_tokens;
+    std::optional<SharedImagePoolId> pool_id;
+  };
+  static bool RecordReplayInCollector();
+  void RecordReplayNoteCollected(RecordReplayCollected collected);
+  // Makes the destructions the recording noted, on both sides: a replay drops
+  // the ones its own collector notes, and makes the recording's instead.
+  void RecordReplayDrainCollected();
+
   const raw_ptr<GpuChannelHost> host_;
   const int32_t route_id_;
   // [RecordReplay] Ordered, because threads take GpuChannelHost's ordered
@@ -161,6 +179,11 @@ class SharedImageInterfaceProxy {
 
   absl::flat_hash_map<Mailbox, SharedImageRefData> mailbox_infos_
       GUARDED_BY(lock_);
+
+  // Not ordered: the collector takes it where events are disallowed.
+  base::Lock record_replay_collected_lock_;
+  std::vector<RecordReplayCollected> record_replay_collected_
+      GUARDED_BY(record_replay_collected_lock_);
 
   const gpu::SharedImageCapabilities capabilities_;
 
