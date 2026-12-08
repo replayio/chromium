@@ -15,11 +15,11 @@
 
 namespace cc {
 
-// Event-free raster (RECORD_REPLAY_EVENT_FREE_RASTER, a prototype). A recorded
-// renderer rasters its tiles in software on a raster worker, and the pixels
-// only ever reach the display compositor, which isn't recorded, and replay's
-// in-process draw, which runs only when the recorder asks for a paint's pixels.
-// So the pixel work runs with recorded events disallowed while recording, and
+// Event-free raster (the "event-free-raster" feature). A recorded renderer
+// rasters its tiles in software on a raster worker, and the pixels only ever
+// reach the display compositor, which isn't recorded, and replay's in-process
+// draw, which runs only when the recorder asks for a paint's pixels. So the
+// pixel work runs with recorded events disallowed while recording, and
 // a replay skips it: it notes what each tile was rastered from and rasters it
 // when a draw first reads the tile. A tile is always rastered in full, so a
 // note never depends on what the tile held before.

@@ -4,7 +4,6 @@
 
 #include "cc/paint/record_replay_raster_notes.h"
 
-#include <cstdlib>
 #include <map>
 #include <optional>
 
@@ -18,11 +17,12 @@
 namespace cc {
 
 bool RecordReplayEventFreeRaster() {
-  // A replay reads the recorded environment, so it agrees with its recording.
-  // A replay rasters notes in its in-process draw, so it needs that draw to
-  // run with recorded events disallowed too.
+  // On unless RECORD_REPLAY_DISABLE_FEATURES names it. The driver reads that
+  // from the recorded environment, so a replay agrees with its recording. A
+  // replay rasters notes in its in-process draw, so it needs that draw to run
+  // with recorded events disallowed too.
   static const bool enabled =
-      !!getenv("RECORD_REPLAY_EVENT_FREE_RASTER") &&
+      recordreplay::IsRecordingOrReplaying("event-free-raster") &&
       recordreplay::IsRecordingOrReplaying("event-free-draw");
   return enabled;
 }
