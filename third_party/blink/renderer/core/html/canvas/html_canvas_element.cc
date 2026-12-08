@@ -319,6 +319,7 @@ bool HTMLCanvasElement::PrepareTransferableResource(
 }
 
 void HTMLCanvasElement::Dispose() {
+  record_replay_layer_.OnCollected<&RecordReplayTakeLayer>(this);
   disposing_ = true;
   // It's possible that the placeholder frame has been disposed but its ID still
   // exists. Make sure that it gets unregistered here
@@ -963,6 +964,34 @@ void HTMLCanvasElement::ResetLayer() {
     cc_layer_->RemoveFromParent();
     cc_layer_->ClearClient();
     cc_layer_ = nullptr;
+  }
+}
+
+HTMLCanvasElement::RecordReplayLayer::RecordReplayLayer() = default;
+HTMLCanvasElement::RecordReplayLayer::RecordReplayLayer(RecordReplayLayer&&) =
+    default;
+HTMLCanvasElement::RecordReplayLayer&
+HTMLCanvasElement::RecordReplayLayer::operator=(RecordReplayLayer&&) = default;
+
+HTMLCanvasElement::RecordReplayLayer::~RecordReplayLayer() {
+  if (layer) {
+    layer->RemoveFromParent();
+    layer->ClearClient();
+  }
+}
+
+void HTMLCanvasElement::RecordReplayTrackLayerRelease(v8::Isolate* isolate) {
+  record_replay_layer_.Track<&RecordReplayTakeLayer>(isolate, this);
+}
+
+// static
+void HTMLCanvasElement::RecordReplayTakeLayer(HTMLCanvasElement* canvas,
+                                              RecordReplayLayer& taken) {
+  if (canvas->cc_layer_) {
+    // The canvas can be freed before the release runs, and the layer must not
+    // call into it meanwhile.
+    canvas->cc_layer_->RecordReplayDetachClient();
+    taken.layer = std::move(canvas->cc_layer_);
   }
 }
 

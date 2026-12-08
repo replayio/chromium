@@ -24,6 +24,7 @@
 #include "third_party/blink/renderer/modules/canvas/canvas2d/canvas_path.h"
 #include "third_party/blink/renderer/modules/canvas/canvas2d/canvas_rendering_context_2d_state.h"
 #include "third_party/blink/renderer/modules/modules_export.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/graphics/canvas_2d_color_params.h"
 #include "third_party/blink/renderer/platform/graphics/canvas_deferred_paint_record.h"
 #include "third_party/blink/renderer/platform/graphics/flush_for_image_listener.h"
@@ -309,6 +310,12 @@ class MODULES_EXPORT BaseRenderingContext2D
  protected:
   std::optional<cc::PaintRecord> FlushCanvasInternal(FlushReason reason);
 
+  // [RecordReplay] For a context whose providers release GPU resources when
+  // they are destroyed. See RecordReplayGCReleasedResources.
+  void RecordReplayTrackBackingRelease(v8::Isolate* isolate);
+  // Called first by a pre-finalizer which resets the backing.
+  void RecordReplayOnCollected();
+
   void FlushIfRecordingLimitExceeded();
 
   void ConfigureRecorder(const gfx::Size& size, bool is_graphite);
@@ -418,6 +425,20 @@ class MODULES_EXPORT BaseRenderingContext2D
   std::unique_ptr<Canvas2DResourceProvider> shared_image_provider_;
   sk_sp<SkSurface> surface_;
   std::unique_ptr<CanvasImageProvider> canvas_image_provider_;
+  // [RecordReplay] The providers which ResetBacking() would destroy when the
+  // GC collects the context, destroyed at the GC poll instead.
+  struct RecordReplayBacking {
+    RecordReplayBacking();
+    RecordReplayBacking(RecordReplayBacking&&);
+    RecordReplayBacking& operator=(RecordReplayBacking&&);
+    ~RecordReplayBacking();
+
+    std::unique_ptr<Canvas2DResourceProvider> shared_image_provider;
+    std::unique_ptr<CanvasImageProvider> canvas_image_provider;
+  };
+  static void RecordReplayTakeBacking(BaseRenderingContext2D* context,
+                                      RecordReplayBacking& taken);
+  RecordReplayGCReleasedResources<RecordReplayBacking> record_replay_backing_;
   // Even when using a software surface, it may be called upon to
   // rasterize a texture-backed resource, and that resource must be bound to a
   // gpu context for the current thread.

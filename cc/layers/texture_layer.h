@@ -97,6 +97,11 @@ class CC_EXPORT TextureLayer : public Layer {
   // Resets the texture.
   void ClearTexture();
 
+  // [RecordReplay] Drops the client pointer without touching the texture,
+  // for a client the collector frees while the layer's teardown waits for
+  // the next point where the recording may run it.
+  void RecordReplayDetachClient() { client_.Write(*this) = nullptr; }
+
   std::unique_ptr<LayerImpl> CreateLayerImpl(
       LayerTreeImpl* tree_impl) const override;
 

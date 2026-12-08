@@ -382,6 +382,10 @@ class CORE_EXPORT HTMLCanvasElement final
 
   void ResetLayer();
 
+  // [RecordReplay] For a canvas with a 2D context, whose layer releases GPU
+  // resources when it is torn down. See RecordReplayGCReleasedResources.
+  void RecordReplayTrackLayerRelease(v8::Isolate* isolate);
+
   ElementImageDefaultSize* getElementImageDefaultSize(
       const V8UnionElementOrElementImage* element,
       ExceptionState&) const;
@@ -483,6 +487,20 @@ class CORE_EXPORT HTMLCanvasElement final
   gfx::Rect dirty_rect_;
 
   scoped_refptr<cc::TextureLayer> cc_layer_;
+
+  // [RecordReplay] The layer which Dispose() would tear down when the GC
+  // collects the canvas, torn down at the GC poll instead.
+  struct RecordReplayLayer {
+    RecordReplayLayer();
+    RecordReplayLayer(RecordReplayLayer&&);
+    RecordReplayLayer& operator=(RecordReplayLayer&&);
+    ~RecordReplayLayer();
+
+    scoped_refptr<cc::TextureLayer> layer;
+  };
+  static void RecordReplayTakeLayer(HTMLCanvasElement* canvas,
+                                    RecordReplayLayer& taken);
+  RecordReplayGCReleasedResources<RecordReplayLayer> record_replay_layer_;
 
   bool is_opaque_ = false;
   bool is_displayed_ = false;

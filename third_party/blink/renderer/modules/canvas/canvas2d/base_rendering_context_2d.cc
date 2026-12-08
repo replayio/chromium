@@ -225,6 +225,36 @@ void BaseRenderingContext2D::ResetBacking() {
   }
 }
 
+BaseRenderingContext2D::RecordReplayBacking::RecordReplayBacking() = default;
+BaseRenderingContext2D::RecordReplayBacking::RecordReplayBacking(
+    RecordReplayBacking&&) = default;
+BaseRenderingContext2D::RecordReplayBacking&
+BaseRenderingContext2D::RecordReplayBacking::operator=(RecordReplayBacking&&) =
+    default;
+
+BaseRenderingContext2D::RecordReplayBacking::~RecordReplayBacking() {
+  // In ResetBacking()'s order.
+  shared_image_provider.reset();
+  canvas_image_provider.reset();
+}
+
+void BaseRenderingContext2D::RecordReplayTrackBackingRelease(
+    v8::Isolate* isolate) {
+  record_replay_backing_.Track<&RecordReplayTakeBacking>(isolate, this);
+}
+
+void BaseRenderingContext2D::RecordReplayOnCollected() {
+  record_replay_backing_.OnCollected<&RecordReplayTakeBacking>(this);
+}
+
+// static
+void BaseRenderingContext2D::RecordReplayTakeBacking(
+    BaseRenderingContext2D* context,
+    RecordReplayBacking& taken) {
+  taken.shared_image_provider = std::move(context->shared_image_provider_);
+  taken.canvas_image_provider = std::move(context->canvas_image_provider_);
+}
+
 bool BaseRenderingContext2D::IsPaintable() const {
   return HasBacking();
 }

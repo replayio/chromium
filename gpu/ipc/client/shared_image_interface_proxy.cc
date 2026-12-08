@@ -8,7 +8,6 @@
 
 #include "base/logging.h"
 #include "base/record_replay.h"
-#include "base/unguessable_token.h"
 #include "build/build_config.h"
 #include "gpu/command_buffer/common/shared_image_usage.h"
 #include "gpu/ipc/client/gpu_channel_host.h"
@@ -101,7 +100,6 @@ SharedImageInterfaceProxy::~SharedImageInterfaceProxy() = default;
 Mailbox SharedImageInterfaceProxy::CreateSharedImage(
     const SharedImageInfo& si_info,
     std::optional<SharedImagePoolId> pool_id) {
-  RecordReplayDrainCollected();
   auto mailbox = Mailbox::Generate();
   auto params = mojom::CreateSharedImageParams::New();
   params->mailbox = mailbox;
@@ -170,7 +168,6 @@ Mailbox SharedImageInterfaceProxy::CreateSharedImage(
 Mailbox SharedImageInterfaceProxy::CreateSharedImage(
     const SharedImageInfo& si_info,
     base::span<const uint8_t> pixel_data) {
-  RecordReplayDrainCollected();
   // Pixel data's size must fit into a uint32_t to be sent in
   // CreateSharedImageWithDataParams.
   if (!base::IsValueInRangeForNumericType<uint32_t>(pixel_data.size())) {
@@ -211,7 +208,6 @@ Mailbox SharedImageInterfaceProxy::CreateSharedImage(
     const SharedImageInfo& si_info,
     gfx::GpuMemoryBufferHandle buffer_handle,
     std::optional<SharedImagePoolId> pool_id) {
-  RecordReplayDrainCollected();
   // TODO(kylechar): Verify buffer_handle works for size+format.
   auto mailbox = Mailbox::Generate();
 
@@ -340,11 +336,6 @@ void SharedImageInterfaceProxy::DestroySharedImage(
     const Mailbox& mailbox) {
   std::vector<SyncToken> dependencies =
       GenerateDependenciesFromSyncTokens(std::move(sync_tokens), host_);
-  if (RecordReplayInCollector()) {
-    RecordReplayNoteCollected({mailbox, std::move(dependencies), std::nullopt});
-    return;
-  }
-  RecordReplayDrainCollected();
   {
     base::AutoLock lock(lock_);
 
@@ -581,11 +572,6 @@ void SharedImageInterfaceProxy::CreateSharedImagePool(
 
 void SharedImageInterfaceProxy::DestroySharedImagePool(
     const SharedImagePoolId& pool_id) {
-  if (RecordReplayInCollector()) {
-    RecordReplayNoteCollected({Mailbox(), {}, pool_id});
-    return;
-  }
-  RecordReplayDrainCollected();
   auto params = mojom::DestroySharedImagePoolParams::New();
   params->pool_id = pool_id;
   {
@@ -617,77 +603,5 @@ SharedImageInterfaceProxy::SharedImageRefData::SharedImageRefData(
 SharedImageInterfaceProxy::SharedImageRefData&
 SharedImageInterfaceProxy::SharedImageRefData::operator=(SharedImageRefData&&) =
     default;
-
-// static
-bool SharedImageInterfaceProxy::RecordReplayInCollector() {
-  return recordreplay::IsRecordingOrReplaying() &&
-         recordreplay::AreEventsDisallowed();
-}
-
-void SharedImageInterfaceProxy::RecordReplayNoteCollected(
-    RecordReplayCollected collected) {
-  if (recordreplay::IsRecording()) {
-    base::AutoLock lock(record_replay_collected_lock_);
-    record_replay_collected_.push_back(std::move(collected));
-  }
-}
-
-void SharedImageInterfaceProxy::RecordReplayDrainCollected() {
-  if (!recordreplay::IsRecordingOrReplaying() ||
-      recordreplay::AreEventsDisallowed() ||
-      recordreplay::HasDivergedFromRecording()) {
-    return;
-  }
-  std::vector<RecordReplayCollected> collected;
-  {
-    // Ordered, so that the values below are read where they were recorded.
-    base::AutoLock lock(lock_);
-    if (recordreplay::IsRecording()) {
-      base::AutoLock collected_lock(record_replay_collected_lock_);
-      collected.swap(record_replay_collected_);
-    }
-    collected.resize(recordreplay::RecordReplayValue(
-        "SharedImageInterfaceProxy::RecordReplayDrainCollected",
-        collected.size()));
-    for (RecordReplayCollected& item : collected) {
-      // Only the mailbox is read back exactly, as the replay keeps the same
-      // reference counts. The rest is sent to the GPU process, which a replay
-      // doesn't have, so the replay needs only its shape, for the flush
-      // messages to be as large as the recording's.
-      recordreplay::RecordReplayBytes(
-          "SharedImageInterfaceProxy::RecordReplayDrainCollected mailbox",
-          item.mailbox.name, sizeof(item.mailbox.name));
-      item.sync_tokens.resize(
-          recordreplay::RecordReplayValue(
-              "SharedImageInterfaceProxy::RecordReplayDrainCollected tokens",
-              item.sync_tokens.size()),
-          SyncToken(CommandBufferNamespace::GPU_IO,
-                    CommandBufferIdFromChannelAndRoute(host_->channel_id(),
-                                                       route_id_),
-                    0));
-      if (recordreplay::RecordReplayValue(
-              "SharedImageInterfaceProxy::RecordReplayDrainCollected pool",
-              item.pool_id.has_value())) {
-        uint64_t token[2] = {};
-        if (item.pool_id) {
-          token[0] = item.pool_id->GetToken().GetHighForSerialization();
-          token[1] = item.pool_id->GetToken().GetLowForSerialization();
-        }
-        recordreplay::RecordReplayBytes(
-            "SharedImageInterfaceProxy::RecordReplayDrainCollected pool id",
-            token, sizeof(token));
-        item.pool_id = SharedImagePoolId(
-            base::UnguessableToken::Deserialize(token[0], token[1]).value());
-      }
-    }
-  }
-  for (RecordReplayCollected& item : collected) {
-    if (item.pool_id) {
-      DestroySharedImagePool(*item.pool_id);
-    } else {
-      DestroySharedImage(std::move(item.sync_tokens), item.mailbox);
-    }
-  }
-}
 
 }  // namespace gpu
