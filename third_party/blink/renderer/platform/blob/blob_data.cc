@@ -333,7 +333,7 @@ void BlobDataHandle::RecordReplayTrackPipe() {
   }
   MojoHandle pipe = blob_remote_.internal_state()->pipe.get().value();
   record_replay_isolate_ = v8::Isolate::TryGetCurrent();
-  record_replay_release_id_ = RecordReplayGCRelease::TrackUnowned(
+  record_replay_release_id_ = RecordReplayGCRelease::TrackWithoutKeepAlive(
       record_replay_isolate_,
       base::BindOnce([](MojoHandle pipe) { MojoClose(pipe); }, pipe));
 }
