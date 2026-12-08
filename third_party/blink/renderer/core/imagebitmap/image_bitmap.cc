@@ -491,7 +491,7 @@ ImageBitmap::ImageBitmap(scoped_refptr<StaticBitmapImage> image) {
 scoped_refptr<StaticBitmapImage> ImageBitmap::Transfer() {
   DCHECK(!IsNeutered());
   // [RecordReplay] When replaying, a context the recording's GC collected
-  // holds its references until the GC poll releases them.
+  // still answers the flush notification below until the GC poll releases it.
   RecordReplayGCRelease::ForcePoll();
   if (!image_->HasOneRef()) {
     // For it to be safe to transfer a StaticBitmapImage it must not be

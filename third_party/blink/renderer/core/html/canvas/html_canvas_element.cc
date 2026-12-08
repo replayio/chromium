@@ -319,7 +319,7 @@ bool HTMLCanvasElement::PrepareTransferableResource(
 }
 
 void HTMLCanvasElement::Dispose() {
-  record_replay_layer_.OnCollected(this);
+  record_replay_resources_.OnCollected(this);
   disposing_ = true;
   // It's possible that the placeholder frame has been disposed but its ID still
   // exists. Make sure that it gets unregistered here
@@ -967,38 +967,43 @@ void HTMLCanvasElement::ResetLayer() {
   }
 }
 
-HTMLCanvasElement::RecordReplayLayer::RecordReplayLayer() = default;
-HTMLCanvasElement::RecordReplayLayer::RecordReplayLayer(RecordReplayLayer&&) =
+HTMLCanvasElement::RecordReplayResources::RecordReplayResources() = default;
+HTMLCanvasElement::RecordReplayResources::RecordReplayResources(
+    RecordReplayResources&&) = default;
+HTMLCanvasElement::RecordReplayResources&
+HTMLCanvasElement::RecordReplayResources::operator=(RecordReplayResources&&) =
     default;
-HTMLCanvasElement::RecordReplayLayer&
-HTMLCanvasElement::RecordReplayLayer::operator=(RecordReplayLayer&&) = default;
 
-HTMLCanvasElement::RecordReplayLayer::~RecordReplayLayer() {
+HTMLCanvasElement::RecordReplayResources::~RecordReplayResources() {
   if (!layer) {
     return;
   }
-  // The poll can run in script inside a commit, which must not modify layers
-  // (see ResetLayer()). The client is already detached.
-  if (auto* host = layer->layer_tree_host(); host && host->in_will_commit()) {
+  // The poll can run in script inside a commit, or in a flush while cc
+  // updates layers, neither of which may modify layers (see ResetLayer()).
+  // The client is already detached.
+  if (auto* host = layer->layer_tree_host();
+      host && (host->in_will_commit() || host->in_paint_layer_contents())) {
     return;
   }
   layer->RemoveFromParent();
   layer->ClearClient();
 }
 
-void HTMLCanvasElement::RecordReplayTrackLayerRelease(v8::Isolate* isolate) {
-  record_replay_layer_.Track(isolate, this);
+void HTMLCanvasElement::RecordReplayTrackResourceRelease(v8::Isolate* isolate) {
+  record_replay_resources_.Track(isolate, this);
 }
 
 // static
-void HTMLCanvasElement::RecordReplayTakeLayer(HTMLCanvasElement* canvas,
-                                              RecordReplayLayer& taken) {
+void HTMLCanvasElement::RecordReplayTakeResources(
+    HTMLCanvasElement* canvas,
+    RecordReplayResources& taken) {
   if (canvas->cc_layer_) {
     // The canvas can be freed before the release runs, and the layer must not
     // call into it meanwhile.
     canvas->cc_layer_->RecordReplayDetachClient();
     taken.layer = std::move(canvas->cc_layer_);
   }
+  taken.copier = std::move(canvas->copier_);
 }
 
 ElementImageDefaultSize* HTMLCanvasElement::getElementImageDefaultSize(

@@ -180,7 +180,7 @@ bool Canvas2DResourceProvider::ShouldReplaceTargetBuffer(
   }
 
   // [RecordReplay] When replaying, a context the recording's GC collected
-  // holds its references until the GC poll releases them.
+  // still answers the flush notification below until the GC poll releases it.
   RecordReplayGCRelease::ForcePoll();
   // We have the only ref to the resource which implies there are no active
   // readers.

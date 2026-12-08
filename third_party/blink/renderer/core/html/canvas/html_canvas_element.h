@@ -383,9 +383,10 @@ class CORE_EXPORT HTMLCanvasElement final
 
   void ResetLayer();
 
-  // [RecordReplay] For a canvas with a 2D context, whose layer releases GPU
-  // resources when it is torn down. See RecordReplayGCReleasedResources.
-  void RecordReplayTrackLayerRelease(v8::Isolate* isolate);
+  // [RecordReplay] For a canvas with a 2D context, whose layer and capture
+  // copier release GPU resources when they are torn down. See
+  // RecordReplayGCReleasedResources.
+  void RecordReplayTrackResourceRelease(v8::Isolate* isolate);
 
   ElementImageDefaultSize* getElementImageDefaultSize(
       const V8UnionElementOrElementImage* element,
@@ -490,21 +491,23 @@ class CORE_EXPORT HTMLCanvasElement final
   scoped_refptr<cc::TextureLayer> cc_layer_;
 
   // [RecordReplay] The layer which Dispose() would tear down when the GC
-  // collects the canvas, torn down at the GC poll instead.
-  struct RecordReplayLayer {
-    RecordReplayLayer();
-    RecordReplayLayer(RecordReplayLayer&&);
-    RecordReplayLayer& operator=(RecordReplayLayer&&);
-    ~RecordReplayLayer();
+  // collects the canvas, and the capture copier, whose frame pool can hold
+  // the last reference to a GPU image, torn down at the GC poll instead.
+  struct RecordReplayResources {
+    RecordReplayResources();
+    RecordReplayResources(RecordReplayResources&&);
+    RecordReplayResources& operator=(RecordReplayResources&&);
+    ~RecordReplayResources();
 
     scoped_refptr<cc::TextureLayer> layer;
+    std::unique_ptr<StaticBitmapImageToVideoFrameCopier> copier;
   };
-  static void RecordReplayTakeLayer(HTMLCanvasElement* canvas,
-                                    RecordReplayLayer& taken);
+  static void RecordReplayTakeResources(HTMLCanvasElement* canvas,
+                                        RecordReplayResources& taken);
   RecordReplayGCReleasedResources<HTMLCanvasElement,
-                                  RecordReplayLayer,
-                                  &HTMLCanvasElement::RecordReplayTakeLayer>
-      record_replay_layer_;
+                                  RecordReplayResources,
+                                  &HTMLCanvasElement::RecordReplayTakeResources>
+      record_replay_resources_;
 
   bool is_opaque_ = false;
   bool is_displayed_ = false;
