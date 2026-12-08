@@ -980,9 +980,10 @@ HTMLCanvasElement::RecordReplayResources::~RecordReplayResources() {
   }
   // Unlike ResetLayer(), this leaves the layer in the tree, as the poll can
   // run while cc walks the layers, e.g. from a flush in
-  // UpdateAfterPaintEvent(). Blink drops it when it rebuilds the layer list of
-  // the collected canvas. In a commit or while cc paints layers, the texture
-  // stays too until then (see ResetLayer()).
+  // UpdateAfterPaintEvent(). Blink drops it the next time it rebuilds the
+  // layer list, which no longer paints the collected canvas. In a commit or
+  // while cc paints layers, the texture stays until Blink drops the layer
+  // (see ResetLayer()).
   if (auto* host = layer->layer_tree_host();
       host && (host->in_will_commit() || host->in_paint_layer_contents())) {
     return;
