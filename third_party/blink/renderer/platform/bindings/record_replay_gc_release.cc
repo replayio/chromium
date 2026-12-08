@@ -46,12 +46,6 @@ class ClosureRelease final : public RecordReplayGCRelease::Release {
 
 }  // namespace
 
-RecordReplayGCRelease::Release::~Release() {
-  if (owner_) {
-    owner_->releases_.erase(id_);
-  }
-}
-
 // static
 void RecordReplayGCRelease::Release::RunWithoutGC(
     base::FunctionRef<void()> callable) {
@@ -81,14 +75,9 @@ int RecordReplayGCRelease::TrackRelease(v8::Isolate* isolate,
   }
   tracked->id_ = id;
   // On both sides, so that both clear V8's releases at the same teardown.
-  auto* owner = static_cast<RecordReplayGCRelease*>(data->GetUserData(kKey));
-  if (!owner) {
-    owner = MakeGarbageCollected<RecordReplayGCRelease>(isolate);
-    data->SetUserData(kKey, owner);
-  }
-  if (recordreplay::IsReplaying()) {
-    tracked->owner_ = owner;
-    owner->releases_.Set(id, tracked);
+  if (!data->GetUserData(kKey)) {
+    data->SetUserData(kKey,
+                      MakeGarbageCollected<RecordReplayGCRelease>(isolate));
   }
   return id;
 }
@@ -137,20 +126,8 @@ void RecordReplayGCRelease::DropKeepAlive(int id) {
   if (!id || !recordreplay::IsReplaying()) {
     return;
   }
-  v8::Isolate* isolate = v8::Isolate::TryGetCurrent();
-  V8PerIsolateData* data = isolate ? V8PerIsolateData::From(isolate) : nullptr;
-  auto* owner =
-      data ? static_cast<RecordReplayGCRelease*>(data->GetUserData(kKey))
-           : nullptr;
-  if (!owner) {
-    return;
-  }
-  auto it = owner->releases_.find(id);
-  if (it != owner->releases_.end()) {
-    Release* release = it->value;
-    owner->releases_.erase(it);
-    release->owner_ = nullptr;
-    release->DropKeepAlive();
+  if (v8::Isolate* isolate = v8::Isolate::TryGetCurrent()) {
+    v8::replayio::DropReplayGCReleaseKeepAlive(isolate, id);
   }
 }
 

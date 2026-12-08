@@ -15,7 +15,6 @@
 #include "third_party/blink/renderer/platform/heap/prefinalizer.h"
 #include "third_party/blink/renderer/platform/platform_export.h"
 #include "third_party/blink/renderer/platform/wtf/functional.h"
-#include "third_party/blink/renderer/platform/wtf/hash_map.h"
 #include "v8/include/replayio.h"
 #include "v8/include/v8-isolate.h"
 
@@ -69,8 +68,6 @@ class PLATFORM_EXPORT RecordReplayGCRelease final
   // DropKeepAlive() or its deletion.
   class PLATFORM_EXPORT Release : public v8::replayio::ReplayGCRelease {
    public:
-    ~Release() override;
-
     int id() const { return id_; }
 
    protected:
@@ -82,10 +79,8 @@ class PLATFORM_EXPORT RecordReplayGCRelease final
     friend class RecordReplayGCRelease;
 
     // See RecordReplayGCRelease::DropKeepAlive().
-    virtual void DropKeepAlive() = 0;
+    void DropKeepAlive() override = 0;
 
-    // Set when replaying, so that the release can be found by its id.
-    WeakPersistent<RecordReplayGCRelease> owner_;
     int id_ = 0;
   };
 
@@ -185,9 +180,6 @@ class PLATFORM_EXPORT RecordReplayGCRelease final
                            base::OnceClosure keep_alive);
 
   const raw_ptr<v8::Isolate> isolate_;
-  // When replaying, the releases V8 keeps, by id, for DropKeepAlive(). The
-  // recording has this object too, for WillBeDestroyed().
-  HashMap<int, Release*> releases_;
 };
 
 // Tracks an object whose class has no pre-finalizer or weak callback to call
