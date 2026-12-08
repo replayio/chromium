@@ -230,6 +230,8 @@ class PLATFORM_EXPORT BlobDataHandle
   static mojom::blink::BlobRegistry* GetBlobRegistry();
   static void SetBlobRegistryForTesting(mojom::blink::BlobRegistry*);
 
+  class RecordReplayPipe;
+
  private:
   BlobDataHandle();
   BlobDataHandle(const String& type,
@@ -249,6 +251,10 @@ class PLATFORM_EXPORT BlobDataHandle
       bool synchronous_register);
   void DidGetUuid(const String& uuid);
 
+  // When recording or replaying, hands closing `blob_remote_`'s pipe to a GC
+  // release, so that it closes at the same point on both sides.
+  void RecordReplayTrackPipe();
+
   // This UUID is deprecated and should not be used to reference the blob in the
   // backend (BlobRegistry). TODO(crbug.com/40529364): remove.
   // `uuid_`, if non-empty, is generated synchronously when the blob is
@@ -267,6 +273,7 @@ class PLATFORM_EXPORT BlobDataHandle
   mutable base::Lock blob_remote_lock_;
   String async_uuid_ GUARDED_BY(async_uuid_lock_);
   mutable base::Lock async_uuid_lock_;
+  scoped_refptr<RecordReplayPipe> record_replay_pipe_;
 };
 
 }  // namespace blink
