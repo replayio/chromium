@@ -32,6 +32,7 @@
 
 #include "base/numerics/safe_conversions.h"
 #include "third_party/blink/renderer/core/dom/dom_implementation.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/loader/fetch/resource.h"
 #include "third_party/blink/renderer/platform/loader/fetch/resource_response.h"
 #include "third_party/blink/renderer/platform/network/encoded_form_data.h"
@@ -97,7 +98,7 @@ void NetworkResourcesData::ResourceData::Trace(Visitor* visitor) const {
   visitor->template RegisterWeakCallbackMethod<
       NetworkResourcesData::ResourceData,
       &NetworkResourcesData::ResourceData::ProcessCustomWeakness>(this);
-  visitor->Trace(replay_cached_resource_strong_);
+  visitor->Trace(record_replay_pinned_);
 }
 
 void NetworkResourcesData::ResourceData::SetContent(const String& content,
@@ -140,14 +141,85 @@ size_t NetworkResourcesData::ResourceData::EvictContent() {
   return size;
 }
 
+const Resource* NetworkResourcesData::ResourceData::CachedResource() const {
+  // Runs the release of a resource the recording's GC collected, so that both
+  // sides find the same one.
+  if (record_replay_release_id_) {
+    RecordReplayGCRelease::ForcePoll(v8::Isolate::TryGetCurrent());
+  }
+  return cached_resource_.Get();
+}
+
+// While recording or replaying, the GC collects the resource as upstream, but
+// what that saves for the DevTools client happens at the next GC poll on both
+// sides. The recording takes the content when the GC collects it, and the
+// release records it for the replay.
 void NetworkResourcesData::ResourceData::SetResource(
     const Resource* cached_resource) {
+  RecordReplayUntrack();
   cached_resource_ = cached_resource;
-  if (recordreplay::IsRecordingOrReplaying("leak-references",
-                                           "NetworkResourcesData"))
-    replay_cached_resource_strong_ = cached_resource;
+  if (cached_resource &&
+      recordreplay::IsRecordingOrReplaying("leak-references",
+                                           "NetworkResourcesData")) {
+    record_replay_release_id_ = RecordReplayGCRelease::Track(
+        v8::Isolate::TryGetCurrent(), cached_resource,
+        blink::BindOnce(&ResourceData::RecordReplayRelease,
+                        WrapWeakPersistent(this)));
+    if (!record_replay_release_id_) {
+      record_replay_pinned_ = cached_resource;
+    }
+  }
   if (const auto* font_resource = DynamicTo<FontResource>(cached_resource))
     font_resource->AddClearDataObserver(this);
+}
+
+void NetworkResourcesData::ResourceData::RecordReplayUntrack() {
+  if (!recordreplay::IsRecordingOrReplaying()) {
+    return;
+  }
+  RecordReplayGCRelease::Untrack(record_replay_release_id_);
+  record_replay_release_id_ = 0;
+  record_replay_collected_.reset();
+  record_replay_pinned_ = nullptr;
+  // Saving content when the GC collects it would update data which is no
+  // longer tracked, at a point which doesn't replay.
+  cached_resource_ = nullptr;
+}
+
+// static
+NetworkResourcesData::ResourceData::CollectedContent
+NetworkResourcesData::ResourceData::TakeCollectedContent(
+    const Resource* resource) {
+  // This runs in the GC, at a point which doesn't replay, and takes locks
+  // there. While recording, the release records the result for the replay.
+  std::optional<recordreplay::AutoPassThroughEvents> pass_through;
+  if (recordreplay::IsRecordingOrReplaying()) {
+    pass_through.emplace();
+  }
+  CollectedContent collected;
+  // Mark loaded resources or resources without the buffer as loaded.
+  if (resource->IsLoaded() || !resource->ResourceBuffer()) {
+    if (!IsHTTPErrorStatusCode(resource->GetResponse().HttpStatusCode())) {
+      collected.has_content = InspectorPageAgent::CachedResourceContent(
+          resource, &collected.content, &collected.base64_encoded, nullptr);
+    }
+  } else {
+    // We could be evicting resource being loaded, save the loaded part, the
+    // rest will be appended.
+    collected.buffer = resource->ResourceBuffer();
+  }
+  return collected;
+}
+
+void NetworkResourcesData::ResourceData::SaveCollectedContent(
+    const CollectedContent& collected) {
+  if (collected.buffer) {
+    network_resources_data_->MaybeAddResourceData(RequestId(),
+                                                  collected.buffer);
+  } else if (collected.has_content) {
+    network_resources_data_->SetResourceContent(RequestId(), collected.content,
+                                                collected.base64_encoded);
+  }
 }
 
 void NetworkResourcesData::ResourceData::ProcessCustomWeakness(
@@ -155,31 +227,91 @@ void NetworkResourcesData::ResourceData::ProcessCustomWeakness(
   if (!cached_resource_ || info.IsHeapObjectAlive(cached_resource_))
     return;
 
+  // Only when recording, as the replay keeps the resource alive until the
+  // release runs.
+  if (RecordReplayGCRelease::OnCollected(record_replay_release_id_)) {
+    // Evicted content stays evicted, so saving it would do nothing.
+    if (!IsContentEvicted()) {
+      record_replay_collected_ = std::make_unique<CollectedContent>(
+          TakeCollectedContent(cached_resource_));
+    }
+    cached_resource_ = nullptr;
+    return;
+  }
+
   // Don't update data about network resources non-deterministically.
   if (recordreplay::AreEventsDisallowed()) {
     cached_resource_ = nullptr;
     return;
   }
 
-  // Mark loaded resources or resources without the buffer as loaded.
-  if (cached_resource_->IsLoaded() || !cached_resource_->ResourceBuffer()) {
-    if (!IsHTTPErrorStatusCode(
-            cached_resource_->GetResponse().HttpStatusCode())) {
-      String content;
-      bool base64_encoded;
-      if (InspectorPageAgent::CachedResourceContent(cached_resource_, &content,
-                                                    &base64_encoded, nullptr)) {
-        network_resources_data_->SetResourceContent(RequestId(), content,
-                                                    base64_encoded);
+  SaveCollectedContent(TakeCollectedContent(cached_resource_));
+  cached_resource_ = nullptr;
+}
+
+// static
+void NetworkResourcesData::ResourceData::RecordReplayRelease(
+    ResourceData* data) {
+  // Data which left its NetworkResourcesData untracks the release, so null
+  // data is the GC collecting it together with the resource. The recording
+  // can find it still alive where the replay's GC already collected it, so
+  // the content is recorded either way. Content evicted since the GC took it
+  // isn't, as nothing would save it.
+  std::unique_ptr<CollectedContent> collected =
+      data ? std::move(data->record_replay_collected_) : nullptr;
+  if (collected && data->IsContentEvicted()) {
+    collected.reset();
+  }
+  if (recordreplay::RecordReplayValue(
+          "NetworkResourcesData::RecordReplayRelease", !!collected)) {
+    collected = RecordReplayCollectedContent(std::move(collected));
+  }
+  if (!data) {
+    return;
+  }
+  data->record_replay_release_id_ = 0;
+  data->cached_resource_ = nullptr;
+  if (collected) {
+    data->SaveCollectedContent(*collected);
+  }
+}
+
+// static
+std::unique_ptr<NetworkResourcesData::ResourceData::CollectedContent>
+NetworkResourcesData::ResourceData::RecordReplayCollectedContent(
+    std::unique_ptr<CollectedContent> recorded) {
+  // Both sides use what the replay reads back, so that they also store it the
+  // same way.
+  std::string content;
+  std::string buffer;
+  uintptr_t flags = 0;
+  if (recorded) {
+    content = recorded->content.Utf8();
+    if (recorded->buffer) {
+      for (const auto& span : *recorded->buffer) {
+        buffer.append(span.data(), span.size());
       }
     }
-  } else {
-    // We could be evicting resource being loaded, save the loaded part, the
-    // rest will be appended.
-    network_resources_data_->MaybeAddResourceData(
-        RequestId(), cached_resource_->ResourceBuffer());
+    flags = (recorded->has_content ? 1 : 0) |
+            (recorded->base64_encoded ? 2 : 0) | (recorded->buffer ? 4 : 0);
   }
-  cached_resource_ = nullptr;
+  flags = recordreplay::RecordReplayValue(
+      "NetworkResourcesData::RecordReplayCollectedContent", flags);
+  recordreplay::RecordReplayString(
+      "NetworkResourcesData::RecordReplayCollectedContent", content);
+  recordreplay::RecordReplayString(
+      "NetworkResourcesData::RecordReplayCollectedContent", buffer);
+
+  auto collected = std::make_unique<CollectedContent>();
+  collected->has_content = flags & 1;
+  collected->base64_encoded = flags & 2;
+  if (collected->has_content) {
+    collected->content = String::FromUtf8(base::as_byte_span(content));
+  }
+  if (flags & 4) {
+    collected->buffer = SharedBuffer::Create(base::as_byte_span(buffer));
+  }
+  return collected;
 }
 
 void NetworkResourcesData::ResourceData::FontResourceDataWillBeCleared() {
@@ -189,10 +321,8 @@ void NetworkResourcesData::ResourceData::FontResourceDataWillBeCleared() {
         RequestId(), cached_resource_->ResourceBuffer());
   }
   // There is no point tracking the resource anymore.
+  RecordReplayUntrack();
   cached_resource_ = nullptr;
-  if (recordreplay::IsRecordingOrReplaying("leak-references",
-                                           "NetworkResourcesData"))
-    replay_cached_resource_strong_ = nullptr;
   network_resources_data_->MaybeDecodeDataToContent(RequestId());
 }
 
@@ -452,6 +582,8 @@ void NetworkResourcesData::Clear(const String& preserved_loader_id) {
       // synchronization between content_size_ and the eviction queue.
       // See crbug.com/501878477.
       request_ids_deque_.push_back(resource.key);
+    } else {
+      resource_data->RecordReplayUntrack();
     }
   }
   request_id_to_resource_data_map_.swap(preserved_map);
@@ -483,6 +615,7 @@ void NetworkResourcesData::EnsureNoDataForRequestId(const String& request_id) {
   if (!resource_data)
     return;
   content_size_ -= resource_data->EvictContent();
+  resource_data->RecordReplayUntrack();
   request_id_to_resource_data_map_.erase(request_id);
 }
 

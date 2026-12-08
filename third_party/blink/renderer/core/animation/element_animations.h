@@ -41,6 +41,7 @@
 #include "third_party/blink/renderer/core/css/properties/css_bitset.h"
 #include "third_party/blink/renderer/core/dom/node_rare_data_field.h"
 #include "third_party/blink/renderer/core/style/animated_source_properties_bitset.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_weak_set.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_counted_set.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_set.h"
 #include "third_party/blink/renderer/platform/wtf/hash_counted_set.h"
@@ -49,9 +50,13 @@ namespace blink {
 
 class CSSAnimations;
 
-using AnimationCountedSet =
+// While recording or replaying, the GC collecting an animation leaves it in
+// the set until the GC poll after the recording's GC collected it (see
+// RecordReplayWeakSet), so Animations() and IsEmpty() drop those first.
+using AnimationCountedSet = RecordReplayWeakSet<
+    Animation,
     HeapHashCountedSet<WeakMember<Animation>,
-                       blink::WeakMemberHashRecordReplayId<Animation>>;
+                       blink::WeakMemberHashRecordReplayId<Animation>>>;
 using WorkletAnimationSet =
     HeapHashSet<WeakMember<WorkletAnimationBase>,
                 blink::WeakMemberHashRecordReplayId<WorkletAnimationBase>>;
@@ -79,11 +84,27 @@ class CORE_EXPORT ElementAnimations final
   const CSSAnimations& CssAnimations() const { return css_animations_; }
 
   // Animations which have effects targeting this element.
-  AnimationCountedSet& Animations() { return animations_; }
+  AnimationCountedSet& Animations() {
+    animations_.RecordReplayDropReleased();
+    return animations_;
+  }
+  // For a caller which just called IsEmpty(), which already dropped the
+  // animations the recording's GC collected. Another drop's GC poll would
+  // release nothing more unless something was allocated since.
+  const AnimationCountedSet& AnimationsAfterIsEmpty() const {
+    return animations_;
+  }
+  // For a loop over the animations in place of Animations(), which goes over
+  // a copy both sides order the same way while recording or replaying (see
+  // RecordReplayWeakSet::RecordReplayLive()).
+  auto RecordReplayLiveAnimations() const {
+    return animations_.RecordReplayLive();
+  }
   // Worklet Animations which have effects targeting this element.
   WorkletAnimationSet& GetWorkletAnimations() { return worklet_animations_; }
 
   bool IsEmpty() const {
+    animations_.RecordReplayDropReleased();
     return effect_stack_.IsEmpty() && css_animations_.IsEmpty() &&
            animations_.empty() && worklet_animations_.empty();
   }

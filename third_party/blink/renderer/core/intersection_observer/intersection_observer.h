@@ -16,6 +16,7 @@
 #include "third_party/blink/renderer/core/intersection_observer/intersection_geometry.h"
 #include "third_party/blink/renderer/core/intersection_observer/intersection_observation.h"
 #include "third_party/blink/renderer/platform/bindings/exception_state.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_weak_set.h"
 #include "third_party/blink/renderer/platform/bindings/script_wrappable.h"
 #include "third_party/blink/renderer/platform/geometry/length.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_set.h"
@@ -173,6 +174,7 @@ class CORE_EXPORT IntersectionObserver final
       ExceptionState& = ASSERT_NO_EXCEPTION);
 
   // API attributes.
+  Node* rootForBinding();
   Node* root() const { return root_.Get(); }
   String rootMargin() const;
   String scrollMargin() const;
@@ -188,7 +190,10 @@ class CORE_EXPORT IntersectionObserver final
   // root just because root_ is null.  Hence root_is_implicit_.
   bool RootIsImplicit() const { return root_is_implicit_; }
 
-  bool HasObservations() const { return !observations_.empty(); }
+  bool HasObservations() const {
+    observations_.RecordReplayDropReleased();
+    return !observations_.empty();
+  }
   bool AlwaysReportRootBounds() const { return always_report_root_bounds_; }
   bool NeedsOcclusionTracking() const {
     return trackVisibility() && !observations_.empty();
@@ -241,16 +246,23 @@ class CORE_EXPORT IntersectionObserver final
   // Replay: v147 reduced HeapLinkedHashSet to <T, Traits>; carry the
   // deterministic pointer-id hashing via the Traits argument (WeakMember
   // variant matches the WeakMember<> slot shape).
-  const HeapLinkedHashSet<
-      WeakMember<IntersectionObservation>,
-      blink::WeakMemberHashRecordReplayRegisteredPointerId<IntersectionObservation>
-    >& Observations() {
+  using ObservationSet = RecordReplayWeakSet<
+      IntersectionObservation,
+      HeapLinkedHashSet<WeakMember<IntersectionObservation>,
+                        blink::WeakMemberHashRecordReplayRegisteredPointerId<
+                            IntersectionObservation>>>;
+
+  // Drops the observations the recording's GC collected first, so that both
+  // sides find the same ones.
+  const ObservationSet& Observations() {
+    observations_.RecordReplayDropReleased();
     return observations_;
   }
 
  private:
   bool NeedsDelivery() const { return !active_observations_.empty(); }
   void ProcessCustomWeakness(const LivenessBroker&);
+  void RecordReplayRootCollected(RecordReplayGCReleaseToken*);
 
   const Member<IntersectionObserverDelegate> delegate_;
 
@@ -259,16 +271,17 @@ class CORE_EXPORT IntersectionObserver final
 
   // We use UntracedMember<> here to do custom weak processing.
   UntracedMember<Node> root_;
+  // While recording or replaying, the root's collection disconnects the
+  // observer at the GC poll after the recording's GC collected it, on both
+  // sides, and readers of the root poll first. The entry dies with the root,
+  // and its token notes that. Where the release can't be tracked, the root is
+  // kept alive instead.
+  HeapHashMap<WeakMember<Node>, Member<RecordReplayGCReleaseToken>>
+      record_replay_root_token_;
+  bool record_replay_root_tracked_ = false;
   Member<Node> replay_strong_root_;
 
-  // Replay: v147 reduced HeapLinkedHashSet to <T, Traits>; carry the
-  // deterministic pointer-id hashing via the Traits argument (WeakMember
-  // variant matches the WeakMember<> slot shape).
-  HeapLinkedHashSet<
-    WeakMember<IntersectionObservation>,
-    blink::WeakMemberHashRecordReplayRegisteredPointerId<IntersectionObservation>
-  > observations_;
-  HeapLinkedHashSet<Member<IntersectionObservation>> replay_strong_observations_;
+  ObservationSet observations_;
   // Observations that have updates waiting to be delivered
   HeapHashSet<Member<IntersectionObservation>, blink::MemberHashRecordReplayRegisteredPointerId<IntersectionObservation>> active_observations_;
   const Vector<float> thresholds_;

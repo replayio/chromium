@@ -67,9 +67,24 @@ void MaybeFinishRecording();
 
 // Lets a main thread blocked waiting on another thread finish the recording
 // when that is requested: |callback(data)| must wake the wait, which then calls
-// MaybeTerminate(nullptr, nullptr) to finish the recording if requested and to
-// clear the callback.
+// MaybeTerminate() again, with nullptr or the registration it replaced, to
+// finish the recording if requested and to drop its own callback.
 void MaybeTerminate(void (*callback)(void*), void* data);
+
+// Waits for |reply_event|, which another thread signals with a reply. When the
+// browser goes away, the IO thread asks the main thread to finish the
+// recording and then sleeps, so a main thread waiting for a reply the IO thread
+// delivers, or one the browser no longer sends, would never finish it, and the
+// browser kills the renderer first. The same holds for a main thread waiting on
+// another thread that is itself waiting for such a reply. As in
+// SyncHandleRegistry::Wait, the main thread's wait is woken and the recording
+// is finished from inside it. Other threads only hold up the finish through a
+// main thread waiting on them, so they wait as upstream does, and so does
+// the main thread where events are unavailable or passed through, since no
+// recording can be finished there. When this wait is nested in another one
+// that can be woken, such as SyncHandleRegistry::Wait, the outer wait can be
+// woken again once this one returns.
+void WaitForReply(base::WaitableEvent& reply_event);
 
 void Print(const char* format, ...);
 void Diagnostic(const char* format, ...);
@@ -341,6 +356,17 @@ bool AreEventsUnavailable(const char* why = nullptr);
 void SetMaxOldSpaceMb(size_t mb);
 size_t MaxOldSpaceMb();
 
+
+// Mark main thread code, like a style recalc or layout, that a pause's commands
+// can't run inside without re-entering it. Regions nest, and a pause whose point
+// is inside one keeps replaying until the outermost one ends.
+void BeginPauseUnsafeRegion();
+void EndPauseUnsafeRegion();
+
+struct AutoPauseUnsafeRegion {
+  AutoPauseUnsafeRegion() { BeginPauseUnsafeRegion(); }
+  ~AutoPauseUnsafeRegion() { EndPauseUnsafeRegion(); }
+};
 
 // Mark a region where record/replay specific scripts are executing.
 struct AutoMarkReplayCode {

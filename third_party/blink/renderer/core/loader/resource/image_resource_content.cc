@@ -17,6 +17,7 @@
 #include "third_party/blink/renderer/core/loader/resource/image_resource_info.h"
 #include "third_party/blink/renderer/core/loader/resource/image_resource_observer.h"
 #include "third_party/blink/renderer/core/svg/graphics/svg_image.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/graphics/bitmap_image.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_vector.h"
 #include "third_party/blink/renderer/platform/instrumentation/tracing/trace_event.h"
@@ -139,8 +140,7 @@ void ImageResourceContent::Trace(Visitor* visitor) const {
   visitor->Trace(info_);
   visitor->Trace(observers_);
   visitor->Trace(finished_observers_);
-  visitor->Trace(replay_strong_observers_);
-  visitor->Trace(replay_strong_finished_observers_);
+  visitor->Trace(record_replay_svg_image_token_);
   ImageObserver::Trace(visitor);
   MediaTiming::Trace(visitor);
 }
@@ -154,10 +154,6 @@ void ImageResourceContent::HandleObserverFinished(
     if (it != observers_.end()) {
       observers_.erase(it);
       finished_observers_.insert(observer);
-      if (recordreplay::EnterLeakMemory("ImageResourceContent")) {
-        replay_strong_observers_.erase(replay_strong_observers_.find(observer));
-        replay_strong_finished_observers_.insert(observer);
-      }
     }
   }
   observer->ImageNotifyFinished(this);
@@ -178,10 +174,6 @@ void ImageResourceContent::AddObserver(ImageResourceObserver* observer) {
           observer->CachedResourcePriority().value(),
           observer->CachedSpeculativeDecodeSize(),
           observer->CachedSpeculativeDecodeQuality());
-    }
-
-    if (recordreplay::EnterLeakMemory("ImageResourceContent")) {
-      replay_strong_observers_.insert(observer);
     }
   }
 
@@ -214,18 +206,10 @@ void ImageResourceContent::RemoveObserver(ImageResourceObserver* observer) {
   if (it != observers_.end()) {
     fully_erased = observers_.erase(it) && finished_observers_.find(observer) ==
                                                finished_observers_.end();
-    
-    if (recordreplay::EnterLeakMemory("ImageResourceContent")) {
-      replay_strong_observers_.erase(replay_strong_observers_.find(observer));
-    }
   } else {
     it = finished_observers_.find(observer);
     CHECK(it != finished_observers_.end());
     fully_erased = finished_observers_.erase(it);
-    
-    if (recordreplay::EnterLeakMemory("ImageResourceContent")) {
-      replay_strong_finished_observers_.erase(replay_strong_finished_observers_.find(observer));
-    }
   }
   DidRemoveObserver();
   if (fully_erased)
@@ -236,8 +220,29 @@ void ImageResourceContent::DidRemoveObserver() {
   info_->DidRemoveClientOrObserver();
 }
 
+int ImageResourceContent::RecordReplayTrackObserverCollection(
+    ImageResourceObserver* observer) {
+  if (!recordreplay::IsRecordingOrReplaying()) {
+    return 0;
+  }
+  return RecordReplayGCRelease::Track(
+      v8::Isolate::TryGetCurrent(), observer,
+      BindOnce(&ImageResourceContent::RecordReplayObserverCollected,
+               WrapWeakPersistent(this)));
+}
+
+// static
+void ImageResourceContent::RecordReplayObserverCollected(
+    ImageResourceContent* content) {
+  content = RecordReplayGCRelease::RecordedAlive(content);
+  if (content) {
+    content->DidRemoveObserver();
+  }
+}
+
 void ImageResourceContent::UpdateResourceInfoFromObservers() {
   ProhibitAddRemoveObserverInScope prohibit_add_remove_observer_in_scope(this);
+  RecordReplayDropReleasedObservers();
 
   cached_info_.priority_.emplace();
   cached_info_.priority_excluding_image_loader_.emplace();
@@ -296,6 +301,7 @@ void ImageResourceContent::ApplyPriorityAndSpeculativeDecodeParams(
 }
 
 bool ImageResourceContent::CanBeSpeculativelyDecoded() const {
+  RecordReplayDropReleasedObservers();
   for (const auto& it : finished_observers_) {
     if (!it.key->CanBeSpeculativelyDecoded()) {
       return false;
@@ -379,9 +385,7 @@ void ImageResourceContent::NotifyObservers(
     {
       ProhibitAddRemoveObserverInScope prohibit_add_remove_observer_in_scope(
           this);
-      finished_observers_as_vector.assign(finished_observers_.Values());
-      std::sort(finished_observers_as_vector.begin(), finished_observers_as_vector.end(),
-                recordreplay::CompareMemberByPointerId<Member<ImageResourceObserver>>());
+      finished_observers_.RecordReplayCopyTo(finished_observers_as_vector);
     }
 
     for (ImageResourceObserver* observer : finished_observers_as_vector) {
@@ -394,9 +398,7 @@ void ImageResourceContent::NotifyObservers(
     {
       ProhibitAddRemoveObserverInScope prohibit_add_remove_observer_in_scope(
           this);
-      observers_as_vector.assign(observers_.Values());
-      std::sort(observers_as_vector.begin(), observers_as_vector.end(),
-                recordreplay::CompareMemberByPointerId<Member<ImageResourceObserver>>());
+      observers_.RecordReplayCopyTo(observers_as_vector);
     }
 
     for (ImageResourceObserver* observer : observers_as_vector) {
@@ -429,15 +431,114 @@ scoped_refptr<Image> ImageResourceContent::CreateImage(bool is_multipart) {
     has_device_pixel_ratio_header_value_ = false;
   }
   if (response.MimeType() == "image/svg+xml") {
-    return SVGImage::Create(this, is_multipart);
+    scoped_refptr<SVGImage> image = SVGImage::Create(this, is_multipart);
+    RecordReplayTrackSVGImage(image);
+    return image;
   }
   return BitmapImage::Create(this, is_multipart);
+}
+
+// Reports the collection of a content with an SVG image while recording.
+class ImageResourceContent::RecordReplaySVGImageToken final
+    : public GarbageCollected<RecordReplaySVGImageToken> {
+  USING_PRE_FINALIZER(RecordReplaySVGImageToken, Dispose);
+
+ public:
+  explicit RecordReplaySVGImageToken(ImageResourceContent* content)
+      : content_(content) {}
+
+  void SetReleaseId(int release_id) { release_id_ = release_id; }
+
+  // For a content which no longer has the image, or whose release ran.
+  void Detach(bool untrack) {
+    if (untrack) {
+      RecordReplayGCRelease::Untrack(release_id_);
+    }
+    release_id_ = 0;
+    content_ = nullptr;
+  }
+
+  // The content dies with the token. Sweeping it drops its reference to the
+  // image later, at a point which doesn't replay, so the token drops it now,
+  // and the release has the last one.
+  void Dispose() {
+    if (RecordReplayGCRelease::OnCollected(release_id_) && content_) {
+      content_->image_ = nullptr;
+    }
+  }
+
+  void Trace(Visitor*) const {}
+
+ private:
+  int release_id_ = 0;
+  // Untraced, as the token dies with the content, and Detach() clears it
+  // before the content outlives it.
+  UntracedMember<ImageResourceContent> content_;
+};
+
+// An SVG image refers back to its content, so while recording or replaying,
+// the GC collecting the content destroys the image at a point which doesn't
+// replay. Its page then stays in Page::AllPages() and stops scheduling
+// animations, at a different point on each side. So the release holds the
+// image instead, and destroys it at the GC poll after the recording's GC
+// collected the content, on both sides. The replay keeps the content alive
+// until then, and the release clears its image too.
+//
+// Until the release runs, when recording, the image no longer has an observer,
+// while the replay's still has the content.
+void ImageResourceContent::RecordReplayTrackSVGImage(
+    scoped_refptr<SVGImage> image) {
+  RecordReplayUntrackSVGImage();
+  if (!recordreplay::IsRecordingOrReplaying("leak-references", "SVGImage")) {
+    return;
+  }
+  auto* token = MakeGarbageCollected<RecordReplaySVGImageToken>(this);
+  int release_id = RecordReplayGCRelease::Track(
+      v8::Isolate::TryGetCurrent(), this,
+      blink::BindOnce(&ImageResourceContent::RecordReplayReleaseSVGImage,
+                      scoped_refptr<Image>(image), WrapWeakPersistent(this),
+                      WrapWeakPersistent(token)));
+  // Otherwise the image keeps the content alive, as it can't be released.
+  if (release_id) {
+    token->SetReleaseId(release_id);
+    record_replay_svg_image_token_ = token;
+    image->RecordReplayUnpinObserver();
+  }
+}
+
+void ImageResourceContent::RecordReplayUntrackSVGImage() {
+  if (record_replay_svg_image_token_) {
+    record_replay_svg_image_token_->Detach(/*untrack=*/true);
+    record_replay_svg_image_token_ = nullptr;
+  }
+}
+
+// static
+void ImageResourceContent::RecordReplayReleaseSVGImage(
+    scoped_refptr<Image> image,
+    ImageResourceContent* content,
+    RecordReplaySVGImageToken* token) {
+  // Only the replay finds the content and its token.
+  if (token) {
+    token->Detach(/*untrack=*/false);
+  }
+  if (content) {
+    content->record_replay_svg_image_token_ = nullptr;
+    content->ClearImage();
+  }
+  // `image` is destroyed with the release.
 }
 
 void ImageResourceContent::ClearImage() {
   if (!image_)
     return;
 
+  if (recordreplay::IsRecordingOrReplaying()) {
+    RecordReplayUntrackSVGImage();
+    if (auto* svg_image = DynamicTo<SVGImage>(image_.get())) {
+      svg_image->RecordReplayUnpinObserver();
+    }
+  }
   // If our Image has an observer, it's always us so we need to clear the back
   // pointer before dropping our reference.
   image_->ClearImageObserver();
@@ -638,6 +739,7 @@ bool ImageResourceContent::ShouldPauseAnimation(const blink::Image* image) {
     return false;
 
   ProhibitAddRemoveObserverInScope prohibit_add_remove_observer_in_scope(this);
+  RecordReplayDropReleasedObservers();
 
   for (const auto& it : finished_observers_) {
     if (it.key->WillRenderImage())
@@ -661,6 +763,7 @@ void ImageResourceContent::UpdateImageAnimationPolicy() {
   {
     ProhibitAddRemoveObserverInScope prohibit_add_remove_observer_in_scope(
         this);
+    RecordReplayDropReleasedObservers();
     for (const auto& it : finished_observers_) {
       if (it.key->GetImageAnimationPolicy(new_policy))
         break;

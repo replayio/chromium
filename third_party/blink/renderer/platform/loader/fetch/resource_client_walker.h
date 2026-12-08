@@ -28,6 +28,7 @@
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_counted_set.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_vector.h"
 #include "third_party/blink/renderer/platform/heap/member.h"
+#include "third_party/blink/renderer/platform/loader/fetch/resource.h"
 #include "third_party/blink/renderer/platform/loader/fetch/resource_client.h"
 #include "third_party/blink/renderer/platform/wtf/allocator/allocator.h"
 
@@ -41,11 +42,10 @@ class ResourceClientWalker {
   STACK_ALLOCATED();
 
  public:
-  explicit ResourceClientWalker(
-      const HeapHashCountedSet<WeakMember<ResourceClient>,
-                               blink::WeakMemberHashRecordReplayId<ResourceClient>>&
-          set)
-      : client_set_(set), client_vector_(client_set_.Values()) {}
+  explicit ResourceClientWalker(const Resource::ClientSet& set)
+      : client_set_(set), client_vector_(client_set_.Values()) {
+    client_set_.RecordReplayDropReleased(client_vector_);
+  }
 
   T* Next() {
     wtf_size_t size = client_vector_.size();
@@ -60,9 +60,7 @@ class ResourceClientWalker {
   }
 
  private:
-  const HeapHashCountedSet<WeakMember<ResourceClient>,
-                           blink::WeakMemberHashRecordReplayId<ResourceClient>>&
-      client_set_;
+  const Resource::ClientSet& client_set_;
   HeapVector<Member<ResourceClient>> client_vector_;
   wtf_size_t index_ = 0;
 };

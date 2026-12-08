@@ -12,6 +12,7 @@
 #include "third_party/blink/renderer/core/animation/timeline_range.h"
 #include "third_party/blink/renderer/core/core_export.h"
 #include "third_party/blink/renderer/core/css/cssom/css_numeric_value.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_weak_set.h"
 #include "third_party/blink/renderer/platform/bindings/script_wrappable.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_map.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_set.h"
@@ -115,7 +116,10 @@ class CORE_EXPORT AnimationTimeline : public ScriptWrappable {
                           ExceptionState& = ASSERT_NO_EXCEPTION);
 
   virtual bool NeedsAnimationTimingUpdate();
-  virtual bool HasAnimations() const { return !animations_.empty(); }
+  virtual bool HasAnimations() const {
+    animations_.RecordReplayDropReleased();
+    return !animations_.empty();
+  }
   virtual bool HasOutdatedAnimation() const {
     return outdated_animation_count_ > 0;
   }
@@ -123,7 +127,7 @@ class CORE_EXPORT AnimationTimeline : public ScriptWrappable {
   void ClearOutdatedAnimation(Animation*);
 
   virtual wtf_size_t AnimationsNeedingUpdateCount() const;
-  const HeapHashSet<WeakMember<Animation>, blink::WeakMemberHashRecordReplayId<Animation>>& GetAnimations() const {
+  const RecordReplayWeakSet<Animation>& GetAnimations() const {
     return animations_;
   }
   const HeapHashSet<Member<TimelineTrigger>>& GetTriggers() const {
@@ -176,12 +180,10 @@ class CORE_EXPORT AnimationTimeline : public ScriptWrappable {
   HeapHashSet<Member<Animation>, blink::MemberHashRecordReplayId<Animation>>
       animations_needing_update_;
   // All animations attached to this timeline.
-  HeapHashSet<WeakMember<Animation>, blink::WeakMemberHashRecordReplayId<Animation>> animations_;
-
-  // Strongly held references on animations when recording/replaying. Updating the
-  // animations can interact with the recording and the animations should be consistent
-  // between recording and replaying.
-  HeapHashSet<Member<Animation>> record_replay_animations_strong_;
+  // Updating the animations interacts with the recording, so while recording
+  // or replaying they leave this set at the same points on both sides, and
+  // loops over it use RecordReplayLive().
+  RecordReplayWeakSet<Animation> animations_;
   // Triggers which depend on this timeline.
   HeapHashSet<Member<TimelineTrigger>> triggers_;
 

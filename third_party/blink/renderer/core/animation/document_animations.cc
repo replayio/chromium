@@ -65,11 +65,10 @@ namespace blink {
 
 namespace {
 
-void UpdateAnimationTiming(
-    Document& document,
-    HeapHashSet<WeakMember<AnimationTimeline>>& timelines,
-    TimingUpdateReason reason) {
-  for (auto& timeline : timelines) {
+void UpdateAnimationTiming(Document& document,
+                           DocumentAnimations::TimelineSet& timelines,
+                           TimingUpdateReason reason) {
+  for (auto& timeline : timelines.RecordReplayLive()) {
     recordreplay::Assert("[RUN-1436-2225] UpdateAnimationTiming %d", timeline->RecordReplayId());
     timeline->ServiceAnimations(reason);
   }
@@ -198,8 +197,9 @@ void DocumentAnimations::UpdateAnimationTimingForAnimationFrame() {
 
   // 2. Remove replaced animations for doc.
   ReplaceableAnimationsMap replaceable_animations_map;
-  for (auto& timeline : timelines_)
+  for (auto& timeline : timelines_.RecordReplayLive()) {
     timeline->getReplaceableAnimations(&replaceable_animations_map);
+  }
   RemoveReplacedAnimations(&replaceable_animations_map);
 
   // 3. Perform a microtask checkpoint
@@ -210,7 +210,7 @@ void DocumentAnimations::UpdateAnimationTimingForAnimationFrame() {
 }
 
 bool DocumentAnimations::NeedsAnimationTimingUpdate() {
-  for (auto& timeline : timelines_) {
+  for (auto& timeline : timelines_.RecordReplayLive()) {
     if (timeline->HasOutdatedAnimation() ||
         timeline->NeedsAnimationTimingUpdate())
       return true;
@@ -237,11 +237,19 @@ void DocumentAnimations::UpdateAnimations(
     document_->View()->ScheduleAnimation(cc::BeginMainFrameReason::kAnimation);
   }
 
+  // While recording or replaying, triggers remove here the animations the GC
+  // polls released since, which upstream their pre-finalizers remove.
+  if (recordreplay::IsRecordingOrReplaying("leak-references",
+                                           "DocumentAnimations")) {
+    triggers_.RecordReplayForEach([](AnimationTrigger* trigger) {
+      trigger->RecordReplayRemoveReleased();
+    });
+  }
   UpdateCompositorAnimationTriggers(paint_artifact_compositor);
 
   document_->GetWorkletAnimationController().UpdateAnimationStates();
   document_->GetFrame()->ScheduleNextServiceForPostLayoutSnapshotClients();
-  for (auto& timeline : timelines_) {
+  for (auto& timeline : timelines_.RecordReplayLive()) {
     // ScrollSnapshotTimelines are already handled as PostLayoutSnapshotClients
     // above.
     if (!timeline->IsScrollSnapshotTimeline()) {
@@ -252,7 +260,7 @@ void DocumentAnimations::UpdateAnimations(
 
 void DocumentAnimations::MarkPendingIfCompositorPropertyAnimationChanges(
     const PaintArtifactCompositor* paint_artifact_compositor) {
-  for (auto& timeline : timelines_) {
+  for (auto& timeline : timelines_.RecordReplayLive()) {
     timeline->MarkPendingIfCompositorPropertyAnimationChanges(
         paint_artifact_compositor);
   }
@@ -262,7 +270,7 @@ size_t DocumentAnimations::GetAnimationsCount() {
   wtf_size_t total_animations_count = 0;
   if (document_->View()) {
     if (document_->View()->GetCompositorAnimationHost()) {
-      for (auto& timeline : timelines_) {
+      for (auto& timeline : timelines_.RecordReplayLive()) {
         if (timeline->HasAnimations())
           total_animations_count += timeline->AnimationsNeedingUpdateCount();
       }
@@ -272,8 +280,9 @@ size_t DocumentAnimations::GetAnimationsCount() {
 }
 
 void DocumentAnimations::MarkAnimationsCompositorPending() {
-  for (auto& timeline : timelines_)
+  for (auto& timeline : timelines_.RecordReplayLive()) {
     timeline->MarkAnimationsCompositorPending();
+  }
 }
 
 HeapVector<Member<Animation>> DocumentAnimations::getAnimations(
@@ -338,8 +347,8 @@ void DocumentAnimations::PrepareAnimationsForSVGImageReset(
   // them later. Explicitly paused animations keep their paused state and are
   // not collected for resuming.
   animations_to_reset.Clear();
-  for (auto& timeline : timelines_) {
-    for (const auto& animation : timeline->GetAnimations()) {
+  for (auto& timeline : timelines_.RecordReplayLive()) {
+    for (const auto& animation : timeline->GetAnimations().RecordReplayLive()) {
       auto* css_animation = DynamicTo<CSSAnimation>(animation.Get());
       if (!css_animation || css_animation->ReplaceStateRemoved() ||
           !css_animation->effect()) {
@@ -361,7 +370,7 @@ void DocumentAnimations::DetachCompositorTimelines() {
       !document_->GetPage())
     return;
 
-  for (auto& timeline : timelines_) {
+  for (auto& timeline : timelines_.RecordReplayLive()) {
     cc::AnimationTimeline* compositor_timeline = timeline->CompositorTimeline();
     if (!compositor_timeline)
       continue;
@@ -381,10 +390,10 @@ void DocumentAnimations::DetachCompositorTriggers() {
     return;
   }
 
-  for (auto& trigger : triggers_) {
+  triggers_.RecordReplayForEach([&](AnimationTrigger* trigger) {
     cc::AnimationTrigger* compositor_trigger = trigger->CompositorTrigger();
     if (!compositor_trigger) {
-      continue;
+      return;
     }
 
     if (cc::AnimationHost* host =
@@ -392,7 +401,7 @@ void DocumentAnimations::DetachCompositorTriggers() {
                 *document_->GetFrame())) {
       host->DetachTrigger(compositor_trigger);
     }
-  }
+  });
 }
 
 void DocumentAnimations::Trace(Visitor* visitor) const {
@@ -430,8 +439,8 @@ void DocumentAnimations::GetAnimationsTargetingTreeScope(
     const TreeScope& tree_scope) {
   // This method follows the timelines in a given docmuent and append all the
   // animations to the reference animations.
-  for (auto& timeline : timelines_) {
-    for (const auto& animation : timeline->GetAnimations()) {
+  for (auto& timeline : timelines_.RecordReplayLive()) {
+    for (const auto& animation : timeline->GetAnimations().RecordReplayLive()) {
       if (animation->ReplaceStateRemoved())
         continue;
       if (!animation->effect() || (!animation->effect()->IsCurrent() &&
@@ -515,9 +524,9 @@ void DocumentAnimations::UpdateCompositorAnimationTriggers(
     return;
   }
 
-  for (AnimationTrigger* trigger : triggers_) {
+  triggers_.RecordReplayForEach([&](AnimationTrigger* trigger) {
     trigger->UpdateCompositorTrigger(paint_artifact_compositor);
-  }
+  });
 }
 
 void DocumentAnimations::UpdateAnimationTriggerAttachments() {
@@ -568,8 +577,8 @@ void DocumentAnimations::RetargetAnimationsForPseudoElement(
       new_effect_target->UltimateOriginatingElement();
   PseudoId pseudo_id = new_effect_target->GetPseudoId();
   AtomicString pseudo_argument = new_effect_target->GetPseudoArgument();
-  for (auto& timeline : timelines_) {
-    for (auto& animation : timeline->GetAnimations()) {
+  for (auto& timeline : timelines_.RecordReplayLive()) {
+    for (auto& animation : timeline->GetAnimations().RecordReplayLive()) {
       if (animation->ReplaceStateRemoved()) {
         continue;
       }

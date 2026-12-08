@@ -2689,14 +2689,29 @@ void Document::UpdateStyleAndLayoutTree() {
   UpdateStyleAndLayoutTree(upgrade);
 }
 
+// Replay code and diverged code can still run inside a style recalc or layout,
+// such as a pause the driver serves in place because waiting for the update to
+// finish crashed before. They can't update style or layout there without
+// re-entering that update, so they read what the page computed so far.
+// Replayed page code never runs there.
+static bool RecordReplayInLifecycleUpdate(const Document& document) {
+  return (document.InStyleRecalc() ||
+          !document.Lifecycle().StateAllowsTreeMutations()) &&
+         (recordreplay::IsInReplayCode() ||
+          recordreplay::HasDivergedFromRecording());
+}
+
 void Document::UpdateStyleAndLayoutTree(LayoutUpgrade& upgrade) {
   DCHECK(IsMainThread());
   DCHECK(ThreadState::Current()->IsAllocationAllowed());
   if (!IsActive() || !View() || View()->ShouldThrottleRendering() ||
-      Lifecycle().LifecyclePostponed()) {
+      Lifecycle().LifecyclePostponed() ||
+      RecordReplayInLifecycleUpdate(*this)) {
     return;
   }
 
+  // A pause whose point is inside this update is served once it finishes.
+  recordreplay::AutoPauseUnsafeRegion pause_unsafe_region;
   ScriptForbiddenScope forbid_script;
 
   if (HTMLFrameOwnerElement* owner = LocalOwner()) {
@@ -3201,7 +3216,8 @@ void Document::UpdateStyleAndLayout(DocumentUpdateReason reason) {
   // TODO(paint-dev): LifecyclePostponed() and
   // LocalFrameView::IsUpdatingLifecycle() overlap in functionality, but with
   // slight differences. We should combine them.
-  if (Lifecycle().LifecyclePostponed()) {
+  if (Lifecycle().LifecyclePostponed() ||
+      RecordReplayInLifecycleUpdate(*this)) {
     return;
   }
   TRACE_EVENT("blink", "Document::UpdateStyleAndLayout");
@@ -3226,6 +3242,8 @@ void Document::UpdateStyleAndLayout(DocumentUpdateReason reason) {
   if (reason != DocumentUpdateReason::kBeginMainFrame && frame_view)
     frame_view->WillStartForcedLayout(reason, is_potentially_clean);
 
+  // A pause whose point is inside this update is served once it finishes.
+  recordreplay::AutoPauseUnsafeRegion pause_unsafe_region;
   ScriptForbiddenScope forbid_script;
 
   DCHECK(!frame_view || !frame_view->IsInPerformLayout())

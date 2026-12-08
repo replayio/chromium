@@ -8,6 +8,7 @@
 #include "third_party/blink/renderer/platform/bindings/v8_binding.h"
 #include "third_party/blink/renderer/platform/bindings/v8_private_property.h"
 #include "third_party/blink/renderer/platform/wtf/text/strcat.h"
+#include "v8/include/replayio.h"
 
 namespace blink {
 
@@ -163,6 +164,22 @@ v8::Local<v8::FunctionTemplate> CreateFunctionTemplate(
             .GetPrivate(),
         v8::Local<v8::Value>(), signature, length, v8_side_effect);
     function_template->RemovePrototype();
+  }
+
+  if constexpr (kind == v8::ExceptionContext::kAttributeGet) {
+    switch (static_cast<IDLMemberInstaller::FlagReplayPreviewable>(
+        config.replay_previewable)) {
+      case IDLMemberInstaller::FlagReplayPreviewable::kNo:
+        break;
+      case IDLMemberInstaller::FlagReplayPreviewable::kAlways:
+        v8::replayio::SetReplayPreviewable(
+            function_template, v8::replayio::ReplayPreviewable::kAlways);
+        break;
+      case IDLMemberInstaller::FlagReplayPreviewable::kWhenDiverged:
+        v8::replayio::SetReplayPreviewable(
+            function_template, v8::replayio::ReplayPreviewable::kWhenDiverged);
+        break;
+    }
   }
 
   function_template->SetClassName(property_name);

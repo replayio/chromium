@@ -96,7 +96,6 @@
 #include "third_party/blink/renderer/core/svg/graphics/svg_image_chrome_client.h"
 #include "third_party/blink/renderer/core/svg/svg_document_resource_tracker.h"
 #include "third_party/blink/renderer/core/svg/svg_resource_scheduler_registry.h"
-#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/bindings/source_location.h"
 #include "third_party/blink/renderer/platform/graphics/paint/drawing_recorder.h"
 #include "third_party/blink/renderer/platform/heap/disallow_new_wrapper.h"
@@ -831,18 +830,10 @@ void Page::SetVisibilityState(
   if (is_initial_state)
     return;
 
-  // Drops the observers the recording's GC collected and the replay still has.
-  if (recordreplay::IsRecordingOrReplaying()) {
-    RecordReplayGCRelease::ForcePoll(GetAgentGroupScheduler().Isolate());
-  }
-  HeapVector<Member<PageVisibilityObserver>> observers;
-  for (auto& observer : page_visibility_observer_set_) {
-    observers.push_back(observer);
-  }
-  std::sort(observers.begin(), observers.end(),
-            recordreplay::CompareMemberByPointerId<Member<PageVisibilityObserver>>());
-  for (PageVisibilityObserver* observer : observers)
-    observer->PageVisibilityChanged();
+  page_visibility_observer_set_.RecordReplayForEach(
+      [](PageVisibilityObserver* observer) {
+        observer->PageVisibilityChanged();
+      });
 
   if (main_frame_) {
     if (lifecycle_state_->visibility ==
@@ -1335,45 +1326,6 @@ void Page::AcceptLanguagesChanged() {
     frames[i]->DomWindow()->AcceptLanguagesChanged();
 }
 
-void Page::RecordReplayRetainVisibilityObserver(
-    PageVisibilityObserver* observer) {
-  if (!recordreplay::IsRecordingOrReplaying("leak-references",
-                                            "PageVisibilityObserverSet")) {
-    return;
-  }
-  // The observer is collected when recording and alive when replaying. The
-  // token check skips an observer which left this page, and maybe came back
-  // with a new entry, before its old entry was collected.
-  auto* token = RecordReplayGCReleaseToken::Track(
-      GetAgentGroupScheduler().Isolate(), observer,
-      BindOnce(
-          [](Page* page, PageVisibilityObserver* observer,
-             RecordReplayGCReleaseToken* token) {
-            if (!page || !observer) {
-              return;
-            }
-            auto& collections =
-                page->replay_page_visibility_observer_collections_;
-            auto it = collections.find(observer);
-            if (it != collections.end() && it->value == token) {
-              collections.erase(it);
-              page->page_visibility_observer_set_.erase(observer);
-            }
-          },
-          WrapWeakPersistent(this), WrapWeakPersistent(observer)));
-  if (!token) {
-    replay_strong_page_visibility_observers_.insert(observer);
-    return;
-  }
-  replay_page_visibility_observer_collections_.Set(observer, token);
-}
-
-void Page::RecordReplayReleaseVisibilityObserver(
-    PageVisibilityObserver* observer) {
-  replay_page_visibility_observer_collections_.erase(observer);
-  replay_strong_page_visibility_observers_.erase(observer);
-}
-
 void Page::Trace(Visitor* visitor) const {
   visitor->Trace(animator_);
   visitor->Trace(autoscroll_controller_);
@@ -1384,8 +1336,6 @@ void Page::Trace(Visitor* visitor) const {
   visitor->Trace(context_menu_controller_);
   visitor->Trace(page_scale_constraints_set_);
   visitor->Trace(page_visibility_observer_set_);
-  visitor->Trace(replay_page_visibility_observer_collections_);
-  visitor->Trace(replay_strong_page_visibility_observers_);
   visitor->Trace(pointer_lock_controller_);
   visitor->Trace(scrolling_coordinator_);
   visitor->Trace(browser_controls_);
@@ -1464,8 +1414,6 @@ void Page::WillBeDestroyed() {
     observer->ObserverSetWillBeCleared();
   }
   page_visibility_observer_set_.clear();
-  replay_page_visibility_observer_collections_.clear();
-  replay_strong_page_visibility_observers_.clear();
 
   if (recordreplay::AreEventsDisallowed("Page::WillBeDestroyed")) {
     // If the dtor is called during GC (usually from |~SVGImage|):

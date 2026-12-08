@@ -213,6 +213,7 @@ class ExternalSVGResourceImageContent final : public SVGResource,
   String DebugName() const override;
 
   Member<ImageResourceContent> image_content_;
+  int record_replay_release_id_ = 0;
   AtomicString fragment_;
 };
 

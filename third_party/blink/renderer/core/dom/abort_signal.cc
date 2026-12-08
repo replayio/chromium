@@ -279,7 +279,8 @@ void AbortSignal::SignalAbort(ScriptState* script_state,
   // or event dispatch.
   SetAbortReason(script_state, reason);
 
-  for (auto& signal : source_signal_manager->GetDependentSignals()) {
+  for (auto& signal :
+       source_signal_manager->GetDependentSignals().RecordReplayLive()) {
     CHECK(signal.Get());
     if (!signal->aborted()) {
       signal->SetAbortReason(script_state, abort_reason_);
@@ -326,7 +327,8 @@ void AbortSignal::RunAbortSteps() {
     CHECK(handle);
   }
 
-  for (AbortSignal::AlgorithmHandle* handle : abort_algorithms_) {
+  for (AbortSignal::AlgorithmHandle* handle :
+       abort_algorithms_.RecordReplayLive()) {
     SCOPED_CRASH_KEY_NUMBER("AbortSignal", "current_size",
                             static_cast<int>(abort_algorithms_.size()));
     CHECK(handle);

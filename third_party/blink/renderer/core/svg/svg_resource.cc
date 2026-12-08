@@ -17,6 +17,7 @@
 #include "third_party/blink/renderer/core/svg/svg_resource_client.h"
 #include "third_party/blink/renderer/core/svg/svg_resource_document_content.h"
 #include "third_party/blink/renderer/core/svg/svg_uri_reference.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/bindings/script_forbidden_scope.h"
 #include "third_party/blink/renderer/platform/loader/fetch/fetch_initiator_type_names.h"
 #include "third_party/blink/renderer/platform/loader/fetch/fetch_parameters.h"
@@ -422,10 +423,14 @@ ExternalSVGResourceImageContent::ExternalSVGResourceImageContent(
     const AtomicString& fragment)
     : image_content_(image_content), fragment_(fragment) {
   image_content_->AddObserver(this);
+  record_replay_release_id_ =
+      image_content_->RecordReplayTrackObserverCollection(this);
 }
 
 void ExternalSVGResourceImageContent::Prefinalize() {
-  image_content_->DidRemoveObserver();
+  if (!RecordReplayGCRelease::OnCollected(record_replay_release_id_)) {
+    image_content_->DidRemoveObserver();
+  }
   image_content_ = nullptr;
 }
 

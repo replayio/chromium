@@ -11,6 +11,7 @@
 #include "third_party/blink/renderer/core/dom/abort_signal_composition_type.h"
 #include "third_party/blink/renderer/core/dom/events/event_target.h"
 #include "third_party/blink/renderer/core/execution_context/execution_context_lifecycle_observer.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_weak_set.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_linked_hash_set.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_vector.h"
 #include "third_party/blink/renderer/platform/heap/member.h"
@@ -129,6 +130,13 @@ class CORE_EXPORT AbortSignal : public EventTarget,
   // needed, e.g. to not rely on GC timing.
   void RemoveAlgorithm(AlgorithmHandle*);
 
+  // Replay: keeps what `handle`'s algorithm holds weakly alive for as long as
+  // `handle` is (see RecordReplayWeakSet::RecordReplayRetain()).
+  template <typename... Ts>
+  void RecordReplayRetain(AlgorithmHandle* handle, Ts*... values) {
+    abort_algorithms_.RecordReplayRetain(handle, values...);
+  }
+
   class SignalAbortPassKey {
    private:
     SignalAbortPassKey() = default;
@@ -197,7 +205,14 @@ class CORE_EXPORT AbortSignal : public EventTarget,
   // ScriptValue::IsUndefined requires callers to enter a V8 context whereas
   // ScriptValue::IsEmpty does not.
   ScriptValue abort_reason_;
-  HeapLinkedHashSet<WeakMember<AbortSignal::AlgorithmHandle>> abort_algorithms_;
+  // A handle's owner, such as a listener added with this signal, dies at GC
+  // time, which differs between recording and replaying. While recording or
+  // replaying, a handle the recording's GC collected leaves this at the GC poll
+  // in RunAbortSteps(), so both sides run the same algorithms.
+  RecordReplayWeakSet<
+      AbortSignal::AlgorithmHandle,
+      HeapLinkedHashSet<WeakMember<AbortSignal::AlgorithmHandle>>>
+      abort_algorithms_;
   SignalType signal_type_;
 
   // This is set to a DependentSignalCompositionManager for composite signals or

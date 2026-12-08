@@ -6,8 +6,11 @@
 [
     ImplementedAs=NavigatorPlugins
 ] interface mixin NavigatorPlugins {
-    [MeasureAs=NavigatorPlugins, SameObject] readonly attribute PluginArray plugins;
-    [MeasureAs=NavigatorMimeTypes, SameObject] readonly attribute MimeTypeArray mimeTypes;
+    // Replay: never. The first read of any of these asks the browser for its
+    // plugin list with a synchronous IPC, which a pause has nobody to answer
+    // and the replay itself would make where the recording didn't.
+    [MeasureAs=NavigatorPlugins, SameObject, ReplayPreviewable=Never] readonly attribute PluginArray plugins;
+    [MeasureAs=NavigatorMimeTypes, SameObject, ReplayPreviewable=Never] readonly attribute MimeTypeArray mimeTypes;
     [Measure] boolean javaEnabled();
-    [MeasureAs=NavigatorPdfViewerEnabled] readonly attribute boolean pdfViewerEnabled;
+    [MeasureAs=NavigatorPdfViewerEnabled, ReplayPreviewable=Never] readonly attribute boolean pdfViewerEnabled;
 };

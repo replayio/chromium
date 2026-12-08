@@ -5,6 +5,9 @@
 #include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
+#include "third_party/blink/renderer/platform/heap/thread_state.h"
+#include "third_party/blink/renderer/platform/heap/thread_state_scopes.h"
+#include "v8/include/cppgc/heap-state.h"
 
 namespace blink {
 
@@ -13,14 +16,29 @@ namespace {
 constexpr V8PerIsolateData::UserData::Key kKey =
     V8PerIsolateData::UserData::Key::kRecordReplayGCRelease;
 
-class Release final : public v8::replayio::ReplayGCRelease {
+// A release made of callbacks, for Track() and its variants.
+class ClosureRelease final : public RecordReplayGCRelease::Release {
  public:
-  Release(base::OnceClosure release, base::OnceClosure keep_alive)
-      : release_(std::move(release)), keep_alive_(std::move(keep_alive)) {}
+  ClosureRelease(base::OnceClosure unlink,
+                 base::OnceClosure release,
+                 base::OnceClosure keep_alive)
+      : unlink_(std::move(unlink)),
+        release_(std::move(release)),
+        keep_alive_(std::move(keep_alive)) {}
 
-  void Run() override { std::move(release_).Run(); }
+  void Unlink() override { RunClosure(unlink_); }
+  void Run() override { RunClosure(release_); }
 
  private:
+  static void RunClosure(base::OnceClosure& closure) {
+    if (closure) {
+      RunWithoutGC([&] { std::move(closure).Run(); });
+    }
+  }
+
+  void DropKeepAlive() override { keep_alive_.Reset(); }
+
+  base::OnceClosure unlink_;
   base::OnceClosure release_;
   // When replaying: keeps the object alive until this is deleted.
   base::OnceClosure keep_alive_;
@@ -28,13 +46,19 @@ class Release final : public v8::replayio::ReplayGCRelease {
 
 }  // namespace
 
+// static
+void RecordReplayGCRelease::Release::RunWithoutGC(
+    base::FunctionRef<void()> callable) {
+  ThreadState::GCForbiddenScope gc_forbidden(ThreadState::Current());
+  callable();
+}
+
 RecordReplayGCRelease::RecordReplayGCRelease(v8::Isolate* isolate)
     : isolate_(isolate) {}
 
 // static
 int RecordReplayGCRelease::TrackRelease(v8::Isolate* isolate,
-                                        base::OnceClosure release,
-                                        base::OnceClosure keep_alive) {
+                                        std::unique_ptr<Release> release) {
   if (!isolate) {
     return 0;
   }
@@ -42,15 +66,30 @@ int RecordReplayGCRelease::TrackRelease(v8::Isolate* isolate,
   if (!data) {
     return 0;
   }
-  int id = v8::replayio::TrackReplayGCRelease(
-      isolate,
-      std::make_unique<Release>(std::move(release), std::move(keep_alive)),
-      "RecordReplayGCRelease");
-  if (id && !data->GetUserData(kKey)) {
+  Release* tracked = release.get();
+  int id = v8::replayio::TrackReplayGCRelease(isolate, std::move(release),
+                                              "RecordReplayGCRelease");
+  // V8 deleted the release when it returned no id.
+  if (!id) {
+    return 0;
+  }
+  tracked->id_ = id;
+  // On both sides, so that both clear V8's releases at the same teardown.
+  if (!data->GetUserData(kKey)) {
     data->SetUserData(kKey,
                       MakeGarbageCollected<RecordReplayGCRelease>(isolate));
   }
   return id;
+}
+
+// static
+int RecordReplayGCRelease::TrackClosures(v8::Isolate* isolate,
+                                         base::OnceClosure unlink,
+                                         base::OnceClosure release,
+                                         base::OnceClosure keep_alive) {
+  return TrackRelease(isolate, std::make_unique<ClosureRelease>(
+                                   std::move(unlink), std::move(release),
+                                   std::move(keep_alive)));
 }
 
 // static
@@ -65,6 +104,34 @@ bool RecordReplayGCRelease::OnCollected(int id) {
 }
 
 // static
+bool RecordReplayGCRelease::Untrack(int id) {
+  v8::Isolate* isolate = v8::Isolate::TryGetCurrent();
+  if (!id || !isolate) {
+    return true;
+  }
+  v8::replayio::UntrackReplayGCRelease(isolate, id);
+  return CanUntrack();
+}
+
+// static
+bool RecordReplayGCRelease::CanUntrack() {
+  // UntrackReplayGCRelease() removes the id only at a point which replays.
+  return !recordreplay::AreEventsDisallowed() &&
+         !recordreplay::AreEventsPassedThrough() &&
+         !recordreplay::HasDivergedFromRecording();
+}
+
+// static
+void RecordReplayGCRelease::DropKeepAlive(int id) {
+  if (!id || !recordreplay::IsReplaying()) {
+    return;
+  }
+  if (v8::Isolate* isolate = v8::Isolate::TryGetCurrent()) {
+    v8::replayio::DropReplayGCReleaseKeepAlive(isolate, id);
+  }
+}
+
+// static
 void RecordReplayGCRelease::ForcePoll(v8::Isolate* isolate) {
   // Only the releases, not V8's GC poll: that one also clears WeakRefs, which
   // only happens between script jobs, and a task nested in script (e.g. one a
@@ -72,6 +139,19 @@ void RecordReplayGCRelease::ForcePoll(v8::Isolate* isolate) {
   if (isolate) {
     v8::replayio::PollReplayGCReleases(isolate);
   }
+}
+
+// static
+void RecordReplayGCRelease::ForcePoll() {
+  if (recordreplay::IsRecordingOrReplaying()) {
+    ForcePoll(v8::Isolate::TryGetCurrent());
+  }
+}
+
+// static
+bool RecordReplayGCRelease::InGC() {
+  return cppgc::subtle::HeapState::IsInAtomicPause(
+      ThreadState::Current()->heap_handle());
 }
 
 void RecordReplayGCRelease::WillBeDestroyed() {

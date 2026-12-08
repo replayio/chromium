@@ -181,7 +181,8 @@ String SVGElement::title() const {
 template <typename T>
 static void ForSelfAndInstances(SVGElement* element, T callback) {
   callback(element);
-  for (SVGElement* instance : element->InstancesForElement())
+  for (SVGElement* instance :
+       element->InstancesForElement().RecordReplayLive())
     callback(instance);
 }
 
@@ -436,14 +437,10 @@ void SVGElement::AddInstance(SVGElement* instance) {
   DCHECK(instance);
   DCHECK(instance->InUseShadowTree());
 
-  HeapHashSet<WeakMember<SVGElement>, blink::WeakMemberHashRecordReplayId<SVGElement>>& instances =
-      EnsureSVGRareData()->ElementInstances();
+  auto& instances = EnsureSVGRareData()->ElementInstances();
   DCHECK(!instances.Contains(instance));
 
   instances.insert(instance);
-  if (recordreplay::IsRecordingOrReplaying("leak-references",
-                                           "SVGElement"))
-    EnsureSVGRareData()->ReplayStrongElementInstances().insert(instance);
 }
 
 void SVGElement::RemoveInstance(SVGElement* instance) {
@@ -451,16 +448,12 @@ void SVGElement::RemoveInstance(SVGElement* instance) {
   // Called during instance->RemovedFrom() after removal from shadow tree
   DCHECK(!instance->isConnected());
 
-  HeapHashSet<WeakMember<SVGElement>, blink::WeakMemberHashRecordReplayId<SVGElement>>& instances =
-      SvgRareData()->ElementInstances();
+  auto& instances = SvgRareData()->ElementInstances();
 
   instances.erase(instance);
-
-  if (recordreplay::IsRecordingOrReplaying("leak-references", "SVGElement"))
-    EnsureSVGRareData()->ReplayStrongElementInstances().erase(instance);
 }
 
-using ReplaySVGElementSet = HeapHashSet<WeakMember<SVGElement>, blink::WeakMemberHashRecordReplayId<SVGElement>>;
+using ReplaySVGElementSet = RecordReplayWeakSet<SVGElement>;
 
 static ReplaySVGElementSet& EmptyInstances() {
   using EmptyInstanceHolder = DisallowNewWrapper<ReplaySVGElementSet>;
@@ -469,11 +462,22 @@ static ReplaySVGElementSet& EmptyInstances() {
   return empty_instances->Value();
 }
 
-const HeapHashSet<WeakMember<SVGElement>, blink::WeakMemberHashRecordReplayId<SVGElement>>& SVGElement::InstancesForElement()
-    const {
+const ReplaySVGElementSet& SVGElement::InstancesForElement() const {
   if (!HasSVGRareData())
     return EmptyInstances();
-  return SvgRareData()->ElementInstances();
+  const ReplaySVGElementSet& instances = SvgRareData()->ElementInstances();
+  instances.RecordReplayDropReleased();
+  return instances;
+}
+
+static HeapVector<Member<SVGElement>> CopyInstances(
+    const ReplaySVGElementSet& instances) {
+  HeapVector<Member<SVGElement>> copy;
+  for (SVGElement* instance : instances) {
+    copy.push_back(instance);
+  }
+  instances.RecordReplayDropReleased(copy);
+  return copy;
 }
 
 SVGElement* SVGElement::CorrespondingElement() const {
@@ -634,7 +638,8 @@ void SVGElement::AddedEventListener(
   }
 
   // Add event listener to all shadow tree DOM element instances
-  HeapHashSet<WeakMember<SVGElement>, blink::WeakMemberHashRecordReplayId<SVGElement>> instances = InstancesForElement();
+  HeapVector<Member<SVGElement>> instances =
+      CopyInstances(InstancesForElement());
   AddEventListenerOptionsResolved options = registered_listener.Options();
   EventListener* listener = registered_listener.Callback();
   for (SVGElement* element : instances) {
@@ -658,7 +663,8 @@ void SVGElement::RemovedEventListener(
   }
 
   // Remove event listener from all shadow tree DOM element instances
-  HeapHashSet<WeakMember<SVGElement>, blink::WeakMemberHashRecordReplayId<SVGElement>> instances = InstancesForElement();
+  HeapVector<Member<SVGElement>> instances =
+      CopyInstances(InstancesForElement());
   RegisteredEventListener::OptionsForMatching options =
       registered_listener.GetOptionsForMatching();
   const EventListener* listener = registered_listener.Callback();
@@ -978,12 +984,12 @@ void SVGElement::InvalidateStyleAttribute(
 }
 
 void SVGElement::InvalidateInstances() {
-  const HeapHashSet<WeakMember<SVGElement>, blink::WeakMemberHashRecordReplayId<SVGElement>>& set = InstancesForElement();
+  const ReplaySVGElementSet& set = InstancesForElement();
   if (set.empty())
     return;
 
   // Mark all use elements referencing 'element' for rebuilding
-  for (SVGElement* instance : set) {
+  for (SVGElement* instance : set.RecordReplayLive()) {
     instance->SetCorrespondingElement(nullptr);
 
     if (SVGUseElement* element = instance->GeneratingUseElement()) {
@@ -993,27 +999,16 @@ void SVGElement::InvalidateInstances() {
   }
 
   SvgRareData()->ElementInstances().clear();
-
-  if (recordreplay::IsRecordingOrReplaying("leak-references", "SVGElement"))
-    EnsureSVGRareData()->ReplayStrongElementInstances().clear();
 }
 
 void SVGElement::SetNeedsStyleRecalcForInstances(
     StyleChangeType change_type,
     const StyleChangeReasonForTracing& reason) {
-  const HeapHashSet<WeakMember<SVGElement>, blink::WeakMemberHashRecordReplayId<SVGElement>>& set = InstancesForElement();
+  const ReplaySVGElementSet& set = InstancesForElement();
   if (set.empty())
     return;
 
-  HeapVector<Member<SVGElement>> members;
-  for (SVGElement* instance : set)
-    members.push_back(instance);
-  std::sort(members.begin(), members.end(),
-            [](SVGElement* a, SVGElement* b) {
-              return recordreplay::CompareByRecordReplayId()(a, b);
-            });
-
-  for (SVGElement* instance : members)
+  for (SVGElement* instance : set.RecordReplayLive())
     instance->SetNeedsStyleRecalc(change_type, reason);
 }
 
@@ -1232,7 +1227,8 @@ void SVGElement::SynchronizeAttributeInShadowInstances(
     return;
   }
 
-  ReplaySVGElementSet instances = InstancesForElement();
+  HeapVector<Member<SVGElement>> instances =
+      CopyInstances(InstancesForElement());
   for (SVGElement* instance : instances) {
     instance->SetAttributeWithoutValidation(name, value);
   }

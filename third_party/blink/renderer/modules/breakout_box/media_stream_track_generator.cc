@@ -131,6 +131,9 @@ MediaStreamTrackGenerator::MediaStreamTrackGenerator(
         Component()->Source()->GetPlatformSource())
         ->ConnectToInitializedTrack(Component());
   }
+  // The generator's sink and writable aren't emulated: the GC collecting them
+  // stops the source at a point which doesn't replay.
+  RecordReplayPinWhileLive();
 }
 
 WritableStream* MediaStreamTrackGenerator::writable(ScriptState* script_state) {

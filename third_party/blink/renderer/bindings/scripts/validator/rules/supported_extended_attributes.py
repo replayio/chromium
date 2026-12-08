@@ -251,6 +251,16 @@ def _build_supported_extended_attributes():
             applicable_to=[T.ATTRIBUTE],
             post_validate=pv_readonly_attribute,
         ),
+        # Replay: overrides where Replay's own previews may call the attribute's
+        # getter, which bind_gen otherwise derives from its type: everywhere
+        # (no value), only in a pause ("Diverged"), or nowhere ("Never"). See
+        # v8::replayio::ReplayPreviewable.
+        E(
+            "ReplayPreviewable",
+            applicable_to=[T.ATTRIBUTE],
+            forms=[F.NO_ARGS, F.IDENT],
+            values=["Diverged", "Never"],
+        ),
         E("RuntimeEnabled", applicable_to=T_EXPOSURE, forms=F.IDENT),
         E(
             "RuntimeCallStatsCounter",

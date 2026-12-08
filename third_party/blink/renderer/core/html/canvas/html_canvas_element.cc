@@ -1162,6 +1162,7 @@ bool HTMLCanvasElement::PaintsIntoCanvasBuffer() const {
 }
 
 void HTMLCanvasElement::NotifyListenersCanvasChanged() {
+  listeners_.RecordReplayDropReleased();
   if (listeners_.size() == 0)
     return;
 
