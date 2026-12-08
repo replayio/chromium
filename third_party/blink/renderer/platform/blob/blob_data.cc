@@ -262,107 +262,6 @@ void BlobData::AppendDataInternal(base::span<const uint8_t> data,
     last_bytes_provider_->AppendData(std::move(data));
 }
 
-// What closing a handle's pipe needs once the handle is gone. Which holder
-// drops a handle's last reference depends on when the GC finalizes the Blobs
-// and other objects sharing it, and closing a pipe interacts with Mojo, so it
-// can't close where the handle is destroyed. Instead the recording notes the
-// destruction for the isolate which made the handle, and both sides close the
-// pipe at the GC poll after it.
-class BlobDataHandle::RecordReplayPipe final
-    : public ThreadSafeRefCounted<RecordReplayPipe> {
- public:
-  RecordReplayPipe(v8::Isolate* isolate, BlobDataHandle* handle)
-      : isolate_(isolate), handle_(handle) {}
-
-  void SetId(int id) {
-    base::AutoLock locker(lock_);
-    id_ = id;
-  }
-
-  // Returns whether the release takes over the pipe.
-  bool OnHandleDestroyed(mojo::PendingRemote<mojom::blink::Blob>& remote)
-      NO_THREAD_SAFETY_ANALYSIS {
-    base::AutoLock locker(lock_);
-    handle_ = nullptr;
-    if (!isolate_) {
-      return false;
-    }
-    pipe_ = remote.PassPipe();
-    // The handle can be destroyed on any thread, so this names the isolate
-    // which made it rather than the current one.
-    v8::replayio::NoteReplayGCReleaseCollected(isolate_, id_);
-    return true;
-  }
-
-  // At the GC poll after the recording destroyed the handle. The replay can
-  // still have it, held only by objects its GC has yet to finalize, which have
-  // no use for the pipe either.
-  void Close() NO_THREAD_SAFETY_ANALYSIS {
-    mojo::ScopedMessagePipeHandle pipe;
-    {
-      base::AutoLock locker(lock_);
-      if (handle_) {
-        base::AutoLock handle_locker(handle_->blob_remote_lock_);
-        pipe = handle_->blob_remote_.PassPipe();
-      } else {
-        pipe = std::move(pipe_);
-      }
-    }
-  }
-
-  // When the release is deleted, after Close() or with the isolate's
-  // releases. In the latter case nothing closes the pipe at a point which
-  // replays, so it is leaked.
-  void OnReleaseDeleted() {
-    base::AutoLock locker(lock_);
-    isolate_ = nullptr;
-    std::ignore = pipe_.release();
-  }
-
- private:
-  base::Lock lock_;
-  raw_ptr<v8::Isolate> isolate_ GUARDED_BY(lock_);
-  int id_ GUARDED_BY(lock_) = 0;
-  raw_ptr<BlobDataHandle> handle_ GUARDED_BY(lock_);
-  mojo::ScopedMessagePipeHandle pipe_ GUARDED_BY(lock_);
-};
-
-namespace {
-
-class BlobPipeRelease final : public RecordReplayGCRelease::Release {
- public:
-  explicit BlobPipeRelease(scoped_refptr<BlobDataHandle::RecordReplayPipe> pipe)
-      : pipe_(std::move(pipe)) {}
-  ~BlobPipeRelease() override { pipe_->OnReleaseDeleted(); }
-
-  void Run() override { pipe_->Close(); }
-
- private:
-  // The release keeps nothing alive.
-  void DropKeepAlive() override {}
-
-  const scoped_refptr<BlobDataHandle::RecordReplayPipe> pipe_;
-};
-
-}  // namespace
-
-void BlobDataHandle::RecordReplayTrackPipe() {
-  if (!recordreplay::IsRecordingOrReplaying()) {
-    return;
-  }
-  v8::Isolate* isolate = v8::Isolate::TryGetCurrent();
-  if (!isolate) {
-    return;
-  }
-  auto pipe = base::MakeRefCounted<RecordReplayPipe>(isolate, this);
-  int id = RecordReplayGCRelease::TrackRelease(
-      isolate, std::make_unique<BlobPipeRelease>(pipe));
-  if (id) {
-    pipe->SetId(id);
-    record_replay_pipe_ = std::move(pipe);
-  }
-}
-
 // static
 scoped_refptr<BlobDataHandle> BlobDataHandle::Create() {
   scoped_refptr<BlobDataHandle> handle = base::AdoptRef(new BlobDataHandle());
@@ -415,6 +314,28 @@ scoped_refptr<BlobDataHandle> BlobDataHandle::Create(
       new BlobDataHandle(uuid, type, size, std::move(blob_remote)));
   handle->RecordReplayTrackPipe();
   return handle;
+}
+
+// The destructor leaks the pipe (see there), and this closes it at the GC poll
+// after the recording destroyed the handle. The replay can still have the
+// handle then, held only by objects its GC has yet to finalize, which don't use
+// the pipe. Its value stays the same across the remote's Clone() and ReadAll().
+//
+// Only main thread handles: the destructor can run on any thread, and has to
+// reach an isolate which outlives the handle. A worker's handles keep leaking.
+void BlobDataHandle::RecordReplayTrackPipe() {
+  if (!recordreplay::IsRecordingOrReplaying() || !IsMainThread()) {
+    return;
+  }
+  base::AutoLock locker(blob_remote_lock_);
+  if (!blob_remote_.is_valid()) {
+    return;
+  }
+  MojoHandle pipe = blob_remote_.internal_state()->pipe.get().value();
+  record_replay_isolate_ = v8::Isolate::TryGetCurrent();
+  record_replay_release_id_ = RecordReplayGCRelease::TrackUnowned(
+      record_replay_isolate_,
+      base::BindOnce([](MojoHandle pipe) { MojoClose(pipe); }, pipe));
 }
 
 BlobDataHandle::BlobDataHandle()
@@ -489,23 +410,20 @@ BlobDataHandle::BlobDataHandle(
 }
 
 BlobDataHandle::~BlobDataHandle() {
-  // Whichever holder gets here does so at a point the GC chose, so the locks
-  // are taken outside the recording.
-  if (record_replay_pipe_) {
-    recordreplay::AutoPassThroughEvents pass_through;
-    // No lock on `blob_remote_`: only the release can still reach it, and it
-    // does so under the RecordReplayPipe's lock.
-    if (record_replay_pipe_->OnHandleDestroyed(blob_remote_)) {
-      return;
-    }
-  }
-  // A handle without a release, or whose isolate is gone, leaks its pipe, so
-  // that closing it doesn't depend on when the GC ran.
+  // Which holder releases the last reference depends on when the GC finalizes
+  // the Blobs sharing this handle. Leak the pipe wherever that happens, so
+  // closing it doesn't depend on when the GC ran.
   if (recordreplay::IsRecordingOrReplaying("leak-references",
                                            "BlobDataHandle")) {
+    // Whichever holder gets here does so at a point the GC chose, so the lock
+    // is taken outside the recording.
     recordreplay::AutoPassThroughEvents pass_through;
     base::AutoLock locker(blob_remote_lock_);
     std::ignore = blob_remote_.PassPipe().release();
+    if (record_replay_release_id_) {
+      v8::replayio::NoteReplayGCReleaseCollected(record_replay_isolate_,
+                                                 record_replay_release_id_);
+    }
   }
 }
 
