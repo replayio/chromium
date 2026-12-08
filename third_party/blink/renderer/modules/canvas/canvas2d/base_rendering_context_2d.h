@@ -429,11 +429,8 @@ class MODULES_EXPORT BaseRenderingContext2D
   // GC collects the context, and the recorder, whose draws can hold the last
   // reference to another canvas's GPU image, destroyed at the GC poll instead.
   // Until then the replay keeps the context and canvas alive, and with them
-  // their observers: the providers' context-lost callback, the end-of-task
-  // flush of a context which drew in the task the recording collected it, the
-  // layer's updates while it stays in the tree, and a pending hibernation. A
-  // flush those run can also reach a poll which releases the provider it
-  // draws into, or the canvas's capture copier. A print's saved recording
+  // their observers, such as the providers' context-lost callback, the
+  // end-of-task flush and a pending hibernation. A print's saved recording
   // isn't handed over.
   struct RecordReplayBacking {
     RecordReplayBacking();

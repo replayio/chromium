@@ -319,7 +319,7 @@ bool HTMLCanvasElement::PrepareTransferableResource(
 }
 
 void HTMLCanvasElement::Dispose() {
-  record_replay_resources_.OnCollected(this);
+  record_replay_layer_.OnCollected(this);
   disposing_ = true;
   // It's possible that the placeholder frame has been disposed but its ID still
   // exists. Make sure that it gets unregistered here
@@ -967,45 +967,34 @@ void HTMLCanvasElement::ResetLayer() {
   }
 }
 
-HTMLCanvasElement::RecordReplayResources::RecordReplayResources() = default;
-HTMLCanvasElement::RecordReplayResources::RecordReplayResources(
-    RecordReplayResources&&) = default;
-HTMLCanvasElement::RecordReplayResources&
-HTMLCanvasElement::RecordReplayResources::operator=(RecordReplayResources&&) =
+HTMLCanvasElement::RecordReplayLayer::RecordReplayLayer() = default;
+HTMLCanvasElement::RecordReplayLayer::RecordReplayLayer(
+    RecordReplayLayer&&) = default;
+HTMLCanvasElement::RecordReplayLayer&
+HTMLCanvasElement::RecordReplayLayer::operator=(RecordReplayLayer&&) =
     default;
 
-HTMLCanvasElement::RecordReplayResources::~RecordReplayResources() {
-  if (!layer) {
-    return;
+HTMLCanvasElement::RecordReplayLayer::~RecordReplayLayer() {
+  if (layer) {
+    layer->RemoveFromParent();
+    layer->ClearClient();
   }
-  // Unlike ResetLayer(), this leaves the layer in the tree, as the poll can
-  // run while cc walks the layers, e.g. from a flush in
-  // UpdateAfterPaintEvent(). Blink drops it the next time it rebuilds the
-  // layer list, which no longer paints the collected canvas. In a commit or
-  // while cc paints layers, the texture stays until Blink drops the layer
-  // (see ResetLayer()).
-  if (auto* host = layer->layer_tree_host();
-      host && (host->in_will_commit() || host->in_paint_layer_contents())) {
-    return;
-  }
-  layer->ClearClient();
 }
 
-void HTMLCanvasElement::RecordReplayTrackResourceRelease(v8::Isolate* isolate) {
-  record_replay_resources_.Track(isolate, this);
+void HTMLCanvasElement::RecordReplayTrackLayerRelease(v8::Isolate* isolate) {
+  record_replay_layer_.Track(isolate, this);
 }
 
 // static
-void HTMLCanvasElement::RecordReplayTakeResources(
+void HTMLCanvasElement::RecordReplayTakeLayer(
     HTMLCanvasElement* canvas,
-    RecordReplayResources& taken) {
+    RecordReplayLayer& taken) {
   if (canvas->cc_layer_) {
     // The canvas can be freed before the release runs, and the layer must not
     // call into it meanwhile.
     canvas->cc_layer_->RecordReplayDetachClient();
     taken.layer = std::move(canvas->cc_layer_);
   }
-  taken.copier = std::move(canvas->copier_);
 }
 
 ElementImageDefaultSize* HTMLCanvasElement::getElementImageDefaultSize(

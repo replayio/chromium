@@ -218,7 +218,7 @@ CanvasRenderingContext2D::CanvasRenderingContext2D(
   if (recordreplay::IsRecordingOrReplaying()) {
     v8::Isolate* isolate = canvas->GetDocument().GetAgent().isolate();
     RecordReplayTrackBackingRelease(isolate);
-    canvas->RecordReplayTrackResourceRelease(isolate);
+    canvas->RecordReplayTrackLayerRelease(isolate);
   }
 }
 

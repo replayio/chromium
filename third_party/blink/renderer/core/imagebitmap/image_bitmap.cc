@@ -30,7 +30,6 @@
 #include "third_party/blink/renderer/core/offscreencanvas/offscreen_canvas.h"
 #include "third_party/blink/renderer/core/svg/graphics/svg_image_for_container.h"
 #include "third_party/blink/renderer/platform/bindings/enumeration_base.h"
-#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/graphics/accelerated_static_bitmap_image.h"
 #include "third_party/blink/renderer/platform/graphics/gpu/shared_gpu_context.h"
 #include "third_party/blink/renderer/platform/graphics/graphics_context.h"
@@ -490,9 +489,6 @@ ImageBitmap::ImageBitmap(scoped_refptr<StaticBitmapImage> image) {
 
 scoped_refptr<StaticBitmapImage> ImageBitmap::Transfer() {
   DCHECK(!IsNeutered());
-  // [RecordReplay] When replaying, a context the recording's GC collected
-  // still answers the flush notification below until the GC poll releases it.
-  RecordReplayGCRelease::ForcePoll();
   if (!image_->HasOneRef()) {
     // For it to be safe to transfer a StaticBitmapImage it must not be
     // referenced by any other object on this thread.
