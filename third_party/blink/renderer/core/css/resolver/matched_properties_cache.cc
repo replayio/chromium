@@ -250,8 +250,12 @@ const CachedMatchedProperties::Entry* MatchedPropertiesCache::Find(
     // StyleImageCacheTest.WeakReferenceGC), so if we used regular pointers,
     // we'd need to find some other way of making sure these images do not
     // live forever in the cache.
+    const bool record_replay_track =
+        RecordReplayKeyChanges(*cache_item, key.result_.GetMatchedProperties());
     cache_item->RefreshKey(key.result_.GetMatchedProperties());
-    RecordReplayTrack(key.result_.GetMatchedProperties());
+    if (record_replay_track) {
+      RecordReplayTrack(key.result_.GetMatchedProperties());
+    }
 
     return &entry;
   }
@@ -599,6 +603,26 @@ void MatchedPropertiesCache::RecordReplayTrack(
       record_replay_bindings_->Track(isolate, matched.mixin_parameter_bindings);
     }
   }
+}
+
+// static
+bool MatchedPropertiesCache::RecordReplayKeyChanges(
+    const CachedMatchedProperties& cache_item,
+    const MatchedPropertiesVector& properties) {
+  if (!RecordReplayActive()) {
+    return false;
+  }
+  // The sets the key holds are still tracked: Add() and every hit which
+  // changed them tracked them, and Find() drops a key whose release ran
+  // before it looks up anything.
+  for (const auto [lookup, cached] :
+       std::views::zip(properties, cache_item.matched_properties)) {
+    if (lookup.properties != cached.properties ||
+        lookup.mixin_parameter_bindings != cached.mixin_parameter_bindings) {
+      return true;
+    }
+  }
+  return false;
 }
 
 void MatchedPropertiesCache::RecordReplayDropReleased() {
