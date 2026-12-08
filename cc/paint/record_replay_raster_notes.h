@@ -33,10 +33,10 @@ namespace cc {
 //
 // Limitations: each tile keeps the raster source of its last raster, in both
 // modes, so a raster source no tile shows any more lives until its tiles are
-// rastered again. A replay also copies each decoded image a tile draws for that
-// tile's note, so images drawn across many tiles cost a copy per tile until the
-// note is rastered or replaced. Images inside paint worklet records aren't
-// prefetched, so neither mode draws them.
+// rastered again. A replay also copies each decoded image the notes draw, once
+// for all the notes that draw it, and keeps the copy until the first tile
+// raster after its last note was rastered, replaced or destroyed. Images inside
+// paint worklet records aren't prefetched, so neither mode draws them.
 CC_PAINT_EXPORT bool RecordReplayEventFreeRaster();
 
 // The decoded images and paint worklet records a raster asks for, taken from
