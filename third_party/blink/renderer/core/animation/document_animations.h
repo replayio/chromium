@@ -114,9 +114,7 @@ class CORE_EXPORT DocumentAnimations final
   // Detach animation triggers on the compositor.
   void DetachCompositorTriggers();
 
-  using TimelineSet =
-      RecordReplayWeakSet<AnimationTimeline,
-                          HeapHashSet<WeakMember<AnimationTimeline>>>;
+  using TimelineSet = RecordReplayWeakSet<AnimationTimeline>;
   const TimelineSet& GetTimelinesForTesting() const { return timelines_; }
 
   using TriggerAttachmentMap =
@@ -194,9 +192,7 @@ class CORE_EXPORT DocumentAnimations final
   // While recording or replaying, the GC collecting a trigger leaves it in the
   // set until the GC poll after the recording's GC collected it (see
   // RecordReplayWeakSet), so the loops over it drop those first.
-  RecordReplayWeakSet<AnimationTrigger,
-                      HeapHashSet<WeakMember<AnimationTrigger>>>
-      triggers_;
+  RecordReplayWeakSet<AnimationTrigger> triggers_;
   // Animations which should be attached to triggers after style and layout
   // updates.
   HeapHashSet<WeakMember<CSSAnimation>>

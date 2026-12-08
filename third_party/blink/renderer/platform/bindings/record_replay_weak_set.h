@@ -69,7 +69,7 @@ template <typename T>
 class RecordReplayWeakMembers final
     : public GarbageCollected<RecordReplayWeakMembers<T>> {
  public:
-  void Pin(T* value) { strong_.insert(value); }
+  void Pin(T* value) { strong_.insert(value, ++last_pin_); }
 
   // Lets the GC collect the member, or pins it where the release can't be
   // tracked.
@@ -85,7 +85,7 @@ class RecordReplayWeakMembers final
     if (token) {
       tokens_.Set(value, token);
     } else {
-      strong_.insert(value);
+      strong_.insert(value, ++last_pin_);
     }
   }
 
@@ -152,6 +152,52 @@ class RecordReplayWeakMembers final
   // members, whose poll ran these releases too.
   HeapHashSet<WeakMember<T>> TakePolled() { return std::move(released_); }
 
+  // Puts `copy` in the order its members were tracked, which both sides share,
+  // by their release ids, which V8 hands out in that order. A member pinned
+  // where its release couldn't be tracked has none, and goes in front in the
+  // order it was pinned instead. A member a poll released has neither and
+  // goes first, for the owner to drop.
+  template <typename Copy>
+  void SortByInsertion(Copy& copy) const {
+    if (copy.size() < 2) {
+      return;
+    }
+    // Inline, as this runs for each loop over a set while recording, and the
+    // sets are usually small.
+    Vector<OrderEntry, 16> order;
+    order.reserve(copy.size());
+    bool sorted = true;
+    for (wtf_size_t i = 0; i < copy.size(); i++) {
+      OrderEntry entry{0, 0, i};
+      auto it = tokens_.find(copy[i]);
+      if (it != tokens_.end()) {
+        entry.release_id = it->value->release_id();
+      } else if (auto pinned = strong_.find(copy[i]); pinned != strong_.end()) {
+        entry.pin = pinned->value;
+      }
+      sorted = sorted && (order.empty() || order.back() < entry);
+      order.push_back(entry);
+    }
+    if (sorted) {
+      return;
+    }
+    std::sort(order.begin(), order.end());
+    // Place k takes the member at order[k].index. This follows each cycle of
+    // that permutation, marking the places it fills.
+    for (wtf_size_t i = 0; i < order.size(); i++) {
+      T* first = copy[i];
+      wtf_size_t place = i;
+      while (order[place].index != i) {
+        wtf_size_t from = order[place].index;
+        copy[place] = copy[from];
+        order[place].index = place;
+        place = from;
+      }
+      copy[place] = first;
+      order[place].index = place;
+    }
+  }
+
   void Trace(Visitor* visitor) const {
     visitor->Trace(tokens_);
     visitor->Trace(strong_);
@@ -160,6 +206,17 @@ class RecordReplayWeakMembers final
   }
 
  private:
+  struct OrderEntry {
+    int release_id;
+    int pin;
+    wtf_size_t index;
+
+    bool operator<(const OrderEntry& other) const {
+      return std::tie(release_id, pin, index) <
+             std::tie(other.release_id, other.pin, other.index);
+    }
+  };
+
   // The unlink gets the member weakly: null when recording, and alive when
   // replaying. The recording's GC can collect the owner together with the
   // member, while the replay keeps it alive through that, so this only changes
@@ -209,7 +266,10 @@ class RecordReplayWeakMembers final
 
   // Each entry dies with its member, and its token reports the collection.
   HeapHashMap<WeakMember<T>, Member<RecordReplayGCReleaseToken>> tokens_;
-  HeapHashSet<Member<T>> strong_;
+  // The pinned members, by the order they were pinned in, which both sides
+  // share.
+  HeapHashMap<Member<T>, int> strong_;
+  int last_pin_ = 0;
   HeapHashSet<WeakMember<T>> released_;
   // Each entry dies with its member.
   HeapHashMap<WeakMember<T>, Member<RecordReplayRetainedBase>> retained_;
@@ -220,8 +280,8 @@ class RecordReplayWeakMembers final
   int generation_ = 0;
 };
 
-// A weak set, HeapLinkedHashSet<WeakMember<T>> unless `Set` says otherwise,
-// whose members, while recording or replaying, leave it at the first
+// A weak set, HeapHashSet<WeakMember<T>> unless `Set` says otherwise, whose
+// members, while recording or replaying, leave it at the first
 // RecordReplayLive() or RecordReplayDropReleased() after the recording's GC
 // collected them, instead of whenever a GC does (see RecordReplayWeakMembers).
 // Without recording it is a plain weak set.
@@ -231,9 +291,9 @@ class RecordReplayWeakMembers final
 // RecordReplayLive() visits them in the set's order for a linked set. Any
 // other set's order can differ between the sides, as a GC leaves empty slots
 // for what it collects while the replay erases them at the GC poll, which can
-// also shrink the table. Its copies go by the members' RecordReplayId(), or
-// their pointer ids, instead (see RecordReplayDropReleased()).
-template <typename T, typename Set = HeapLinkedHashSet<WeakMember<T>>>
+// also shrink the table. Its copies go by the order in which the members were
+// inserted instead (see RecordReplayDropReleased()).
+template <typename T, typename Set = HeapHashSet<WeakMember<T>>>
 class RecordReplayWeakSet {
   DISALLOW_NEW();
 
@@ -476,12 +536,14 @@ class RecordReplayWeakSet {
   // then keep the same members in the copy. The copy must be made before this
   // runs the GC poll, so that a member the recording's GC collects while
   // copying is released by this poll. While recording or replaying, a copy of
-  // a set which isn't linked is also sorted by the members' ids, which both
-  // sides give them.
+  // a set which isn't linked is also put in the order the members were
+  // inserted, which both sides share.
   template <typename Vector>
   void RecordReplayDropReleased(Vector& copy) const {
     if constexpr (!kIsLinked) {
-      RecordReplaySortById(copy);
+      if (members_) {
+        members_->SortByInsertion(copy);
+      }
     }
     HeapHashSet<WeakMember<T>> released = TakeReleased();
     if (released.empty()) {
@@ -530,46 +592,6 @@ class RecordReplayWeakSet {
   static std::false_type IsLinked(const void*);
   static constexpr bool kIsLinked =
       decltype(IsLinked(static_cast<Set*>(nullptr)))::value;
-
-  static int RecordReplayOrderId(const T* value) {
-    if constexpr (has_record_replay_id<T>) {
-      return value->RecordReplayId();
-    } else {
-      return recordreplay::PointerId(value);
-    }
-  }
-
-  // Looks up each member's id once. A member without one would take a place
-  // which can differ between the sides.
-  template <typename Copy>
-  static void RecordReplaySortById(Copy& copy) {
-    if (copy.size() < 2 ||
-        !recordreplay::IsRecordingOrReplaying("pointer-ids")) {
-      return;
-    }
-    Vector<std::pair<int, wtf_size_t>> order;
-    order.reserve(copy.size());
-    for (wtf_size_t i = 0; i < copy.size(); i++) {
-      int id = RecordReplayOrderId(copy[i]);
-      CHECK(id > 0 || recordreplay::HasDivergedFromRecording());
-      order.emplace_back(id, i);
-    }
-    std::sort(order.begin(), order.end());
-    // Place k takes the member at order[k].second. This follows each cycle of
-    // that permutation, marking the places it fills.
-    for (wtf_size_t i = 0; i < order.size(); i++) {
-      T* first = copy[i];
-      wtf_size_t place = i;
-      while (order[place].second != i) {
-        wtf_size_t from = order[place].second;
-        copy[place] = copy[from];
-        order[place].second = place;
-        place = from;
-      }
-      copy[place] = first;
-      order[place].second = place;
-    }
-  }
 
   // An owner's custom weak processing removes members the GC collected. Their
   // entries in `members_` go with them, and the GC can't allocate.
@@ -677,7 +699,7 @@ class RecordReplayWeakValues {
 };
 
 // For a set an object which isn't garbage collected holds via a Persistent.
-template <typename T, typename Set = HeapLinkedHashSet<WeakMember<T>>>
+template <typename T, typename Set = HeapHashSet<WeakMember<T>>>
 class GCedRecordReplayWeakSet final
     : public GarbageCollected<GCedRecordReplayWeakSet<T, Set>>,
       public RecordReplayWeakSet<T, Set> {

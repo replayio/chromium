@@ -469,9 +469,7 @@ class CORE_EXPORT HTMLCanvasElement final
   // While recording or replaying, a listener the recording's GC collected
   // leaves at the GC poll on both sides (see RecordReplayWeakSet), so readers
   // drop those first.
-  RecordReplayWeakSet<CanvasDrawListener,
-                      HeapHashSet<WeakMember<CanvasDrawListener>>>
-      listeners_;
+  RecordReplayWeakSet<CanvasDrawListener> listeners_;
 
   Member<CanvasRenderingContext> context_;
   // Used only for WebGL currently.

@@ -18,6 +18,10 @@ namespace blink {
 
 class AbortSignal;
 
+using RecordReplayAbortSignalSet =
+    RecordReplayWeakSet<AbortSignal,
+                        HeapLinkedHashSet<WeakMember<AbortSignal>>>;
+
 // `AbortSignalCompositionManager` maintains the relationships between source
 // and dependent signals for AbortSignal.any() and TaskSignal.any(). The abort
 // and priority components of a signal can be propagated separately and with
@@ -101,7 +105,7 @@ class CORE_EXPORT SourceSignalCompositionManager
   void AddDependentSignal(DependentSignalCompositionManager&);
 
   // Replay: readers iterate with RecordReplayLive().
-  const RecordReplayWeakSet<AbortSignal>& GetDependentSignals() {
+  const RecordReplayAbortSignalSet& GetDependentSignals() {
     return dependent_signals_;
   }
 
@@ -110,7 +114,7 @@ class CORE_EXPORT SourceSignalCompositionManager
   // collects leaves this at the same point on both sides (see
   // RecordReplayWeakSet): the signal a fetch makes from the one it's given is
   // unreachable as soon as the fetch fails.
-  RecordReplayWeakSet<AbortSignal> dependent_signals_;
+  RecordReplayAbortSignalSet dependent_signals_;
 };
 
 // Manages composition for an `AbortSignal` that is dependent on zero or more
@@ -134,7 +138,7 @@ class CORE_EXPORT DependentSignalCompositionManager
   bool IsDependentSignalManager() const override { return true; }
 
   // Replay: readers iterate with RecordReplayLive().
-  const RecordReplayWeakSet<AbortSignal>& GetSourceSignals() {
+  const RecordReplayAbortSignalSet& GetSourceSignals() {
     return source_signals_;
   }
 
@@ -149,7 +153,7 @@ class CORE_EXPORT DependentSignalCompositionManager
 
   // Replay: a source the GC collects leaves this at the same point on both
   // sides (see RecordReplayWeakSet), so that both find it empty at once.
-  RecordReplayWeakSet<AbortSignal> source_signals_;
+  RecordReplayAbortSignalSet source_signals_;
   // Replay: the releases which settle this when a source is collected, keyed
   // by the source (see OnSourceCollected()).
   HeapHashMap<WeakMember<AbortSignal>, Member<RecordReplayGCReleaseToken>>

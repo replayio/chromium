@@ -181,7 +181,8 @@ String SVGElement::title() const {
 template <typename T>
 static void ForSelfAndInstances(SVGElement* element, T callback) {
   callback(element);
-  for (SVGElement* instance : element->InstancesForElement())
+  for (SVGElement* instance :
+       element->InstancesForElement().RecordReplayLive())
     callback(instance);
 }
 
@@ -475,6 +476,7 @@ static HeapVector<Member<SVGElement>> CopyInstances(
   for (SVGElement* instance : instances) {
     copy.push_back(instance);
   }
+  instances.RecordReplayDropReleased(copy);
   return copy;
 }
 
@@ -987,7 +989,7 @@ void SVGElement::InvalidateInstances() {
     return;
 
   // Mark all use elements referencing 'element' for rebuilding
-  for (SVGElement* instance : set) {
+  for (SVGElement* instance : set.RecordReplayLive()) {
     instance->SetCorrespondingElement(nullptr);
 
     if (SVGUseElement* element = instance->GeneratingUseElement()) {
@@ -1006,7 +1008,7 @@ void SVGElement::SetNeedsStyleRecalcForInstances(
   if (set.empty())
     return;
 
-  for (SVGElement* instance : set)
+  for (SVGElement* instance : set.RecordReplayLive())
     instance->SetNeedsStyleRecalc(change_type, reason);
 }
 
