@@ -5,11 +5,12 @@
 #ifndef CC_RASTER_RECORD_REPLAY_GPU_TILES_H_
 #define CC_RASTER_RECORD_REPLAY_GPU_TILES_H_
 
+#include <memory>
+
 #include "base/memory/scoped_refptr.h"
 #include "cc/cc_export.h"
 #include "cc/raster/raster_source.h"
 #include "cc/paint/paint_record.h"
-#include "cc/paint/scroll_offset_map.h"
 #include "gpu/command_buffer/common/mailbox.h"
 #include "ui/gfx/geometry/axis_transform2d.h"
 #include "ui/gfx/geometry/rect.h"
@@ -21,6 +22,7 @@ class SkPixmap;
 namespace cc {
 
 class ImageProvider;
+class RecordReplayRasterNote;
 
 // A renderer recorded with GPU raster (RECORD_REPLAY_GPU_RASTER) rasters its
 // tiles and accelerated canvases in the GPU process, which a replay doesn't
@@ -51,30 +53,23 @@ class ImageProvider;
 // - Folding a canvas's history costs a replay the software raster of what the
 //   canvas drew, whether or not the replay takes screenshots.
 
-// Notes that |mailbox| was rastered from |raster_source|: all of it, or only
-// |playback_rect| on top of what it had when |partial| is set.
+// What a tile was rastered from, for RecordReplaySetRasterNote(), which keeps
+// GPU tiles' notes with event-free raster's (record_replay_raster_notes.h).
+// A tile is always rastered in full, as partial raster is off with GPU raster,
+// so the note of its last raster has all of it.
 //
-// Only the last raster of a tile is kept, and a draw rasters all of the tile
-// from it. cc rasters a tile partially only on top of the tile's previous
-// content (TryAcquireResourceForPartialRaster checks the content ID), and
-// invalidates every rect whose content changed, so the last raster source has
-// what the tile shows everywhere. Images are the exception: a checker-imaged
+// A replay rasters the note with the images it kept from their uploads
+// (RecordReplayCaptureUploadedImage) rather than with event-free raster's
+// prefetched copies: the GPU image decode cache hands a raster transfer cache
+// entries in the GPU process, not images with pixels here. So a checker-imaged
 // image a tile was rastered without, or an animated image's frame, is drawn
-// from what the replay has for the image, which can be newer than what the
-// GPU process drew. RECORD_REPLAY_GPU_TILE_HISTORY, set when recording, keeps
-// every raster since a tile's last full one, and a replay draws the tiles whose
-// last raster rasters differently from that history in magenta.
-CC_EXPORT void RecordReplayNoteGpuTile(
-    const gpu::Mailbox& mailbox,
+// with what the replay has for the image, which can be newer than what the GPU
+// process drew.
+CC_EXPORT std::unique_ptr<RecordReplayRasterNote> RecordReplayGpuTileRasterNote(
     scoped_refptr<RasterSource> raster_source,
     const gfx::Rect& content_rect,
-    const gfx::Rect& playback_rect,
-    bool partial,
     const gfx::AxisTransform2d& raster_transform,
     const RasterSource::PlaybackSettings& settings);
-
-// The shared image is gone.
-CC_EXPORT void RecordReplayForgetGpuTile(const gpu::Mailbox& mailbox);
 
 // An accelerated 2D canvas of |size| rasters what it records into its shared
 // image in the GPU process too, on the main thread. Its history is every
@@ -110,10 +105,10 @@ CC_EXPORT void RecordReplayForgetGpuCanvas(const gpu::Mailbox& mailbox);
 // In an isolated draw when replaying: rasters what |mailbox| was rastered
 // from into |bitmap|, allocated at |size| (a canvas's own size), taking images
 // from |image_provider|, or copies the pixels it was given
-// (RecordReplayNoteGpuPixels). An image drawn from another tile or canvas
-// (drawImage() of an accelerated canvas, say) is rastered the same way. Returns
-// false for a mailbox that is none of those, which includes WebGL and WebGPU
-// canvases and videos decoded on the GPU.
+// (RecordReplayNoteGpuPixels). An image drawn from a canvas (drawImage() of an
+// accelerated canvas, say) is rastered the same way. Returns false for a
+// mailbox that is none of those, which includes WebGL and WebGPU canvases and
+// videos decoded on the GPU.
 CC_EXPORT bool RecordReplayRasterGpuResource(const gpu::Mailbox& mailbox,
                                              const gfx::Size& size,
                                              ImageProvider* image_provider,

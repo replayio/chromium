@@ -4,17 +4,13 @@
 
 #include "cc/raster/record_replay_gpu_tiles.h"
 
-#include <stdlib.h>
-
 #include <algorithm>
-#include <limits>
 #include <map>
 #include <set>
 #include <utility>
 #include <variant>
 #include <vector>
 
-#include "base/compiler_specific.h"
 #include "base/memory/ref_counted.h"
 #include "base/no_destructor.h"
 #include "base/synchronization/lock.h"
@@ -28,6 +24,8 @@
 #include "cc/paint/record_replay_gpu_pixels.h"
 #include "cc/paint/record_replay_image_capture.h"
 #include "cc/paint/record_replay_isolated_draw.h"
+#include "cc/paint/record_replay_raster_notes.h"
+#include "cc/paint/scroll_offset_map.h"
 #include "third_party/skia/include/core/SkBitmap.h"
 #include "third_party/skia/include/core/SkCanvas.h"
 #include "third_party/skia/include/core/SkImage.h"
@@ -36,29 +34,6 @@
 namespace cc {
 
 namespace {
-
-struct TileRaster {
-  scoped_refptr<RasterSource> raster_source;
-  gfx::Rect content_rect;
-  gfx::Rect playback_rect;
-  gfx::AxisTransform2d raster_transform;
-  bool use_lcd_text;
-  ScrollOffsetMap raster_inducing_scroll_offsets;
-};
-
-struct TileNotes {
-  TileRaster last;
-  // With RECORD_REPLAY_GPU_TILE_HISTORY only: every raster since the last full
-  // one.
-  std::vector<TileRaster> history;
-};
-
-bool KeepingTileHistory() {
-  // The recording's environment is what a replay reads, so both keep the same
-  // notes.
-  static const bool keeping = !!getenv("RECORD_REPLAY_GPU_TILE_HISTORY");
-  return keeping;
-}
 
 // Pixels written to a canvas as they are (putImageData). Only a replay copies
 // them, but the entry is noted in both, so that the records around it are
@@ -82,7 +57,7 @@ class CanvasNode : public base::RefCountedThreadSafe<CanvasNode> {
              size_t cost)
       : prev(std::move(prev)), entry(std::move(entry)), size(size), cost(cost) {}
 
-  // These are guarded by the lock in Tiles.
+  // These are guarded by the lock in Canvases.
   scoped_refptr<CanvasNode> prev;
   CanvasEntry entry;
   gfx::Size size;
@@ -158,20 +133,20 @@ size_t RecordCost(const PaintRecord& record) {
   return cost;
 }
 
-struct Tiles {
-  // Taken by the compositor thread for tiles, the main thread for canvases,
-  // and the threads that release notes, when recording and when replaying.
-  // What only a replay does with the notes (folding a canvas's history,
-  // drawing) is done in isolated draws with it held, so that the lock also
-  // serializes those rasters, and it isn't ordered.
+struct Canvases {
+  // Taken by the main thread for canvases and the threads that release notes,
+  // when recording and when replaying. What only a replay does with the notes
+  // (folding a canvas's history, drawing) is done in isolated draws with it
+  // held, so that the lock also serializes those rasters, and it isn't
+  // ordered. A draw of a GPU tile holds it around the raster notes' lock, as
+  // the tile can draw canvases.
   base::Lock lock;
-  std::map<gpu::Mailbox, TileNotes> tiles GUARDED_BY(lock);
   std::map<gpu::Mailbox, scoped_refptr<CanvasNode>> canvases GUARDED_BY(lock);
 };
 
-Tiles& GetTiles() {
-  static base::NoDestructor<Tiles> tiles;
-  return *tiles;
+Canvases& GetCanvases() {
+  static base::NoDestructor<Canvases> canvases;
+  return *canvases;
 }
 
 bool RasterResourceLocked(const gpu::Mailbox& mailbox,
@@ -180,9 +155,9 @@ bool RasterResourceLocked(const gpu::Mailbox& mailbox,
                           int depth,
                           SkBitmap* bitmap);
 
-// Draws the images that are other tiles' or canvases' shared images (a canvas
-// drawn into another, say) from their notes, and takes other images from
-// |images|.
+// Draws the images that are canvases' shared images (a canvas drawn into
+// another, say) from their notes, and takes other images from |images|. A
+// tile's shared image is never an image a record draws.
 class ResolvingImageProvider : public ImageProvider {
  public:
   ResolvingImageProvider(ImageProvider* images, int depth)
@@ -231,62 +206,6 @@ class UploadedImageProvider : public ImageProvider {
     return RecordReplayUploadedImageContent(draw_image);
   }
 };
-
-void RasterTile(const TileRaster& raster,
-                const gfx::Rect& playback_rect,
-                ImageProvider* image_provider,
-                SkCanvas* canvas) {
-  RasterSource::PlaybackSettings settings;
-  settings.use_lcd_text = raster.use_lcd_text;
-  settings.image_provider = image_provider;
-  settings.raster_inducing_scroll_offsets =
-      &raster.raster_inducing_scroll_offsets;
-  raster.raster_source->PlaybackToCanvas(
-      canvas,
-      raster.raster_source->GetContentSize(raster.raster_transform.scale()),
-      raster.content_rect, playback_rect, raster.raster_transform, settings);
-}
-
-bool SamePixels(const SkBitmap& a, const SkBitmap& b) {
-  if (a.info() != b.info()) {
-    return false;
-  }
-  const size_t row_bytes = a.info().minRowBytes();
-  for (int y = 0; y < a.height(); y++) {
-    if (UNSAFE_BUFFERS(memcmp(a.getAddr(0, y), b.getAddr(0, y), row_bytes))) {
-      return false;
-    }
-  }
-  return true;
-}
-
-bool RasterTileLocked(const TileNotes& notes,
-                      const gfx::Size& size,
-                      ImageProvider* image_provider,
-                      SkBitmap* bitmap) {
-  if (!bitmap->tryAllocN32Pixels(size.width(), size.height())) {
-    return false;
-  }
-  bitmap->eraseColor(SK_ColorTRANSPARENT);
-  SkCanvas canvas(*bitmap);
-  RasterTile(notes.last, notes.last.content_rect, image_provider, &canvas);
-  if (notes.history.empty()) {
-    return true;
-  }
-  SkBitmap history;
-  if (!history.tryAllocN32Pixels(size.width(), size.height())) {
-    return true;
-  }
-  history.eraseColor(SK_ColorTRANSPARENT);
-  SkCanvas history_canvas(history);
-  for (const TileRaster& raster : notes.history) {
-    RasterTile(raster, raster.playback_rect, image_provider, &history_canvas);
-  }
-  if (!SamePixels(*bitmap, history)) {
-    bitmap->eraseColor(SK_ColorMAGENTA);
-  }
-  return true;
-}
 
 void ApplyCanvasEntry(const CanvasEntry& entry,
                       SkCanvas* canvas,
@@ -366,15 +285,10 @@ bool RasterResourceLocked(const gpu::Mailbox& mailbox,
                           ImageProvider* image_provider,
                           int depth,
                           SkBitmap* bitmap) {
-  Tiles& tiles = GetTiles();
-  tiles.lock.AssertAcquired();
-  auto tile = tiles.tiles.find(mailbox);
-  if (tile != tiles.tiles.end()) {
-    ResolvingImageProvider resolving(image_provider, depth);
-    return RasterTileLocked(tile->second, size, &resolving, bitmap);
-  }
-  auto canvas = tiles.canvases.find(mailbox);
-  if (canvas != tiles.canvases.end()) {
+  Canvases& canvases = GetCanvases();
+  canvases.lock.AssertAcquired();
+  auto canvas = canvases.canvases.find(mailbox);
+  if (canvas != canvases.canvases.end()) {
     return RasterCanvasLocked(canvas->second.get(), image_provider, depth,
                               bitmap);
   }
@@ -420,23 +334,16 @@ void AddImageKeys(const PaintOpBuffer& buffer,
 // RecordReplayLiveImagesCollector: in the isolated draw of an image capture.
 // It only reads the notes.
 void CollectLiveImages(std::set<RecordReplayImageKey>* keys) {
-  Tiles& tiles = GetTiles();
-  base::AutoLock lock(tiles.lock);
   std::set<const PaintOpBuffer*> buffers;
-  auto add_tile = [&](const TileRaster& raster) {
-    if (const DisplayItemList* list =
-            raster.raster_source->GetDisplayItemList().get()) {
-      AddImageKeys(list->paint_op_buffer(), &buffers, keys);
-    }
-  };
-  for (const auto& [mailbox, notes] : tiles.tiles) {
-    add_tile(notes.last);
-    for (const TileRaster& raster : notes.history) {
-      add_tile(raster);
-    }
-  }
+  // The raster notes' lock is released before the canvases' is taken, which a
+  // draw takes first.
+  RecordReplayForEachGpuDisplayItemList([&](const DisplayItemList& list) {
+    AddImageKeys(list.paint_op_buffer(), &buffers, keys);
+  });
+  Canvases& canvases = GetCanvases();
+  base::AutoLock lock(canvases.lock);
   std::set<const CanvasNode*> nodes;
-  for (const auto& [mailbox, head] : tiles.canvases) {
+  for (const auto& [mailbox, head] : canvases.canvases) {
     for (const CanvasNode* node = head.get();
          node && !node->folded && nodes.insert(node).second;
          node = node->prev.get()) {
@@ -446,6 +353,47 @@ void CollectLiveImages(std::set<RecordReplayImageKey>* keys) {
     }
   }
 }
+
+// What a GPU tile was rastered from. Both modes keep it, so the raster
+// source is released at the same points.
+class GpuTileRasterNote : public RecordReplayRasterNote {
+ public:
+  GpuTileRasterNote(scoped_refptr<RasterSource> raster_source,
+                    const gfx::Rect& content_rect,
+                    const gfx::AxisTransform2d& raster_transform,
+                    const RasterSource::PlaybackSettings& settings)
+      : raster_source_(std::move(raster_source)),
+        content_rect_(content_rect),
+        raster_transform_(raster_transform),
+        use_lcd_text_(settings.use_lcd_text) {
+    if (settings.raster_inducing_scroll_offsets) {
+      scroll_offsets_ = *settings.raster_inducing_scroll_offsets;
+    }
+  }
+
+  bool RasterIntoBitmap(ImageProvider* images, SkBitmap* bitmap) override {
+    RasterSource::PlaybackSettings settings;
+    settings.use_lcd_text = use_lcd_text_;
+    settings.image_provider = images;
+    settings.raster_inducing_scroll_offsets = &scroll_offsets_;
+    SkCanvas canvas(*bitmap);
+    raster_source_->PlaybackToCanvas(
+        &canvas, raster_source_->GetContentSize(raster_transform_.scale()),
+        content_rect_, content_rect_, raster_transform_, settings);
+    return true;
+  }
+
+  const DisplayItemList* GpuDisplayItemList() const override {
+    return raster_source_->GetDisplayItemList().get();
+  }
+
+ private:
+  scoped_refptr<RasterSource> raster_source_;
+  gfx::Rect content_rect_;
+  gfx::AxisTransform2d raster_transform_;
+  bool use_lcd_text_;
+  ScrollOffsetMap scroll_offsets_;
+};
 
 void NoteGpuCanvasEntry(const gpu::Mailbox& mailbox,
                         CanvasEntry entry,
@@ -460,9 +408,9 @@ void NoteGpuCanvasEntry(const gpu::Mailbox& mailbox,
   scoped_refptr<CanvasNode> folded;
   CanvasEntry folded_entry;
   {
-    Tiles& tiles = GetTiles();
-    base::AutoLock lock(tiles.lock);
-    scoped_refptr<CanvasNode>& head = tiles.canvases[mailbox];
+    Canvases& canvases = GetCanvases();
+    base::AutoLock lock(canvases.lock);
+    scoped_refptr<CanvasNode>& head = canvases.canvases[mailbox];
     scoped_refptr<CanvasNode> prev = clear ? nullptr : head;
     if (prev && prev->cost > 0 &&
         prev->cost + cost > CanvasHistoryBudget(size)) {
@@ -491,52 +439,16 @@ void NoteGpuCanvasEntry(const gpu::Mailbox& mailbox,
 
 }  // namespace
 
-void RecordReplayNoteGpuTile(const gpu::Mailbox& mailbox,
-                             scoped_refptr<RasterSource> raster_source,
-                             const gfx::Rect& content_rect,
-                             const gfx::Rect& playback_rect,
-                             bool partial,
-                             const gfx::AxisTransform2d& raster_transform,
-                             const RasterSource::PlaybackSettings& settings) {
+std::unique_ptr<RecordReplayRasterNote> RecordReplayGpuTileRasterNote(
+    scoped_refptr<RasterSource> raster_source,
+    const gfx::Rect& content_rect,
+    const gfx::AxisTransform2d& raster_transform,
+    const RasterSource::PlaybackSettings& settings) {
   if (RecordReplayKeepingGpuPixels()) {
     RecordReplaySetLiveImagesCollector(&CollectLiveImages);
   }
-  TileRaster raster{std::move(raster_source),
-                    content_rect,
-                    playback_rect,
-                    raster_transform,
-                    settings.use_lcd_text,
-                    settings.raster_inducing_scroll_offsets
-                        ? *settings.raster_inducing_scroll_offsets
-                        : ScrollOffsetMap()};
-  // The rasters replaced here are released after the lock is, as their
-  // destructors can run arbitrary cleanup.
-  TileRaster replaced;
-  std::vector<TileRaster> replaced_history;
-  Tiles& tiles = GetTiles();
-  base::AutoLock lock(tiles.lock);
-  TileNotes& notes = tiles.tiles[mailbox];
-  if (KeepingTileHistory()) {
-    if (!partial) {
-      replaced_history = std::move(notes.history);
-      notes.history.clear();
-    }
-    notes.history.push_back(raster);
-  }
-  replaced = std::move(notes.last);
-  notes.last = std::move(raster);
-}
-
-void RecordReplayForgetGpuTile(const gpu::Mailbox& mailbox) {
-  TileNotes forgotten;
-  Tiles& tiles = GetTiles();
-  base::AutoLock lock(tiles.lock);
-  auto it = tiles.tiles.find(mailbox);
-  if (it == tiles.tiles.end()) {
-    return;
-  }
-  forgotten = std::move(it->second);
-  tiles.tiles.erase(it);
+  return std::make_unique<GpuTileRasterNote>(
+      std::move(raster_source), content_rect, raster_transform, settings);
 }
 
 void RecordReplayNoteGpuCanvasRecord(const gpu::Mailbox& mailbox,
@@ -566,17 +478,17 @@ void RecordReplayCopyGpuCanvas(const gpu::Mailbox& from,
                                const gpu::Mailbox& to) {
   scoped_refptr<CanvasNode> replaced;
   {
-    Tiles& tiles = GetTiles();
-    base::AutoLock lock(tiles.lock);
-    auto it = tiles.canvases.find(from);
+    Canvases& canvases = GetCanvases();
+    base::AutoLock lock(canvases.lock);
+    auto it = canvases.canvases.find(from);
     scoped_refptr<CanvasNode> copy =
-        it == tiles.canvases.end() ? nullptr : it->second;
+        it == canvases.canvases.end() ? nullptr : it->second;
     if (copy) {
-      replaced = std::exchange(tiles.canvases[to], std::move(copy));
-    } else if (auto old = tiles.canvases.find(to);
-               old != tiles.canvases.end()) {
+      replaced = std::exchange(canvases.canvases[to], std::move(copy));
+    } else if (auto old = canvases.canvases.find(to);
+               old != canvases.canvases.end()) {
       replaced = std::move(old->second);
-      tiles.canvases.erase(old);
+      canvases.canvases.erase(old);
     }
   }
   ReleaseChain(std::move(replaced));
@@ -585,14 +497,14 @@ void RecordReplayCopyGpuCanvas(const gpu::Mailbox& from,
 void RecordReplayForgetGpuCanvas(const gpu::Mailbox& mailbox) {
   scoped_refptr<CanvasNode> forgotten;
   {
-    Tiles& tiles = GetTiles();
-    base::AutoLock lock(tiles.lock);
-    auto it = tiles.canvases.find(mailbox);
-    if (it == tiles.canvases.end()) {
+    Canvases& canvases = GetCanvases();
+    base::AutoLock lock(canvases.lock);
+    auto it = canvases.canvases.find(mailbox);
+    if (it == canvases.canvases.end()) {
       return;
     }
     forgotten = std::move(it->second);
-    tiles.canvases.erase(it);
+    canvases.canvases.erase(it);
   }
   ReleaseChain(std::move(forgotten));
 }
@@ -601,8 +513,20 @@ bool RecordReplayRasterGpuResource(const gpu::Mailbox& mailbox,
                                    const gfx::Size& size,
                                    ImageProvider* image_provider,
                                    SkBitmap* bitmap) {
-  Tiles& tiles = GetTiles();
-  base::AutoLock lock(tiles.lock);
+  Canvases& canvases = GetCanvases();
+  base::AutoLock lock(canvases.lock);
+  auto canvas = canvases.canvases.find(mailbox);
+  if (canvas == canvases.canvases.end()) {
+    if (!bitmap->tryAllocN32Pixels(size.width(), size.height())) {
+      return false;
+    }
+    bitmap->eraseColor(SK_ColorTRANSPARENT);
+    ResolvingImageProvider resolving(image_provider, /*depth=*/0);
+    if (RecordReplayRasterNoteIntoBitmap(mailbox, &resolving, bitmap)) {
+      return true;
+    }
+    bitmap->reset();
+  }
   return RasterResourceLocked(mailbox, size, image_provider, /*depth=*/0,
                               bitmap);
 }

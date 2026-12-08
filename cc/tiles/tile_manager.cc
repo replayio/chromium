@@ -35,6 +35,7 @@
 #include "cc/base/histograms.h"
 #include "cc/layers/picture_layer_impl.h"
 #include "cc/paint/display_item_list.h"
+#include "cc/paint/record_replay_raster_notes.h"
 #include "cc/raster/paint_worklet_image_provider.h"
 #include "cc/raster/playback_image_provider.h"
 #include "cc/raster/raster_buffer.h"
@@ -183,12 +184,6 @@ class RasterTaskImpl : public TileTask {
                                          state().IsCanceled());
   }
 
-  // Whether the tile is rastered on top of the content its resource has, only
-  // where it was invalidated.
-  void set_record_replay_partial_raster(bool partial) {
-    record_replay_partial_raster_ = partial;
-  }
-
  protected:
   ~RasterTaskImpl() override {
     DCHECK(origin_thread_checker_.CalledOnValidThread());
@@ -198,23 +193,22 @@ class RasterTaskImpl : public TileTask {
 
  private:
   // [RecordReplay] A replay has no pixels for a tile rastered in the GPU
-  // process, so what it was rastered from is kept for a replay's draw.
+  // process, so what it was rastered from is kept for a replay's draw. The
+  // note it replaces is released here, on the compositor thread, in both
+  // modes.
   void RecordReplayNoteGpuTile() {
     ResourcePool::Backing* backing = resource_.backing();
-    if (!backing || !backing->shared_image()) {
+    // A software tile's pixels are in this process, and event-free raster
+    // keeps its note.
+    if (!backing || !backing->shared_image() ||
+        backing->shared_image()->is_software()) {
       return;
     }
-    gfx::Rect playback_rect = content_rect_;
-    if (record_replay_partial_raster_) {
-      playback_rect.Intersect(invalid_content_rect_);
-    }
-    cc::RecordReplayNoteGpuTile(backing->shared_image()->mailbox(),
-                                raster_source_, content_rect_, playback_rect,
-                                record_replay_partial_raster_,
-                                raster_transform_, playback_settings_);
+    RecordReplaySetRasterNote(
+        backing->shared_image()->mailbox(),
+        RecordReplayGpuTileRasterNote(raster_source_, content_rect_,
+                                      raster_transform_, playback_settings_));
   }
-
-  bool record_replay_partial_raster_ = false;
 
   base::ThreadChecker origin_thread_checker_;
 
@@ -1661,15 +1655,13 @@ scoped_refptr<TileTask> TileManager::CreateRasterTask(
   DispatchingImageProvider dispatching_image_provider(
       std::move(image_provider), std::move(paint_worklet_image_provider));
 
-  auto raster_task = base::MakeRefCounted<RasterTaskImpl>(
+  return base::MakeRefCounted<RasterTaskImpl>(
       this, tile, std::move(resource), prioritized_tile.raster_source(),
       playback_settings, prioritized_tile.priority().resolution,
       invalidated_rect, prepare_tiles_count_, std::move(raster_buffer),
       &decode_tasks, use_gpu_rasterization_,
       std::move(dispatching_image_provider), active_url_,
       prioritized_tile.GetRasterInducingScrollOffsets());
-  raster_task->set_record_replay_partial_raster(partial_tile_decode);
-  return raster_task;
 }
 
 void TileManager::InsertNodeForDecodeTask(TileTask* task,
@@ -2158,6 +2150,13 @@ TileManager::ScheduledTasksStateAsValue() const {
 }
 
 bool TileManager::UsePartialRaster(int msaa_sample_count) const {
+  // [RecordReplay] A replay draws a tile that the GPU process has the pixels
+  // of from the note of its last raster alone
+  // (cc/raster/record_replay_gpu_tiles.h), so that raster has to be of all of
+  // the tile.
+  if (recordreplay::IsRecordingOrReplayingWithGpuRaster()) {
+    return false;
+  }
   // Partial raster doesn't support MSAA, as the MSAA resolve is unaware of clip
   // rects.
   // TODO(crbug.com/40477214): See if we can work around this limitation.
