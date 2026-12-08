@@ -6,6 +6,7 @@
 #define THIRD_PARTY_BLINK_RENDERER_PLATFORM_BINDINGS_RECORD_REPLAY_GC_RELEASE_H_
 
 #include "base/functional/callback.h"
+#include "base/functional/function_ref.h"
 #include "base/memory/raw_ptr.h"
 #include "base/record_replay.h"
 #include "third_party/blink/renderer/platform/bindings/v8_per_isolate_data.h"
@@ -63,14 +64,34 @@ class PLATFORM_EXPORT RecordReplayGCRelease final
     return TrackPhase(isolate, object, base::OnceClosure(), std::move(release));
   }
 
-  // Like Track(), for a release which removes the object from a weak
-  // collection when replaying, before the poll runs any release.
-  template <typename T>
-  static int TrackUnlink(v8::Isolate* isolate,
-                         T* object,
-                         base::OnceClosure unlink) {
-    return TrackPhase(isolate, object, std::move(unlink), base::OnceClosure());
-  }
+  // A release with state of its own instead of callbacks, for an owner which
+  // tracks many objects. When replaying it keeps its object alive itself, until
+  // DropKeepAlive() or its deletion.
+  class PLATFORM_EXPORT Release : public v8::replayio::ReplayGCRelease {
+   public:
+    ~Release() override;
+
+    int id() const { return id_; }
+
+   protected:
+    // Releases can allocate on Blink's heap, which must not start a GC. They
+    // don't allocate on V8's.
+    static void RunWithoutGC(base::FunctionRef<void()> callable);
+
+   private:
+    friend class RecordReplayGCRelease;
+
+    // See RecordReplayGCRelease::DropKeepAlive().
+    virtual void DropKeepAlive() = 0;
+
+    // Set when replaying, so that the release can be found by its id.
+    WeakPersistent<RecordReplayGCRelease> owner_;
+    int id_ = 0;
+  };
+
+  // Like Track(), for a Release.
+  static int TrackRelease(v8::Isolate* isolate,
+                          std::unique_ptr<Release> release);
 
   // Like Track(), for a release which also removes the object from a weak
   // collection when replaying: `unlink` runs before the poll runs any release,
@@ -113,8 +134,14 @@ class PLATFORM_EXPORT RecordReplayGCRelease final
   // Returns whether the release runs at the GC poll instead.
   static bool OnCollected(int id);
 
-  // Drops the release of an object which no longer needs it.
-  static void Untrack(int id);
+  // Drops the release of an object which no longer needs it. Returns false
+  // where V8 keeps the id until a GC poll names it, which then has to be noted
+  // as OnCollected() does.
+  static bool Untrack(int id);
+
+  // Whether Untrack() removes the id. Elsewhere V8 deletes only the release,
+  // so neither its unlink nor its release runs.
+  static bool CanUntrack();
 
   // Lets the replay's GC collect the object before its release runs, for a
   // release which no longer needs it alive. Unlike Untrack(), this keeps the
@@ -135,9 +162,6 @@ class PLATFORM_EXPORT RecordReplayGCRelease final
   // V8PerIsolateData::UserData:
   void WillBeDestroyed() override;
 
-  // The replay's keep-alives of the releases V8 keeps, by release id.
-  HashMap<int, base::OnceClosure*>& keep_alives() { return keep_alives_; }
-
  private:
   template <typename T>
   static int TrackPhase(v8::Isolate* isolate,
@@ -151,25 +175,27 @@ class PLATFORM_EXPORT RecordReplayGCRelease final
     if (recordreplay::IsReplaying()) {
       keep_alive = blink::BindOnce([](T*) {}, WrapPersistent(object));
     }
-    return TrackRelease(isolate, std::move(unlink), std::move(release),
-                        std::move(keep_alive));
+    return TrackClosures(isolate, std::move(unlink), std::move(release),
+                         std::move(keep_alive));
   }
 
-  static int TrackRelease(v8::Isolate* isolate,
-                          base::OnceClosure unlink,
-                          base::OnceClosure release,
-                          base::OnceClosure keep_alive);
+  static int TrackClosures(v8::Isolate* isolate,
+                           base::OnceClosure unlink,
+                           base::OnceClosure release,
+                           base::OnceClosure keep_alive);
 
   const raw_ptr<v8::Isolate> isolate_;
-  HashMap<int, base::OnceClosure*> keep_alives_;
+  // When replaying, the releases V8 keeps, by id, for DropKeepAlive(). The
+  // recording has this object too, for WillBeDestroyed().
+  HashMap<int, Release*> releases_;
 };
 
 // Tracks an object whose class has no pre-finalizer or weak callback to call
 // OnCollected() from, such as an observer in another class's weak list. Store
 // the token as the value of an entry keyed weakly by the object, so it is
 // collected together with the object and its pre-finalizer notes that. Its
-// release removes the object from that list, so it runs as an unlink (see
-// TrackUnlink()), unless TrackRelease() tracked it.
+// release removes the object from that list, so it runs before the poll runs
+// any release (see TrackUnlinkAndRelease()), unless TrackRelease() tracked it.
 class PLATFORM_EXPORT RecordReplayGCReleaseToken final
     : public GarbageCollected<RecordReplayGCReleaseToken> {
   USING_PRE_FINALIZER(RecordReplayGCReleaseToken, Dispose);
@@ -208,16 +234,18 @@ class PLATFORM_EXPORT RecordReplayGCReleaseToken final
 
   // Drops the release, and with it the replay's reference to the object, for
   // an object which no longer needs it. Where events are unavailable V8 keeps
-  // the id, which the poll after the object's collection then forgets.
-  void Untrack() { RecordReplayGCRelease::Untrack(release_id_); }
+  // the id, which the poll after the token's collection then forgets.
+  void Untrack() {
+    if (RecordReplayGCRelease::Untrack(release_id_)) {
+      release_id_ = 0;
+    }
+  }
 
   // See RecordReplayGCRelease::DropKeepAlive().
   void DropKeepAlive() { RecordReplayGCRelease::DropKeepAlive(release_id_); }
 
   void Dispose() { RecordReplayGCRelease::OnCollected(release_id_); }
   void Trace(Visitor*) const {}
-
-  int release_id() const { return release_id_; }
 
  private:
   template <typename T>

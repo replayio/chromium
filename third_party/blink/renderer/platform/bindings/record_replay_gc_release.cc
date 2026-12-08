@@ -16,61 +16,55 @@ namespace {
 constexpr V8PerIsolateData::UserData::Key kKey =
     V8PerIsolateData::UserData::Key::kRecordReplayGCRelease;
 
-class Release final : public v8::replayio::ReplayGCRelease {
+// A release made of callbacks, for Track() and its variants.
+class ClosureRelease final : public RecordReplayGCRelease::Release {
  public:
-  Release(base::OnceClosure unlink,
-          base::OnceClosure release,
-          base::OnceClosure keep_alive)
+  ClosureRelease(base::OnceClosure unlink,
+                 base::OnceClosure release,
+                 base::OnceClosure keep_alive)
       : unlink_(std::move(unlink)),
         release_(std::move(release)),
         keep_alive_(std::move(keep_alive)) {}
 
-  ~Release() override {
-    if (owner_) {
-      owner_->keep_alives().erase(id_);
-    }
-  }
-
-  // Lets RecordReplayGCRelease::DropKeepAlive() find the keep-alive.
-  void Register(RecordReplayGCRelease* owner, int id) {
-    if (keep_alive_) {
-      owner_ = owner;
-      id_ = id;
-      owner->keep_alives().Set(id, &keep_alive_);
-    }
-  }
-
-  void Unlink() override { RunWithoutGC(std::move(unlink_)); }
-  void Run() override { RunWithoutGC(std::move(release_)); }
+  void Unlink() override { RunClosure(unlink_); }
+  void Run() override { RunClosure(release_); }
 
  private:
-  // Releases can allocate on Blink's heap, which must not start a GC. They
-  // don't allocate on V8's.
-  static void RunWithoutGC(base::OnceClosure closure) {
+  static void RunClosure(base::OnceClosure& closure) {
     if (closure) {
-      ThreadState::GCForbiddenScope gc_forbidden(ThreadState::Current());
-      std::move(closure).Run();
+      RunWithoutGC([&] { std::move(closure).Run(); });
     }
   }
+
+  void DropKeepAlive() override { keep_alive_.Reset(); }
 
   base::OnceClosure unlink_;
   base::OnceClosure release_;
   // When replaying: keeps the object alive until this is deleted.
   base::OnceClosure keep_alive_;
-  WeakPersistent<RecordReplayGCRelease> owner_;
-  int id_ = 0;
 };
 
 }  // namespace
+
+RecordReplayGCRelease::Release::~Release() {
+  if (owner_) {
+    owner_->releases_.erase(id_);
+  }
+}
+
+// static
+void RecordReplayGCRelease::Release::RunWithoutGC(
+    base::FunctionRef<void()> callable) {
+  ThreadState::GCForbiddenScope gc_forbidden(ThreadState::Current());
+  callable();
+}
 
 RecordReplayGCRelease::RecordReplayGCRelease(v8::Isolate* isolate)
     : isolate_(isolate) {}
 
 // static
 int RecordReplayGCRelease::TrackRelease(v8::Isolate* isolate,
-                                        base::OnceClosure unlink,
-                                        base::OnceClosure release,
-                                        base::OnceClosure keep_alive) {
+                                        std::unique_ptr<Release> release) {
   if (!isolate) {
     return 0;
   }
@@ -78,22 +72,35 @@ int RecordReplayGCRelease::TrackRelease(v8::Isolate* isolate,
   if (!data) {
     return 0;
   }
-  auto owned = std::make_unique<Release>(std::move(unlink), std::move(release),
-                                         std::move(keep_alive));
-  Release* tracked = owned.get();
-  int id = v8::replayio::TrackReplayGCRelease(isolate, std::move(owned),
+  Release* tracked = release.get();
+  int id = v8::replayio::TrackReplayGCRelease(isolate, std::move(release),
                                               "RecordReplayGCRelease");
   // V8 deleted the release when it returned no id.
   if (!id) {
     return 0;
   }
+  tracked->id_ = id;
+  // On both sides, so that both clear V8's releases at the same teardown.
   auto* owner = static_cast<RecordReplayGCRelease*>(data->GetUserData(kKey));
   if (!owner) {
     owner = MakeGarbageCollected<RecordReplayGCRelease>(isolate);
     data->SetUserData(kKey, owner);
   }
-  tracked->Register(owner, id);
+  if (recordreplay::IsReplaying()) {
+    tracked->owner_ = owner;
+    owner->releases_.Set(id, tracked);
+  }
   return id;
+}
+
+// static
+int RecordReplayGCRelease::TrackClosures(v8::Isolate* isolate,
+                                         base::OnceClosure unlink,
+                                         base::OnceClosure release,
+                                         base::OnceClosure keep_alive) {
+  return TrackRelease(isolate, std::make_unique<ClosureRelease>(
+                                   std::move(unlink), std::move(release),
+                                   std::move(keep_alive)));
 }
 
 // static
@@ -108,27 +115,42 @@ bool RecordReplayGCRelease::OnCollected(int id) {
 }
 
 // static
-void RecordReplayGCRelease::Untrack(int id) {
-  if (v8::Isolate* isolate = v8::Isolate::TryGetCurrent()) {
-    v8::replayio::UntrackReplayGCRelease(isolate, id);
+bool RecordReplayGCRelease::Untrack(int id) {
+  v8::Isolate* isolate = v8::Isolate::TryGetCurrent();
+  if (!id || !isolate) {
+    return true;
   }
+  v8::replayio::UntrackReplayGCRelease(isolate, id);
+  return CanUntrack();
+}
+
+// static
+bool RecordReplayGCRelease::CanUntrack() {
+  // UntrackReplayGCRelease() removes the id only at a point which replays.
+  return !recordreplay::AreEventsDisallowed() &&
+         !recordreplay::AreEventsPassedThrough() &&
+         !recordreplay::HasDivergedFromRecording();
 }
 
 // static
 void RecordReplayGCRelease::DropKeepAlive(int id) {
+  if (!id || !recordreplay::IsReplaying()) {
+    return;
+  }
   v8::Isolate* isolate = v8::Isolate::TryGetCurrent();
   V8PerIsolateData* data = isolate ? V8PerIsolateData::From(isolate) : nullptr;
   auto* owner =
       data ? static_cast<RecordReplayGCRelease*>(data->GetUserData(kKey))
            : nullptr;
-  if (!id || !owner) {
+  if (!owner) {
     return;
   }
-  auto it = owner->keep_alives_.find(id);
-  if (it != owner->keep_alives_.end()) {
-    base::OnceClosure* keep_alive = it->value;
-    owner->keep_alives_.erase(it);
-    keep_alive->Reset();
+  auto it = owner->releases_.find(id);
+  if (it != owner->releases_.end()) {
+    Release* release = it->value;
+    owner->releases_.erase(it);
+    release->owner_ = nullptr;
+    release->DropKeepAlive();
   }
 }
 
