@@ -201,6 +201,8 @@ class CORE_EXPORT MatchedPropertiesCache {
   // collector. Until then it keeps its style alive.
   static bool RecordReplayActive();
   void RecordReplayTrack(const MatchedPropertiesVector&);
+  static bool RecordReplayKeyChanges(const CachedMatchedProperties&,
+                                     const MatchedPropertiesVector&);
   void RecordReplayDropReleased();
   void RecordReplayPrune();
 
