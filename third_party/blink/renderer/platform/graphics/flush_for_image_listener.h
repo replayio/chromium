@@ -7,7 +7,6 @@
 
 #include "base/observer_list.h"
 #include "cc/paint/paint_image.h"
-#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/platform_export.h"
 #include "third_party/blink/renderer/platform/wtf/std_lib_extras.h"
 #include "third_party/blink/renderer/platform/wtf/thread_specific.h"
@@ -40,9 +39,6 @@ class PLATFORM_EXPORT FlushForImageListener {
   }
 
   void NotifyFlushForImage(cc::PaintImage::ContentId content_id) {
-    // [RecordReplay] A context the recording's GC collected is still an
-    // observer when replaying, until the release takes its providers.
-    RecordReplayGCRelease::ForcePoll();
     for (FlushForImageObserver& obs : observers_) {
       obs.OnFlushForImage(content_id);
     }

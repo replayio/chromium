@@ -50,6 +50,7 @@
 #include "third_party/blink/public/common/features.h"
 #include "third_party/blink/public/platform/platform.h"
 #include "third_party/blink/public/platform/web_graphics_shared_image_interface_provider.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/graphics/accelerated_static_bitmap_image.h"
 #include "third_party/blink/renderer/platform/graphics/canvas_deferred_paint_record.h"
 #include "third_party/blink/renderer/platform/graphics/canvas_image_provider.h"
@@ -178,6 +179,9 @@ bool Canvas2DResourceProvider::ShouldReplaceTargetBuffer(
     return true;
   }
 
+  // [RecordReplay] When replaying, a context the recording's GC collected
+  // holds its references until the GC poll releases them.
+  RecordReplayGCRelease::ForcePoll();
   // We have the only ref to the resource which implies there are no active
   // readers.
   if (resource_->HasOneRef()) {

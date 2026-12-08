@@ -313,7 +313,7 @@ class MODULES_EXPORT BaseRenderingContext2D
   // [RecordReplay] For a context whose providers release GPU resources when
   // they are destroyed. See RecordReplayGCReleasedResources.
   void RecordReplayTrackBackingRelease(v8::Isolate* isolate);
-  // Called first by a pre-finalizer which resets the backing.
+  // The pre-finalizer calls this before ResetBacking().
   void RecordReplayOnBackingCollected();
 
   void FlushIfRecordingLimitExceeded();
@@ -428,8 +428,11 @@ class MODULES_EXPORT BaseRenderingContext2D
   // [RecordReplay] The providers which ResetBacking() would destroy when the
   // GC collects the context, and the recorder, whose draws can hold the last
   // reference to another canvas's GPU image, destroyed at the GC poll instead.
-  // Until then the replay keeps the context alive, and with it its observers,
-  // such as the providers' context-lost callback.
+  // Until then the replay keeps the context and canvas alive, and with them
+  // their observers: the providers' context-lost callback, the end-of-task
+  // flush of a context which drew in the task the recording collected it, and
+  // the layer's updates while it stays in the tree. A print's saved recording
+  // isn't handed over.
   struct RecordReplayBacking {
     RecordReplayBacking();
     RecordReplayBacking(RecordReplayBacking&&);
