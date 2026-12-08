@@ -433,7 +433,8 @@ class MODULES_EXPORT BaseRenderingContext2D
   // flush of a context which drew in the task the recording collected it, the
   // layer's updates while it stays in the tree, and a pending hibernation. A
   // flush those run can also reach a poll which releases the provider it
-  // draws into. A print's saved recording isn't handed over.
+  // draws into, or the canvas's capture copier. A print's saved recording
+  // isn't handed over.
   struct RecordReplayBacking {
     RecordReplayBacking();
     RecordReplayBacking(RecordReplayBacking&&);

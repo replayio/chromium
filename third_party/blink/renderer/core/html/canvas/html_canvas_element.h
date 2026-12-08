@@ -490,9 +490,10 @@ class CORE_EXPORT HTMLCanvasElement final
 
   scoped_refptr<cc::TextureLayer> cc_layer_;
 
-  // [RecordReplay] The layer which Dispose() would tear down when the GC
-  // collects the canvas, and the capture copier, whose frame pool can hold
-  // the last reference to a GPU image, torn down at the GC poll instead.
+  // [RecordReplay] The layer which Dispose() tears down when the GC collects
+  // the canvas, and the capture copier the canvas's destructor frees, whose
+  // frame pool can hold the last reference to a GPU image. Both are torn down
+  // at the GC poll instead.
   struct RecordReplayResources {
     RecordReplayResources();
     RecordReplayResources(RecordReplayResources&&);
