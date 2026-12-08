@@ -5,10 +5,8 @@
 #include "third_party/blink/renderer/core/dom/abort_signal_composition_manager.h"
 
 #include "base/check.h"
-#include "base/record_replay.h"
 #include "third_party/blink/renderer/core/dom/abort_signal.h"
 #include "third_party/blink/renderer/core/dom/abort_signal_composition_type.h"
-#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_linked_hash_set.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_vector.h"
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
@@ -69,7 +67,6 @@ DependentSignalCompositionManager::~DependentSignalCompositionManager() =
 void DependentSignalCompositionManager::Trace(Visitor* visitor) const {
   AbortSignalCompositionManager::Trace(visitor);
   visitor->Trace(source_signals_);
-  visitor->Trace(record_replay_source_tokens_);
 }
 
 void DependentSignalCompositionManager::AddSourceSignal(AbortSignal& source) {
@@ -91,29 +88,22 @@ void DependentSignalCompositionManager::AddSourceSignal(AbortSignal& source) {
   if (source_signals_.Contains(&source)) {
     return;
   }
-  source_signals_.insert(&source);
   // Replay: the GC collects a source which can still abort only together with
   // its controller, whose collection settles it. When it collects both, the
-  // controller's release finds the source collected, so this one settles the
-  // dependents in its place.
-  if (recordreplay::IsRecordingOrReplaying("leak-references",
-                                           "AbortSignal sources")) {
-    if (auto* token = RecordReplayGCReleaseToken::TrackRelease(
-            v8::Isolate::TryGetCurrent(), &source,
-            BindOnce(&DependentSignalCompositionManager::OnSourceCollected,
-                     WrapWeakPersistent(this)))) {
-      record_replay_source_tokens_.Set(&source, token);
-    }
-  }
+  // controller's release finds the source collected, so the source's own
+  // release settles the dependents in its place.
+  source_signals_.RecordReplayOnReleased([this] {
+    return BindRepeating(
+        &DependentSignalCompositionManager::RecordReplaySourcesReleased,
+        WrapWeakPersistent(this));
+  });
+  source_signals_.insert(&source);
   source_manager->AddDependentSignal(*this);
 }
 
 void DependentSignalCompositionManager::Settle() {
   AbortSignalCompositionManager::Settle();
   source_signals_.clear();
-  // Leaves the releases to run, as their sources may be collected when
-  // recording only. They find this settled.
-  record_replay_source_tokens_.clear();
 }
 
 void DependentSignalCompositionManager::OnSourceSettled(
@@ -126,11 +116,6 @@ void DependentSignalCompositionManager::OnSourceSettled(
   // we only need to detect that the collection is empty on this path (if the
   // signal is being kept alive by the registry).
   source_signals_.erase(&source_manager.GetSignal());
-  auto it = record_replay_source_tokens_.find(&source_manager.GetSignal());
-  if (it != record_replay_source_tokens_.end()) {
-    it->value->Untrack();
-    record_replay_source_tokens_.erase(it);
-  }
   // Replay: also drops the sources the recording's GC collected, whose
   // releases can settle this.
   source_signals_.RecordReplayDropReleased();
@@ -139,20 +124,13 @@ void DependentSignalCompositionManager::OnSourceSettled(
   }
 }
 
-// static
-void DependentSignalCompositionManager::OnSourceCollected(
-    DependentSignalCompositionManager* manager,
-    RecordReplayGCReleaseToken*) {
-  // The replay keeps this alive through a collection the recording's GC made
-  // together with the source's. Settling drops the releases which do so, and
-  // once the dependent's context is destroyed nothing else keeps it alive.
-  manager = RecordReplayGCRelease::RecordedAliveIfKept(manager);
-  if (!manager || manager->IsSettled()) {
+void DependentSignalCompositionManager::RecordReplaySourcesReleased() {
+  if (IsSettled()) {
     return;
   }
-  manager->source_signals_.RecordReplayDropReleased();
-  if (manager->source_signals_.empty()) {
-    manager->Settle();
+  source_signals_.RecordReplayDropReleased();
+  if (source_signals_.empty()) {
+    Settle();
   }
 }
 

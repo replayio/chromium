@@ -4,8 +4,6 @@
 
 #include "third_party/blink/renderer/platform/context_lifecycle_notifier.h"
 
-#include <algorithm>
-
 #include "base/record_replay.h"
 #include "third_party/blink/renderer/platform/bindings/script_forbidden_scope.h"
 #include "third_party/blink/renderer/platform/context_lifecycle_observer.h"
@@ -77,10 +75,8 @@ ContextLifecycleNotifier::RecordReplaySnapshot() {
          replay_members_->TakeReleased()) {
       observers_.RemoveObserver(observer);
     }
+    replay_members_->SortByInsertion(observers);
   }
-  std::sort(observers.begin(), observers.end(),
-            recordreplay::CompareMemberByPointerId<
-                Member<ContextLifecycleObserver>>());
   return observers;
 }
 

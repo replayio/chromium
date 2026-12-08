@@ -148,16 +148,11 @@ class CORE_EXPORT DependentSignalCompositionManager
  private:
   void AddSourceSignal(AbortSignal&);
 
-  static void OnSourceCollected(DependentSignalCompositionManager*,
-                                RecordReplayGCReleaseToken*);
+  void RecordReplaySourcesReleased();
 
   // Replay: a source the GC collects leaves this at the same point on both
   // sides (see RecordReplayWeakSet), so that both find it empty at once.
   RecordReplayAbortSignalSet source_signals_;
-  // Replay: the releases which settle this when a source is collected, keyed
-  // by the source (see OnSourceCollected()).
-  HeapHashMap<WeakMember<AbortSignal>, Member<RecordReplayGCReleaseToken>>
-      record_replay_source_tokens_;
 };
 
 template <>

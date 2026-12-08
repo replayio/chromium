@@ -39,7 +39,8 @@ class PLATFORM_EXPORT ContextLifecycleNotifier : public GarbageCollectedMixin {
   HeapObserverList<ContextLifecycleObserver>& observers() { return observers_; }
 
   // Iterates like observers().ForEachObserver(), except while recording or
-  // replaying. Both sides then notify the same observers, in pointer id order.
+  // replaying. Both sides then notify the same observers, in the order they
+  // were added.
   // The callbacks run over a copy, so an observer may remove itself, and one
   // which an earlier callback removed is skipped.
   //
@@ -67,7 +68,7 @@ class PLATFORM_EXPORT ContextLifecycleNotifier : public GarbageCollectedMixin {
  private:
   // Copies the observers strongly, then runs the GC poll and drops those whose
   // releases ran, so both sides find the same ones (see
-  // RecordReplayWeakSet::RecordReplayForEach). Sorted by pointer id, as the
+  // RecordReplayWeakSet::RecordReplayForEach). Sorted by insertion, as the
   // list's order depends on which observers the GC removed.
   HeapVector<Member<ContextLifecycleObserver>> RecordReplaySnapshot();
 
