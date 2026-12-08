@@ -11,9 +11,10 @@
 
 namespace cc {
 
-// Code that copies, captures or draws frames in-process when replaying runs
-// with recorded events disallowed and in an isolated Skia draw, which takes
-// IDs from a range of its own and uses caches of its own.
+// Code that copies, captures or draws frames in-process when replaying, or
+// rasters tiles with event-free raster in either mode, runs with recorded
+// events disallowed and in an isolated Skia draw, which takes IDs from a range
+// of its own and uses caches of its own.
 class RecordReplayScopedIsolatedDraw {
  public:
   explicit RecordReplayScopedIsolatedDraw(const char* why) : disallow_(why) {
