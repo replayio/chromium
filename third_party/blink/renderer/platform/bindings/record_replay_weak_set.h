@@ -60,7 +60,8 @@ class RecordReplayRetained final : public RecordReplayRetainedBase {
 // replaying, from leaving it whenever a GC collects them, as the GC runs at
 // different points on each side.
 //
-// - A pinned member stays until it is forgotten.
+// - A member pinned because its release can't be tracked stays until it is
+//   forgotten.
 // - A tracked member is collected when recording, and kept alive when
 //   replaying until the GC poll after the recording's GC collected it (see
 //   RecordReplayGCRelease). That poll hands it to TakeReleased(), and the owner
@@ -68,22 +69,17 @@ class RecordReplayRetained final : public RecordReplayRetainedBase {
 template <typename T>
 class RecordReplayWeakMembers final
     : public GarbageCollected<RecordReplayWeakMembers<T>> {
- public:
-  void Pin(T* value) { strong_.insert(value, ++last_pin_); }
+  USING_PRE_FINALIZER(RecordReplayWeakMembers, Dispose);
 
+ public:
   // Lets the GC collect the member, or pins it where the release can't be
   // tracked.
   void Track(v8::Isolate* isolate, T* value) {
     Forget(value);
-    auto* token = RecordReplayGCReleaseToken::Track(
-        isolate, value,
-        BindOnce(&RecordReplayWeakMembers::Unlink, WrapWeakPersistent(this),
-                 WrapWeakPersistent(value), generation_),
-        on_released_ ? BindOnce(&RecordReplayWeakMembers::RunOnReleased,
-                                WrapWeakPersistent(this), generation_)
-                     : RecordReplayGCReleaseToken::Callback());
-    if (token) {
-      tokens_.Set(value, token);
+    count_++;
+    if (int id = RecordReplayGCRelease::TrackRelease(
+            isolate, std::make_unique<MemberRelease>(this, value))) {
+      ids_.insert(value, id);
     } else {
       strong_.insert(value, ++last_pin_);
     }
@@ -91,8 +87,13 @@ class RecordReplayWeakMembers final
 
   // Whether the member is tracked or pinned.
   bool Contains(T* value) const {
-    return tokens_.Contains(value) || strong_.Contains(value);
+    return ids_.Contains(value) || strong_.Contains(value);
   }
+
+  // Whether any member is tracked or pinned on either side. Unlike the owner's
+  // collection, this is the same on both: it changes only where the owner adds
+  // or forgets a member and at GC polls.
+  bool HasMembers() const { return count_; }
 
   // Keeps `values` alive for as long as the member is, on each side.
   template <typename... Ts>
@@ -107,44 +108,69 @@ class RecordReplayWeakMembers final
 
   // For a member which left the owner's collection.
   void Forget(T* value) {
-    strong_.erase(value);
     released_.erase(value);
     retained_.erase(value);
-    auto it = tokens_.find(value);
-    if (it != tokens_.end()) {
-      it->value->Untrack();
-      tokens_.erase(it);
+    auto pinned = strong_.find(value);
+    if (pinned != strong_.end()) {
+      strong_.erase(pinned);
+      count_--;
+    }
+    auto it = ids_.find(value);
+    if (it != ids_.end()) {
+      int id = it->value;
+      ids_.erase(it);
+      if (RecordReplayGCRelease::CanUntrack()) {
+        RecordReplayGCRelease::Untrack(id);
+        count_--;
+      } else {
+        // Untracking here would delete the release, whose unlink then
+        // wouldn't count the member out. The release stays instead, as with
+        // Clear(), and the next poll runs its unlink on both sides.
+        RecordReplayGCRelease::OnCollected(id);
+        RecordReplayGCRelease::DropKeepAlive(id);
+      }
     }
   }
 
   // Leaves the releases to run as usual, as some of these members are
   // collected when recording but not when replaying, and untracking a release
   // changes the GC polls on one side only. Their releases then do nothing, so
-  // the replay no longer keeps the members alive for them.
+  // the replay no longer keeps the members alive for them, and the next poll
+  // deletes them.
   void Clear() {
     generation_++;
-    for (auto& entry : tokens_) {
-      entry.value->DropKeepAlive();
+    if (recordreplay::IsRecording()) {
+      for (const auto& entry : ids_) {
+        RecordReplayGCRelease::OnCollected(entry.value);
+      }
+    } else if (recordreplay::IsReplaying()) {
+      for (const auto& entry : ids_) {
+        RecordReplayGCRelease::DropKeepAlive(entry.value);
+      }
     }
-    tokens_.clear();
+    ids_.clear();
     strong_.clear();
     released_.clear();
     retained_.clear();
+    count_ = 0;
     on_released_pending_ = false;
   }
 
   // Runs the releases of the members the recording's GC collected, and
   // returns those the owner's collection still has. That is none when
-  // recording, where the GC already dropped them.
+  // recording, where the GC already dropped them. Without members there is
+  // nothing to release, and the poll is left to the next reader.
   HeapHashSet<WeakMember<T>> TakeReleased() {
-    RecordReplayGCRelease::ForcePoll(v8::Isolate::TryGetCurrent());
+    if (count_) {
+      RecordReplayGCRelease::ForcePoll(v8::Isolate::TryGetCurrent());
+    }
     return TakePolled();
   }
 
   bool HasOnReleased() const { return !!on_released_; }
   // Only members tracked afterwards run it.
   void SetOnReleased(base::RepeatingClosure on_released) {
-    DCHECK(tokens_.empty());
+    DCHECK(ids_.empty());
     on_released_ = std::move(on_released);
   }
 
@@ -169,9 +195,9 @@ class RecordReplayWeakMembers final
     bool sorted = true;
     for (wtf_size_t i = 0; i < copy.size(); i++) {
       OrderEntry entry{0, 0, i};
-      auto it = tokens_.find(copy[i]);
-      if (it != tokens_.end()) {
-        entry.release_id = it->value->release_id();
+      auto it = ids_.find(copy[i]);
+      if (it != ids_.end()) {
+        entry.release_id = it->value;
       } else if (auto pinned = strong_.find(copy[i]); pinned != strong_.end()) {
         entry.pin = pinned->value;
       }
@@ -199,7 +225,9 @@ class RecordReplayWeakMembers final
   }
 
   void Trace(Visitor* visitor) const {
-    visitor->Trace(tokens_);
+    visitor->template RegisterWeakCallbackMethod<
+        RecordReplayWeakMembers,
+        &RecordReplayWeakMembers::ProcessCustomWeakness>(this);
     visitor->Trace(strong_);
     visitor->Trace(released_);
     visitor->Trace(retained_);
@@ -217,23 +245,54 @@ class RecordReplayWeakMembers final
     }
   };
 
-  // The unlink gets the member weakly: null when recording, and alive when
-  // replaying. The recording's GC can collect the owner together with the
-  // member, while the replay keeps it alive through that, so this only changes
-  // what the owner's own reads of its members find.
+  class MemberRelease final : public RecordReplayGCRelease::Release {
+   public:
+    MemberRelease(RecordReplayWeakMembers* members, T* value)
+        : members_(members),
+          kept_(recordreplay::IsReplaying() ? value : nullptr),
+          generation_(members->generation_),
+          has_on_released_(!!members->on_released_) {}
+
+    void Unlink() override {
+      RunWithoutGC([&] {
+        RecordReplayWeakMembers::Unlink(members_.Get(), kept_.Get(), id(),
+                                        generation_);
+      });
+    }
+
+    void Run() override {
+      if (has_on_released_) {
+        RunWithoutGC([&] { RunOnReleased(members_.Get(), generation_); });
+      }
+    }
+
+   private:
+    void DropKeepAlive() override { kept_.Clear(); }
+
+    // The recording's GC can collect the owner together with the member,
+    // while the replay keeps it alive through that, so this only changes what
+    // the owner's own reads of its members find.
+    WeakPersistent<RecordReplayWeakMembers> members_;
+    // Null when recording, where the GC collected the member.
+    Persistent<T> kept_;
+    int generation_;
+    bool has_on_released_;
+  };
+
   static void Unlink(RecordReplayWeakMembers* members,
                      T* value,
-                     int generation,
-                     RecordReplayGCReleaseToken* token) {
+                     int id,
+                     int generation) {
     // Skips the release of a registration which was cleared, as the member
     // may have been added again since.
     if (!members || generation != members->generation_) {
       return;
     }
+    members->count_--;
     if (value) {
-      auto it = members->tokens_.find(value);
-      if (it != members->tokens_.end() && it->value == token) {
-        members->tokens_.erase(it);
+      auto it = members->ids_.find(value);
+      if (it != members->ids_.end() && it->value == id) {
+        members->ids_.erase(it);
         members->released_.insert(value);
       }
     }
@@ -244,9 +303,7 @@ class RecordReplayWeakMembers final
   // Runs the owner's callback once per poll which releases its members, after
   // the poll unlinked every collected object, so that it finds the owner's
   // other collections the same on both sides.
-  static void RunOnReleased(RecordReplayWeakMembers* members,
-                            int generation,
-                            RecordReplayGCReleaseToken*) {
+  static void RunOnReleased(RecordReplayWeakMembers* members, int generation) {
     // Only the owner keeps `members` alive, and nothing keeps the owner alive
     // for this release.
     RecordReplayWeakMembers* alive =
@@ -264,8 +321,29 @@ class RecordReplayWeakMembers final
     alive->on_released_.Run();
   }
 
-  // Each entry dies with its member, and its token reports the collection.
-  HeapHashMap<WeakMember<T>, Member<RecordReplayGCReleaseToken>> tokens_;
+  // Notes the members the GC collected, whose releases then run at the next
+  // GC poll.
+  void ProcessCustomWeakness(const LivenessBroker& info) {
+    ids_.erase_if([&](const auto& entry) {
+      if (info.IsHeapObjectAlive(entry.key)) {
+        return false;
+      }
+      RecordReplayGCRelease::OnCollected(entry.value);
+      return true;
+    });
+  }
+
+  // The members' releases do nothing once the GC collected this, which lets
+  // the next poll delete them.
+  void Dispose() {
+    for (const auto& entry : ids_) {
+      RecordReplayGCRelease::OnCollected(entry.value);
+    }
+  }
+
+  // The release ids of the tracked members. The GC doesn't clear the keys, so
+  // that ProcessCustomWeakness() finds those it collected.
+  HashMap<UntracedMember<T>, int> ids_;
   // The pinned members, by the order they were pinned in, which both sides
   // share.
   HeapHashMap<Member<T>, int> strong_;
@@ -274,6 +352,8 @@ class RecordReplayWeakMembers final
   // Each entry dies with its member.
   HeapHashMap<WeakMember<T>, Member<RecordReplayRetainedBase>> retained_;
   base::RepeatingClosure on_released_;
+  // The members tracked or pinned, less those forgotten or released since.
+  wtf_size_t count_ = 0;
   // Whether this poll unlinked a member, for RunOnReleased().
   bool on_released_pending_ = false;
   // Counts the calls to Clear(), whose releases then do nothing.
@@ -475,7 +555,7 @@ class RecordReplayWeakSet {
     };
 
     explicit LiveRange(const RecordReplayWeakSet& set)
-        : set_(set.set_), copied_(!!set.members_) {
+        : set_(set.set_), copied_(set.RecordReplayHasMembers()) {
       if (copied_) {
         copy_.reserve(set_.size());
         for (const auto& element : set_) {
@@ -601,6 +681,21 @@ class RecordReplayWeakSet {
     }
   }
 
+  // Whether the set has members while recording or replaying. Both sides find
+  // the same: a set without them drops those a poll already released, which
+  // leaves it empty on both.
+  bool RecordReplayHasMembers() const {
+    if (!members_) {
+      return false;
+    }
+    if (members_->HasMembers()) {
+      return true;
+    }
+    TakeReleased();
+    DCHECK(set_.empty());
+    return false;
+  }
+
   HeapHashSet<WeakMember<T>> TakeReleased() const {
     if (!members_ || RecordReplayGCRelease::InGC()) {
       return {};
@@ -639,7 +734,9 @@ void RecordReplayDropAllReleased(const Sets&... sets) {
   if (!(sets.members_ || ...) || RecordReplayGCRelease::InGC()) {
     return;
   }
-  RecordReplayGCRelease::ForcePoll(v8::Isolate::TryGetCurrent());
+  if (((sets.members_ && sets.members_->HasMembers()) || ...)) {
+    RecordReplayGCRelease::ForcePoll(v8::Isolate::TryGetCurrent());
+  }
   auto released = std::make_tuple(sets.TakePolled()...);
   [&]<size_t... I>(std::index_sequence<I...>) {
     (sets.EraseReleased(std::get<I>(released)), ...);

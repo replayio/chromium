@@ -24,6 +24,9 @@ IntersectionObservation::IntersectionObservation(IntersectionObserver& observer,
     : observer_(observer), target_(&target) {
   // Pointer registration is needed for sorting in IntersectionObserverController::ComputeIntersections.
   recordreplay::RegisterPointer("IntersectionObservation", this);
+  if (!recordreplay::IsRecordingOrReplaying()) {
+    return;
+  }
   // See record_replay_target_token_. The release finds target_ already
   // cleared when recording.
   if (auto* token = RecordReplayGCReleaseToken::Track(
