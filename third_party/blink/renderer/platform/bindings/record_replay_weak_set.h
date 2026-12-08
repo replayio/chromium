@@ -518,7 +518,7 @@ class RecordReplayWeakSet {
       // reference keep working. It lasts until the next increment.
       Value& operator*() const {
         value_ = Value(range_.copied_ ? range_.copy_[index_].Get()
-                                      : LiveRange::Get(**it_));
+                                      : ElementValue(**it_));
         return value_;
       }
 
@@ -559,7 +559,7 @@ class RecordReplayWeakSet {
       if (copied_) {
         copy_.reserve(set_.size());
         for (const auto& element : set_) {
-          copy_.push_back(Get(element));
+          copy_.push_back(ElementValue(element));
         }
         set.RecordReplayDropReleased(copy_);
       }
@@ -579,15 +579,6 @@ class RecordReplayWeakSet {
     }
 
    private:
-    // A counted set iterates over its entries.
-    static T* Get(const auto& element) {
-      if constexpr (requires { element.key; }) {
-        return element.key.Get();
-      } else {
-        return element.Get();
-      }
-    }
-
     const Set& set_;
     const bool copied_;
     HeapVector<Member<T>> copy_;
@@ -634,6 +625,19 @@ class RecordReplayWeakSet {
     });
   }
 
+  // Copies the members into `copy`, which keeps them as
+  // RecordReplayDropReleased() does. Unlike assigning Values(), this reads
+  // the members after reserving, as the GC can drop members from the set
+  // while the copy allocates.
+  template <typename Vector>
+  void RecordReplayCopyTo(Vector& copy) const {
+    copy.reserve(set_.size());
+    for (const auto& element : set_) {
+      copy.push_back(ElementValue(element));
+    }
+    RecordReplayDropReleased(copy);
+  }
+
   // For an owner which reads the set without calling back, such as its size.
   // Like the GC's own clearing, this changes the set also through a const
   // reference.
@@ -672,6 +676,15 @@ class RecordReplayWeakSet {
   static std::false_type IsLinked(const void*);
   static constexpr bool kIsLinked =
       decltype(IsLinked(static_cast<Set*>(nullptr)))::value;
+
+  // A counted set iterates over its entries.
+  static T* ElementValue(const auto& element) {
+    if constexpr (requires { element.key; }) {
+      return element.key.Get();
+    } else {
+      return element.Get();
+    }
+  }
 
   // An owner's custom weak processing removes members the GC collected. Their
   // entries in `members_` go with them, and the GC can't allocate.
@@ -805,51 +818,6 @@ class GCedRecordReplayWeakSet final
   // Takes the members and their releases from `other`, which is left empty.
   explicit GCedRecordReplayWeakSet(RecordReplayWeakSet<T, Set>&& other)
       : RecordReplayWeakSet<T, Set>(std::move(other)) {}
-};
-
-// Wraps an owner's weak set so that, while recording or replaying, each member
-// stays alive for as long as the set has it, instead of leaving it whenever a
-// GC collects it.
-template <typename Set>
-class RecordReplayPinnedSet final {
-  DISALLOW_NEW();
-
- public:
-  using T = typename Set::value_type::PointeeType;
-
-  void insert(T* value) {
-    set_.insert(value);
-    if (recordreplay::IsRecordingOrReplaying("leak-references",
-                                             "RecordReplayPinnedSet")) {
-      pinned_.insert(value);
-    }
-  }
-
-  void erase(T* value) {
-    set_.erase(value);
-    pinned_.erase(value);
-  }
-
-  void clear() {
-    set_.clear();
-    pinned_.clear();
-  }
-
-  operator const Set&() const { return set_; }
-
-  auto begin() const { return set_.begin(); }
-  auto end() const { return set_.end(); }
-  bool Contains(T* value) const { return set_.Contains(value); }
-  bool empty() const { return set_.empty(); }
-
-  void Trace(Visitor* visitor) const {
-    visitor->Trace(set_);
-    visitor->Trace(pinned_);
-  }
-
- private:
-  Set set_;
-  HeapHashSet<Member<T>> pinned_;
 };
 
 }  // namespace blink
