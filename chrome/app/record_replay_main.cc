@@ -15,6 +15,7 @@
 
 #include "../../base/record_replay_driver.cc"
 #include "base/record_replay.h"
+#include "base/record_replay_gpu_raster.h"
 
 #if BUILDFLAG(IS_WIN)
 
@@ -352,13 +353,38 @@ static bool RecordReplayShouldRecord(int* pargc, const char*** pargv) {
 
   // If there is no type, this is the main process. Add a couple command line
   // arguments which are required to record/replay.
-  const char** nargv = new const char*[*pargc + 4];
+  const char** nargv = new const char*[*pargc + 6];
   memcpy(nargv, *pargv, *pargc * sizeof(char*));
   *pargv = nargv;
 
   // Recording processes currently need the sandbox disabled in order to
   // write out recording IDs to the specified path name.
   (*pargv)[*pargc] = strdup("--no-sandbox");
+
+  // A run that asks for GPU raster keeps the GPU: its renderers record what
+  // they read of the GPU process's state instead. The variable alone switches
+  // a run over, so GPU raster is turned on whatever the GPU, on SwiftShader
+  // unless the run picks another ANGLE backend. Without one, a host with no GPU
+  // falls back to software compositing.
+  if (recordreplay::GpuRasterRequested()) {
+    bool picks_angle = false;
+    for (int i = 0; i < *pargc; i++) {
+      if (!strncmp((*pargv)[i], "--use-angle=", 12) ||
+          !strncmp((*pargv)[i], "--use-gl=", 9)) {
+        picks_angle = true;
+      }
+    }
+    int added = 1;
+    (*pargv)[*pargc + added++] = strdup("--enable-gpu-rasterization");
+    (*pargv)[*pargc + added++] = strdup("--ignore-gpu-blocklist");
+    (*pargv)[*pargc + added++] = strdup("--enable-unsafe-swiftshader");
+    if (!picks_angle) {
+      (*pargv)[*pargc + added++] = strdup("--use-angle=swiftshader");
+    }
+    (*pargv)[*pargc + added] = nullptr;
+    *pargc += added;
+    return false;
+  }
 
   // Recording/replaying currently requires software rendering.
   (*pargv)[*pargc + 1] = strdup("--disable-gpu");

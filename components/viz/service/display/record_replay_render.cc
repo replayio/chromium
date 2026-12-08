@@ -18,6 +18,7 @@
 #include "base/no_destructor.h"
 #include "base/record_replay.h"
 #include "base/record_replay_isolated_draw_asserts.h"
+#include "base/record_replay_gpu_raster.h"
 #include "base/record_replay_paint_surface.h"
 #include "base/record_replay_render_interface.h"
 #include "base/strings/stringprintf.h"
@@ -32,6 +33,7 @@
 #include "cc/paint/record_replay_image_capture.h"
 #include "cc/paint/record_replay_isolated_draw.h"
 #include "cc/paint/record_replay_raster_notes.h"
+#include "cc/raster/record_replay_gpu_tiles.h"
 #include "cc/trees/compositor_commit_data.h"
 #include "components/viz/common/display/renderer_settings.h"
 #include "components/viz/common/quads/aggregated_render_pass_draw_quad.h"
@@ -237,7 +239,11 @@ class RecordReplayCapturedImageProvider : public cc::ImageProvider {
     sk_sp<SkImage> image =
         cc::RecordReplayFindCapturedImage(draw_image.paint_image());
     if (!image) {
-      return ScopedResult();
+      // An image a GPU-raster recording uploaded instead of sending it with
+      // the frame.
+      return IsRecordingOrReplayingWithGpuRaster()
+                 ? cc::RecordReplayUploadedImageContent(draw_image)
+                 : ScopedResult();
     }
     return ScopedResult(cc::DecodedDrawImage(
         std::move(image), nullptr, SkSize::Make(0, 0), SkSize::Make(1, 1),
@@ -420,6 +426,17 @@ bool PopulateSkBitmapWithResource(SkBitmap* sk_bitmap, viz::ResourceId resource_
 
   if (!transferable) {
     return false;
+  }
+
+  // A renderer recorded with GPU raster rastered its tiles and canvases in the
+  // GPU process, so their pixels are made here again from what they were
+  // rastered from.
+  if (!transferable->GetIsSoftware() && transferable->shared_image() &&
+      IsRecordingOrReplayingWithGpuRaster()) {
+    RecordReplayCapturedImageProvider image_provider;
+    return cc::RecordReplayRasterGpuResource(
+        transferable->mailbox(), transferable->shared_image()->size(),
+        &image_provider, sk_bitmap);
   }
 
   // A software resource's pixels are in the shared image the resource itself
@@ -786,7 +803,27 @@ void CompositorProxyDestroyed(cc::ProxyMain* proxy) {
 // When no live proxy owns the paint surface (its window was closed and no
 // frame has claimed the surface since), the current proxy is used and the
 // repaint still returns nothing, unless a paint surface reset is pending.
+static bool IsBlankWindow(cc::ProxyMain* proxy) {
+  return !proxy->RecordReplayIsVisible() && !proxy->RecordReplayHasRootLayer();
+}
+
 static cc::ProxyMain* RepaintCompositorProxy() {
+  if (!gCompositorProxies) {
+    return gCurrentCompositorProxy;
+  }
+  // A navigation's new page can be visible and not have painted yet, while the
+  // window it replaced is hidden and has no layers, and still owns the paint
+  // surface or is the current proxy. The new page is what the pause has to
+  // show: its repaint runs its first lifecycle update and draws it.
+  cc::ProxyMain* visible = nullptr;
+  for (cc::ProxyMain* proxy : *gCompositorProxies) {
+    if (proxy->RecordReplayIsVisible() &&
+        (!visible || proxy->RecordReplayHasRootLayer() ||
+         !visible->RecordReplayHasRootLayer())) {
+      visible = proxy;
+    }
+  }
+
   const base::UnguessableToken* embed_token = gSurfaceEmbedToken;
   // After a navigation has asked for the paint surface to change, the owner
   // on record is the page that was left until the new page's first frame is
@@ -796,11 +833,18 @@ static cc::ProxyMain* RepaintCompositorProxy() {
   if (IsPaintSurfaceResetPending()) {
     embed_token = nullptr;
   }
-  if (embed_token && gCompositorProxies) {
+  if (embed_token) {
     for (cc::ProxyMain* proxy : *gCompositorProxies) {
-      if (proxy->RecordReplayLocalSurfaceId().embed_token() == *embed_token) {
-        return proxy;
+      if (proxy->RecordReplayLocalSurfaceId().embed_token() != *embed_token) {
+        continue;
       }
+      if (visible && IsBlankWindow(proxy)) {
+        // The frame the repaint draws is of another window, and only takes
+        // the paint surface with a reset.
+        recordreplay::DoResetPaintSurface();
+        return visible;
+      }
+      return proxy;
     }
   }
   // No window owns the paint surface, or none has been drawn yet. The current
@@ -808,17 +852,12 @@ static cc::ProxyMain* RepaintCompositorProxy() {
   // hidden and has no layers, and its repaint draws nothing or an old blank
   // frame. A window with layers is the one to draw: a visible one if there is
   // one, and the newest of those.
-  if (gCompositorProxies &&
-      (!gCurrentCompositorProxy ||
-       !gCurrentCompositorProxy->RecordReplayHasRootLayer() ||
-       !gCurrentCompositorProxy->RecordReplayIsVisible())) {
+  if (!gCurrentCompositorProxy ||
+      !gCurrentCompositorProxy->RecordReplayHasRootLayer() ||
+      !gCurrentCompositorProxy->RecordReplayIsVisible()) {
     cc::ProxyMain* with_layers = nullptr;
     cc::ProxyMain* visible_with_layers = nullptr;
-    cc::ProxyMain* visible = nullptr;
     for (cc::ProxyMain* proxy : *gCompositorProxies) {
-      if (proxy->RecordReplayIsVisible()) {
-        visible = proxy;
-      }
       if (!proxy->RecordReplayHasRootLayer()) {
         continue;
       }

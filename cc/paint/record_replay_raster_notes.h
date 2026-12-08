@@ -8,12 +8,17 @@
 #include <memory>
 #include <vector>
 
+#include "base/functional/function_ref.h"
 #include "base/memory/raw_ptr.h"
 #include "cc/paint/image_provider.h"
 #include "cc/paint/paint_export.h"
 #include "gpu/command_buffer/common/mailbox.h"
 
+class SkBitmap;
+
 namespace cc {
+
+class DisplayItemList;
 
 // Event-free raster (the "event-free-raster" feature). A recorded renderer
 // rasters its tiles in software on a raster worker, and the pixels only ever
@@ -37,6 +42,11 @@ namespace cc {
 // tile's note, so images drawn across many tiles cost a copy per tile until the
 // note is rastered or replaced. Images inside paint worklet records aren't
 // prefetched, so neither mode draws them.
+//
+// A recording with GPU raster (RECORD_REPLAY_GPU_RASTER) keeps its tiles'
+// notes here too, in both modes, though its raster runs as usual: the pixels
+// are in the GPU process, which a replay doesn't have. Its tiles are rastered
+// in full as well.
 CC_PAINT_EXPORT bool RecordReplayEventFreeRaster();
 
 // The decoded images and paint worklet records a raster asks for, taken from
@@ -83,15 +93,25 @@ class CC_PAINT_EXPORT RecordReplayPrefetchingImageProvider
 };
 
 // What a tile was rastered from. A replay that skipped the raster rasters it
-// into the tile's memory.
+// into the tile's memory. A tile rastered in the GPU process (GPU raster,
+// cc/raster/record_replay_gpu_tiles.h) has no memory here in either mode, so
+// a replay's draw rasters its note into a bitmap of its own instead.
 class CC_PAINT_EXPORT RecordReplayRasterNote {
  public:
   // Destroyed with recorded events allowed.
   virtual ~RecordReplayRasterNote() = default;
   // Whether the tile's memory still lacks the note's pixels.
-  virtual bool NeedsRaster() const = 0;
+  virtual bool NeedsRaster() const;
   // Called with recorded events disallowed.
-  virtual void RasterInto(void* memory, size_t stride) = 0;
+  virtual void RasterInto(void* memory, size_t stride);
+  // Rasters a GPU tile into |bitmap|, which the draw allocated at the tile's
+  // size, taking images from |images|. Called with recorded events disallowed,
+  // for every draw, as the draw doesn't keep the pixels. Returns false for a
+  // note that doesn't raster this way.
+  virtual bool RasterIntoBitmap(ImageProvider* images, SkBitmap* bitmap);
+  // The display list a GPU tile's note rasters, whose images a replay keeps
+  // uploaded copies of while the note lives.
+  virtual const DisplayItemList* GpuDisplayItemList() const;
 };
 
 // Notes are keyed by the tile's shared image. Notes are destroyed with
@@ -108,6 +128,16 @@ CC_PAINT_EXPORT void RecordReplayForgetRasterNote(const gpu::Mailbox& mailbox);
 CC_PAINT_EXPORT void RecordReplayRasterNoteInto(const gpu::Mailbox& mailbox,
                                                 void* memory,
                                                 size_t stride);
+// The same for a GPU tile's note. Returns false if |mailbox| has none that
+// rasters into a bitmap.
+CC_PAINT_EXPORT bool RecordReplayRasterNoteIntoBitmap(
+    const gpu::Mailbox& mailbox,
+    ImageProvider* images,
+    SkBitmap* bitmap);
+// Calls |visit| with each note's GPU display list, with the registry's lock
+// held, so |visit| must not take a lock a note's raster takes.
+CC_PAINT_EXPORT void RecordReplayForEachGpuDisplayItemList(
+    base::FunctionRef<void(const DisplayItemList&)> visit);
 
 }  // namespace cc
 
