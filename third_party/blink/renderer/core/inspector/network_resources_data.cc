@@ -230,8 +230,11 @@ void NetworkResourcesData::ResourceData::ProcessCustomWeakness(
   // Only when recording, as the replay keeps the resource alive until the
   // release runs.
   if (RecordReplayGCRelease::OnCollected(record_replay_release_id_)) {
-    record_replay_collected_ = std::make_unique<CollectedContent>(
-        TakeCollectedContent(cached_resource_));
+    // Evicted content stays evicted, so saving it would do nothing.
+    if (!IsContentEvicted()) {
+      record_replay_collected_ = std::make_unique<CollectedContent>(
+          TakeCollectedContent(cached_resource_));
+    }
     cached_resource_ = nullptr;
     return;
   }
@@ -252,9 +255,13 @@ void NetworkResourcesData::ResourceData::RecordReplayRelease(
   // Data which left its NetworkResourcesData untracks the release, so null
   // data is the GC collecting it together with the resource. The recording
   // can find it still alive where the replay's GC already collected it, so
-  // the content is recorded either way.
+  // the content is recorded either way. Content evicted since the GC took it
+  // isn't, as nothing would save it.
   std::unique_ptr<CollectedContent> collected =
       data ? std::move(data->record_replay_collected_) : nullptr;
+  if (collected && data->IsContentEvicted()) {
+    collected.reset();
+  }
   if (recordreplay::RecordReplayValue(
           "NetworkResourcesData::RecordReplayRelease", !!collected)) {
     collected = RecordReplayCollectedContent(std::move(collected));
