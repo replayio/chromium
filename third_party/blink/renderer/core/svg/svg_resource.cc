@@ -243,6 +243,7 @@ bool SVGResource::FindCycle(SVGResourceClient& client) const {
 LocalSVGResource::LocalSVGResource(TreeScope& tree_scope,
                                    const AtomicString& id)
     : tree_scope_(tree_scope) {
+  INIT_RECORD_REPLAY_ID_MAIN_THREAD(LocalSVGResource);
   target_ = SVGURIReference::ObserveTarget(
       id_observer_, tree_scope, id,
       BindRepeating(&LocalSVGResource::TargetChanged, WrapWeakPersistent(this),
