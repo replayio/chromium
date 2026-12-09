@@ -8,6 +8,7 @@
 #include "base/functional/callback.h"
 #include "base/functional/function_ref.h"
 #include "base/memory/raw_ptr.h"
+#include "base/memory/ref_counted.h"
 #include "base/record_replay.h"
 #include "third_party/blink/renderer/platform/bindings/v8_per_isolate_data.h"
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
@@ -260,6 +261,58 @@ class PLATFORM_EXPORT RecordReplayGCReleaseToken final
   }
 
   int release_id_ = 0;
+};
+
+// Releases an object's resources whose teardown other code sees, such as GPU
+// resources whose destruction messages the GPU process, at the GC poll instead
+// of at the GC which collects the object. `Resources` is movable and its
+// destructor frees what it holds, and `Take` moves them out of the object.
+//
+// The object's pre-finalizer calls OnCollected() before its own teardown. When
+// recording, `Take` moves the resources into a holder the release frees at the
+// poll, so the teardown finds nothing left to free. When replaying, the release
+// takes them from the object, which the replay keeps alive until then.
+//
+// The isolate's teardown drops releases without running them. A holder still
+// waiting then frees its resources there, and an object collected afterwards
+// frees them with the object, while the replay frees them in its pre-finalizer.
+template <typename T, typename Resources, void (*Take)(T*, Resources&)>
+class RecordReplayGCReleasedResources final {
+  DISALLOW_NEW();
+
+ public:
+  void Track(v8::Isolate* isolate, T* object) {
+    if (!recordreplay::IsRecordingOrReplaying()) {
+      return;
+    }
+    DCHECK(!id_);
+    auto holder = base::MakeRefCounted<base::RefCountedData<Resources>>();
+    id_ = RecordReplayGCRelease::Track(
+        isolate, object,
+        blink::BindOnce(&RunRelease, holder, WrapWeakPersistent(object)));
+    if (id_) {
+      holder_ = std::move(holder);
+    }
+  }
+
+  void OnCollected(T* object) {
+    if (RecordReplayGCRelease::OnCollected(id_) &&
+        recordreplay::IsRecording()) {
+      Take(object, holder_->data);
+    }
+  }
+
+ private:
+  static void RunRelease(scoped_refptr<base::RefCountedData<Resources>> holder,
+                         T* object) {
+    if (object) {
+      Take(object, holder->data);
+    }
+    Resources released = std::move(holder->data);
+  }
+
+  int id_ = 0;
+  scoped_refptr<base::RefCountedData<Resources>> holder_;
 };
 
 }  // namespace blink

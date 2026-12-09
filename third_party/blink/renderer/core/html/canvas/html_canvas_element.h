@@ -44,6 +44,7 @@
 #include "third_party/blink/renderer/core/html/html_element.h"
 #include "third_party/blink/renderer/core/imagebitmap/image_bitmap_source.h"
 #include "third_party/blink/renderer/core/page/page_visibility_observer.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/bindings/record_replay_weak_set.h"
 #include "third_party/blink/renderer/platform/graphics/canvas_resource_dispatcher.h"
 #include "third_party/blink/renderer/platform/graphics/graphics_types_3d.h"
@@ -382,6 +383,10 @@ class CORE_EXPORT HTMLCanvasElement final
 
   void ResetLayer();
 
+  // [RecordReplay] For a canvas with a 2D context, whose layer releases GPU
+  // resources when it is torn down. See RecordReplayGCReleasedResources.
+  void RecordReplayTrackLayerRelease(v8::Isolate* isolate);
+
   ElementImageDefaultSize* getElementImageDefaultSize(
       const V8UnionElementOrElementImage* element,
       ExceptionState&) const;
@@ -483,6 +488,23 @@ class CORE_EXPORT HTMLCanvasElement final
   gfx::Rect dirty_rect_;
 
   scoped_refptr<cc::TextureLayer> cc_layer_;
+
+  // [RecordReplay] The layer which Dispose() tears down when the GC collects
+  // the canvas, torn down at the GC poll instead.
+  struct RecordReplayLayer {
+    RecordReplayLayer();
+    RecordReplayLayer(RecordReplayLayer&&);
+    RecordReplayLayer& operator=(RecordReplayLayer&&);
+    ~RecordReplayLayer();
+
+    scoped_refptr<cc::TextureLayer> layer;
+  };
+  static void RecordReplayTakeLayer(HTMLCanvasElement* canvas,
+                                    RecordReplayLayer& taken);
+  RecordReplayGCReleasedResources<HTMLCanvasElement,
+                                  RecordReplayLayer,
+                                  &HTMLCanvasElement::RecordReplayTakeLayer>
+      record_replay_layer_;
 
   bool is_opaque_ = false;
   bool is_displayed_ = false;

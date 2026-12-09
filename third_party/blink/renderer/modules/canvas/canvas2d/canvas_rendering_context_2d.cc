@@ -74,6 +74,7 @@
 #include "third_party/blink/renderer/core/css/style_engine.h"
 #include "third_party/blink/renderer/core/dom/document.h"
 #include "third_party/blink/renderer/core/dom/element.h"
+#include "third_party/blink/renderer/core/execution_context/agent.h"
 #include "third_party/blink/renderer/core/frame/settings.h"
 #include "third_party/blink/renderer/core/frame/web_feature.h"
 #include "third_party/blink/renderer/core/geometry/dom_matrix.h"
@@ -214,6 +215,11 @@ CanvasRenderingContext2D::CanvasRenderingContext2D(
     clip_antialiasing_ = kAntiAliased;
   SetShouldAntialias(true);
   FlushForImageListener::Get()->AddObserver(this);
+  if (recordreplay::IsRecordingOrReplaying()) {
+    v8::Isolate* isolate = canvas->GetDocument().GetAgent().isolate();
+    RecordReplayTrackBackingRelease(isolate);
+    canvas->RecordReplayTrackLayerRelease(isolate);
+  }
 }
 
 V8RenderingContext* CanvasRenderingContext2D::AsV8RenderingContext() {
@@ -1067,6 +1073,7 @@ CanvasHibernationHandler* CanvasRenderingContext2D::GetHibernationHandler()
 }
 
 void CanvasRenderingContext2D::Dispose() {
+  RecordReplayOnBackingCollected();
   FlushForImageListener::Get()->RemoveObserver(this);
   hibernation_handler_ = nullptr;
   ResetBacking();
