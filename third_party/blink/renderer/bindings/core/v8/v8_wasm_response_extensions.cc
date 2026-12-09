@@ -612,6 +612,16 @@ void StreamFromResponseCallback(
   const std::string& url_utf8 = url.Utf8();
   streaming->SetUrl(url_utf8.c_str(), url_utf8.size());
   auto* cache_handler = response->BodyBuffer()->GetCachedMetadataHandler();
+  // A recorded renderer compiles every module itself, as it does scripts (see
+  // CodeCacheFetcher::TryCreateAndStart), and leaves the cache to renderers
+  // that aren't recorded. Recording changes V8's flags, and V8 rejects a
+  // module cached under other flags, so each side would clear the entry the
+  // other wrote. A service worker can still hand this renderer cached bytes
+  // from Cache Storage, so don't read, clear or write them.
+  if (recordreplay::IsRecordingOrReplaying("no-compile-cache",
+                                           "StreamFromResponseCallback")) {
+    cache_handler = nullptr;
+  }
   std::shared_ptr<WasmCodeCachingCallback> code_caching_callback;
   if (cache_handler) {
     auto* execution_context = ExecutionContext::From(script_state);
