@@ -29,6 +29,7 @@
 
 #include <memory>
 
+#include "base/record_replay.h"
 #include "base/task/single_thread_task_runner.h"
 #include "cc/layers/layer.h"
 #include "cc/trees/layer_tree_host.h"
@@ -173,6 +174,18 @@ void EmptyLocalFrameClient::SetTextCheckerClientForTesting(
 
 Frame* EmptyLocalFrameClient::FindFrame(const AtomicString& name) const {
   return nullptr;
+}
+
+void EmptyLocalFrameClient::Detached(FrameDetachType) {
+  // [RecordReplay] The provider answers its frame's requests through a pipe to
+  // itself, and requests the frame sent shortly before detaching are still
+  // queued on it. Left to the GC, the provider is destroyed with events
+  // disallowed, which leaks its endpoint, and whether those requests were
+  // dispatched first depends on when the GC ran. Destroying it here drops them
+  // at the same point when recording and replaying.
+  if (recordreplay::IsRecordingOrReplaying()) {
+    associated_interface_provider_.reset();
+  }
 }
 
 AssociatedInterfaceProvider*
