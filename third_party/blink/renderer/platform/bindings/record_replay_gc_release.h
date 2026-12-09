@@ -64,6 +64,15 @@ class PLATFORM_EXPORT RecordReplayGCRelease final
     return TrackPhase(isolate, object, base::OnceClosure(), std::move(release));
   }
 
+  // Like Track(), for something which isn't on Blink's heap, and so is neither
+  // kept alive when replaying nor collected by the GC. Whatever destroys it
+  // calls OnCollected() instead.
+  static int TrackWithoutKeepAlive(v8::Isolate* isolate,
+                                   base::OnceClosure release) {
+    return TrackClosures(isolate, base::OnceClosure(), std::move(release),
+                         base::OnceClosure());
+  }
+
   // A release with state of its own instead of callbacks, for an owner which
   // tracks many objects. When replaying it keeps its object alive itself, until
   // DropKeepAlive() or its deletion.

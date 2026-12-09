@@ -41,6 +41,7 @@
 #include <memory>
 #include <optional>
 
+#include "base/memory/raw_ptr.h"
 #include "base/synchronization/lock.h"
 #include "base/thread_annotations.h"
 #include "mojo/public/cpp/bindings/pending_remote.h"
@@ -57,6 +58,10 @@
 namespace base {
 class Time;
 }
+
+namespace v8 {
+class Isolate;
+}  // namespace v8
 
 namespace blink {
 namespace mojom {
@@ -248,6 +253,7 @@ class PLATFORM_EXPORT BlobDataHandle
       mojom::blink::DataElementFilePtr file_element,
       bool synchronous_register);
   void DidGetUuid(const String& uuid);
+  void RecordReplayTrackPipe();
 
   // This UUID is deprecated and should not be used to reference the blob in the
   // backend (BlobRegistry). TODO(crbug.com/40529364): remove.
@@ -267,6 +273,8 @@ class PLATFORM_EXPORT BlobDataHandle
   mutable base::Lock blob_remote_lock_;
   String async_uuid_ GUARDED_BY(async_uuid_lock_);
   mutable base::Lock async_uuid_lock_;
+  raw_ptr<v8::Isolate> record_replay_isolate_ = nullptr;
+  int record_replay_release_id_ = 0;
 };
 
 }  // namespace blink

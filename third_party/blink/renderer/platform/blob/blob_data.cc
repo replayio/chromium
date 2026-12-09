@@ -49,6 +49,7 @@
 #include "third_party/blink/public/mojom/blob/file_backed_blob_factory.mojom-blink.h"
 #include "third_party/blink/public/platform/file_path_conversion.h"
 #include "third_party/blink/public/platform/platform.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/blob/blob_bytes_provider.h"
 #include "third_party/blink/renderer/platform/instrumentation/tracing/trace_event.h"
 #include "third_party/blink/renderer/platform/wtf/cross_thread_functional.h"
@@ -57,6 +58,7 @@
 #include "third_party/blink/renderer/platform/wtf/thread_specific.h"
 #include "third_party/blink/renderer/platform/wtf/uuid.h"
 #include "third_party/blink/renderer/platform/wtf/vector.h"
+#include "v8/include/replayio.h"
 
 namespace blink {
 
@@ -264,6 +266,7 @@ void BlobData::AppendDataInternal(base::span<const uint8_t> data,
 scoped_refptr<BlobDataHandle> BlobDataHandle::Create() {
   scoped_refptr<BlobDataHandle> handle = base::AdoptRef(new BlobDataHandle());
   handle->Register({});
+  handle->RecordReplayTrackPipe();
   return handle;
 }
 
@@ -274,6 +277,7 @@ scoped_refptr<BlobDataHandle> BlobDataHandle::Create(
   scoped_refptr<BlobDataHandle> handle = base::AdoptRef(new BlobDataHandle(
       data->ContentType(), size, data->IsSingleUnknownSizeFile()));
   handle->Register(data->ReleaseElements());
+  handle->RecordReplayTrackPipe();
   return handle;
 }
 
@@ -295,6 +299,7 @@ scoped_refptr<BlobDataHandle> BlobDataHandle::CreateForFile(
       new BlobDataHandle(content_type, size, length == BlobData::kToEndOfFile));
   handle->RegisterFile(file_backed_blob_factory, std::move(element),
                        synchronous_register);
+  handle->RecordReplayTrackPipe();
   return handle;
 }
 
@@ -305,8 +310,32 @@ scoped_refptr<BlobDataHandle> BlobDataHandle::Create(
     uint64_t size,
     mojo::PendingRemote<mojom::blink::Blob> blob_remote) {
   CHECK(blob_remote.is_valid());
-  return base::AdoptRef(
+  scoped_refptr<BlobDataHandle> handle = base::AdoptRef(
       new BlobDataHandle(uuid, type, size, std::move(blob_remote)));
+  handle->RecordReplayTrackPipe();
+  return handle;
+}
+
+// The destructor leaks the pipe (see there), and this closes it at the GC poll
+// after the recording destroyed the handle. The replay can still have the
+// handle then, held only by objects its GC has yet to finalize, which don't use
+// the pipe. Its value stays the same across the remote's Clone() and ReadAll().
+//
+// Only main thread handles: the destructor can run on any thread, and has to
+// reach an isolate which outlives the handle. A worker's handles keep leaking.
+void BlobDataHandle::RecordReplayTrackPipe() {
+  if (!recordreplay::IsRecordingOrReplaying() || !IsMainThread()) {
+    return;
+  }
+  base::AutoLock locker(blob_remote_lock_);
+  if (!blob_remote_.is_valid()) {
+    return;
+  }
+  MojoHandle pipe = blob_remote_.internal_state()->pipe.get().value();
+  record_replay_isolate_ = v8::Isolate::TryGetCurrent();
+  record_replay_release_id_ = RecordReplayGCRelease::TrackWithoutKeepAlive(
+      record_replay_isolate_,
+      base::BindOnce([](MojoHandle pipe) { MojoClose(pipe); }, pipe));
 }
 
 BlobDataHandle::BlobDataHandle()
@@ -391,6 +420,10 @@ BlobDataHandle::~BlobDataHandle() {
     recordreplay::AutoPassThroughEvents pass_through;
     base::AutoLock locker(blob_remote_lock_);
     std::ignore = blob_remote_.PassPipe().release();
+    if (record_replay_release_id_) {
+      v8::replayio::NoteReplayGCReleaseCollected(record_replay_isolate_,
+                                                 record_replay_release_id_);
+    }
   }
 }
 
