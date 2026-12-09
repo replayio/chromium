@@ -52,7 +52,8 @@ namespace recordreplay {
   Macro(V8RecordReplayIsInReplayCode,                                   \
         (const char* why), (why), bool, false)                          \
   Macro(V8RecordReplayHasAsserts, (), (), bool, false)                  \
-  Macro(V8RecordReplayHadMismatch, (), (), bool, false)
+  Macro(V8RecordReplayHadMismatch, (), (), bool, false)                 \
+  Macro(V8RecordReplayEnableWebAssemblyTrapHandler, (), (), bool, false)
 
 #define ForEachV8APIVoid(Macro)                                         \
   Macro(V8RecordReplayAssertVA,                                         \
@@ -527,6 +528,10 @@ void BrowserEvent(const char* name, const base::DictValue& info) {
 
 bool HasDivergedFromRecording() {
   return V8RecordReplayHasDivergedFromRecording();
+}
+
+bool EnableWebAssemblyTrapHandler() {
+  return V8RecordReplayEnableWebAssemblyTrapHandler();
 }
 
 bool AllowSideEffects() {
