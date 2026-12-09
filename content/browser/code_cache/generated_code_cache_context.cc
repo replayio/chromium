@@ -23,6 +23,7 @@
 #include "base/memory/scoped_refptr.h"
 #include "base/metrics/histogram_macros.h"
 #include "base/numerics/safe_conversions.h"
+#include "base/record_replay.h"
 #include "base/sequence_checker.h"
 #include "base/system/sys_info.h"
 #include "base/task/bind_post_task.h"
@@ -193,9 +194,13 @@ void GeneratedCodeCacheContext::InitializeOnThread(const base::FilePath& path,
     if (blink::features::IsInlineScriptCacheEnabled()) {
       persistent_cache_collection_ = MakePersistentCacheCollection(
           max_bytes_js, path, persistent_cache_collection_path);
-    } else {
+    } else if (!recordreplay::RecordsAllContent()) {
       // Delete the PersistentCache files that won't be used to avoid wasting
       // space.
+      //
+      // A recording browser turns the PersistentCache off only for this run
+      // (see blink::features::IsPersistentCacheForCodeCacheEnabled), and the
+      // same profile's ordinary sessions keep using it, so its files stay.
       base::ThreadPool::CreateSequencedTaskRunner({base::MayBlock()})
           ->PostTask(
               FROM_HERE,
