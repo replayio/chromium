@@ -315,6 +315,11 @@ NetworkResourcesData::ResourceData::RecordReplayCollectedContent(
 }
 
 void NetworkResourcesData::ResourceData::FontResourceDataWillBeCleared() {
+  // While recording or replaying, data which left its NetworkResourcesData
+  // drops its resource but stays the font's observer until the GC collects it.
+  if (!cached_resource_) {
+    return;
+  }
   if (cached_resource_->ResourceBuffer()) {
     // Save the cached resource before its data becomes unavailable.
     network_resources_data_->MaybeAddResourceData(
