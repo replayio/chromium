@@ -5455,6 +5455,7 @@ void LocalFrameView::NotifyVideoIsDominantVisibleStatus(
 }
 
 bool LocalFrameView::HasDominantVideoElement() const {
+  fullscreen_video_elements_.RecordReplayDropReleased();
   return !fullscreen_video_elements_.empty();
 }
 

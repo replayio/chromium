@@ -52,6 +52,7 @@
 #include "third_party/blink/renderer/core/layout/hit_test_request.h"
 #include "third_party/blink/renderer/core/paint/layout_object_counter.h"
 #include "third_party/blink/renderer/core/view_transition/view_transition_request_forward.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_weak_set.h"
 #include "third_party/blink/renderer/platform/geometry/physical_offset.h"
 #include "third_party/blink/renderer/platform/graphics/color.h"
 #include "third_party/blink/renderer/platform/graphics/compositor_element_id.h"
@@ -1426,7 +1427,10 @@ class CORE_EXPORT LocalFrameView final
   scoped_refptr<const cc::AnimatedImageFrameIndexMap>
       animated_image_frame_indexes_;
 
-  HeapHashSet<WeakMember<HTMLVideoElement>> fullscreen_video_elements_;
+  // The overlay popup detector reads whether this is empty after each frame,
+  // and the recording and its replay collect a removed video at different
+  // points, so a removed video leaves at the same point on both sides.
+  RecordReplayWeakSet<HTMLVideoElement> fullscreen_video_elements_;
 
   std::unique_ptr<OverlayInterstitialAdDetector>
       overlay_interstitial_ad_detector_;
