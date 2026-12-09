@@ -98,19 +98,49 @@ RecordReplayPrefetchedImageProvider::~RecordReplayPrefetchedImageProvider() {
   }
 }
 
-static sk_sp<SkImage> RecordReplayCopyImage(const sk_sp<SkImage>& image) {
+namespace {
+
+// A replay's copies of decoded images, keyed by the unique ID of the decode
+// cache's image, which no other image reuses. Every tile an image covers
+// prefetches the same decoded image, so the notes of all those tiles share one
+// copy instead of each copying the whole image on every raster. A copy is
+// dropped once no note holds it.
+struct RecordReplayImageCopies {
+  base::Lock lock;
+  std::map<uint32_t, sk_sp<SkImage>> copies GUARDED_BY(lock);
+};
+
+RecordReplayImageCopies& GetImageCopies() {
+  static base::NoDestructor<RecordReplayImageCopies> copies;
+  return *copies;
+}
+
+sk_sp<SkImage> RecordReplayCopyImage(
+    std::map<uint32_t, sk_sp<SkImage>>& copies,
+    const sk_sp<SkImage>& image) {
   if (!image) {
     return nullptr;
   }
-  SkPixmap pixmap;
-  if (image->peekPixels(&pixmap)) {
-    return SkImages::RasterFromPixmapCopy(pixmap);
+  sk_sp<SkImage>& copy = copies[image->uniqueID()];
+  if (!copy) {
+    SkPixmap pixmap;
+    copy = image->peekPixels(&pixmap) ? SkImages::RasterFromPixmapCopy(pixmap)
+                                      : image->makeRasterImage(nullptr);
   }
-  return image->makeRasterImage(nullptr);
+  return copy;
 }
+
+}  // namespace
 
 void RecordReplayPrefetchedImageProvider::CopyDecodedImages() {
   RecordReplayScopedIsolatedDraw isolated("RecordReplayCopyRasterImages");
+  RecordReplayImageCopies& shared = GetImageCopies();
+  base::AutoLock lock(shared.lock);
+  // Only this map hands out references to a copy, so one that only the map
+  // holds can't be taken again by a note on another thread.
+  std::erase_if(shared.copies, [](const auto& item) {
+    return !item.second || item.second->unique();
+  });
   for (auto& entry : entries_) {
     if (!entry->image || !entry->image->image()) {
       continue;
@@ -118,8 +148,8 @@ void RecordReplayPrefetchedImageProvider::CopyDecodedImages() {
     // The gainmap's pixels are in the decode cache's memory too.
     const DecodedDrawImage& decoded = *entry->image;
     entry->copy = DecodedDrawImage(
-        RecordReplayCopyImage(decoded.image()),
-        RecordReplayCopyImage(decoded.gainmap_image()),
+        RecordReplayCopyImage(shared.copies, decoded.image()),
+        RecordReplayCopyImage(shared.copies, decoded.gainmap_image()),
         decoded.dark_mode_color_filter(), decoded.src_rect_offset(),
         decoded.scale_adjustment(), decoded.filter_quality(),
         decoded.is_budgeted());
