@@ -5,6 +5,7 @@
 #ifndef THIRD_PARTY_BLINK_RENDERER_CORE_SVG_SVG_RESOURCE_H_
 #define THIRD_PARTY_BLINK_RENDERER_CORE_SVG_SVG_RESOURCE_H_
 
+#include "base/record_replay.h"
 #include "third_party/blink/renderer/core/css/css_url_data.h"
 #include "third_party/blink/renderer/core/loader/resource/image_resource_observer.h"
 #include "third_party/blink/renderer/core/svg/svg_resource_document_observer.h"
@@ -138,6 +139,10 @@ class SVGResource : public GarbageCollected<SVGResource> {
 // Local resource reference (see SVGResource.)
 class LocalSVGResource final : public SVGResource {
  public:
+  // Replay: gives Document::svg_resources_needing_invalidation_ the same
+  // iteration order in a replay as in its recording.
+  HAS_RECORD_REPLAY_ID();
+
   LocalSVGResource(TreeScope&, const AtomicString& id);
 
   void Unregister();

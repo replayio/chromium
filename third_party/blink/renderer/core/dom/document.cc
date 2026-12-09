@@ -3389,7 +3389,8 @@ void Document::ScheduleSVGResourceInvalidation(LocalSVGResource& resource) {
 }
 
 void Document::InvalidatePendingSVGResources() {
-  HeapHashSet<Member<LocalSVGResource>> pending_resources;
+  HeapHashSet<Member<LocalSVGResource>, blink::MemberHashRecordReplayId<LocalSVGResource>>
+      pending_resources;
   svg_resources_needing_invalidation_.swap(pending_resources);
   for (LocalSVGResource* resource : pending_resources) {
     resource->NotifyContentChanged();
