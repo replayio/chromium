@@ -327,7 +327,7 @@ class CC_PAINT_EXPORT PaintImage {
 
   explicit operator bool() const {
     recordreplay::AssertMaybeEventsDisallowed(
-        "PaintImage::operator bool=%d %d %d", !!deferred_paint_record_,
+        "PaintImage::operator_bool %d %d %d", !!deferred_paint_record_,
         !!cached_sk_image_, !!texture_backing_);
     return deferred_paint_record_ || cached_sk_image_ || texture_backing_;
   }

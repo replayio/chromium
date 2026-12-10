@@ -814,7 +814,7 @@ void InterfaceEndpointClient::NotifyError(
   }
 
   // Skip user Callback Invokes on a leaked client (owner already gone).
-  if (RecordReplayLeaked("InterfaceEndpointClient::NotifyError leaked")) {
+  if (RecordReplayLeaked("InterfaceEndpointClient::NotifyError.leaked")) {
     return;
   }
 
@@ -897,7 +897,7 @@ bool InterfaceEndpointClient::AcceptNotifyIdle() {
 
   // With no outstanding unacked messages, a NotifyIdle received implies that
   // the peer really is idle. We can invoke our idle handler.
-  if (!RecordReplayLeaked("InterfaceEndpointClient::AcceptNotifyIdle leaked")) {
+  if (!RecordReplayLeaked("InterfaceEndpointClient::AcceptNotifyIdle.leaked")) {
     idle_handler_.Run();
   }
   return true;
@@ -1070,7 +1070,7 @@ bool InterfaceEndpointClient::HandleValidatedMessage(Message* message) {
   bool accepted_interface_message = false;
   bool has_response = false;
   const bool leaked = RecordReplayLeaked(
-      "InterfaceEndpointClient::HandleValidatedMessage leaked");
+      "InterfaceEndpointClient::HandleValidatedMessage.leaked");
   if (message->has_flag(Message::kFlagExpectsResponse)) {
     recordreplay::Assert("InterfaceEndpointClient::HandleValidatedMessage.B");
     has_response = true;
