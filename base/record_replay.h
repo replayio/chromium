@@ -287,6 +287,10 @@ struct AutoPassThroughEventsIfDisallowed {
 bool HasDivergedFromRecording();
 bool AllowSideEffects();
 
+// Enables V8's WebAssembly trap handler when recording or replaying, with the
+// driver offering faults to it. Returns whether it is enabled.
+bool EnableWebAssemblyTrapHandler();
+
 // The completion event of a cross-process synchronous mojo call, listed for as
 // long as the call is in flight. Replies come from the recording, so a diverged
 // child gets none: a thread already inside such a call waits on an event
