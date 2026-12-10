@@ -38,8 +38,8 @@ test("webgl_service_unittests") {
     "//gpu/command_buffer/common",
     "//gpu/command_buffer/common:gles2",
     "//testing/gtest",
-    "//third_party/khronos:khronos_headers",
   ]
+  configs += [ "//third_party/khronos:khronos_headers" ]
   if (use_ozone) {
     deps += [ "//ui/ozone" ]
   }
