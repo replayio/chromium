@@ -672,8 +672,6 @@ component("base") {
     "record_replay.cc",
     "record_replay.h",
     "record_replay_gpu_raster.h",
-    "record_replay_webgl.cc",
-    "record_replay_webgl.h",
     "record_replay_isolated_draw_asserts.cc",
     "record_replay_isolated_draw_asserts.h",
     "record_replay_partition_alloc.h",

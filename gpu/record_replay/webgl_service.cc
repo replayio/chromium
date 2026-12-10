@@ -2,21 +2,23 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-// This file belongs to a native module, NOT the recorded renderer. In
-// particular, linking this into the renderer and using AutoPassThroughEvents
-// would not isolate GL loading, worker threads, or driver state from replay.
-#include "base/record_replay_webgl.h"
+// Software execution is ordinary Chromium target code. The existing backend
+// supplies replay-space allocation and snapshots; no native-loader ABI is used.
+#include "gpu/record_replay/webgl_service.h"
+
+#include <stdlib.h>
 
 #include <map>
 #include <memory>
 #include <string>
 
-#include "base/at_exit.h"
-#include "base/command_line.h"
+#include "base/check.h"
 #include "base/containers/span.h"
-#include "base/feature_list.h"
 #include "base/memory/ref_counted.h"
 #include "base/no_destructor.h"
+#include "base/record_replay.h"
+#include "base/record_replay_gpu_raster.h"
+#include "base/synchronization/lock.h"
 #include "base/time/time.h"
 #include "gpu/command_buffer/common/buffer.h"
 #include "gpu/command_buffer/common/cmd_buffer_common.h"
@@ -37,19 +39,14 @@
 #include "ui/gl/gl_surface.h"
 #include "ui/gl/init/gl_factory.h"
 
-#if BUILDFLAG(IS_OZONE)
-#include "ui/ozone/public/ozone_platform.h"
-#endif
-
 namespace {
 
 using recordreplay::WebGLReplayOperation;
 using recordreplay::WebGLReplayRequest;
 using recordreplay::WebGLReplayStatus;
 
-// The proxy owns this mapping. Dispatch is synchronous, so no native worker
-// retains a read/write in flight across a dispatch boundary. The backend must
-// additionally pin these mappings across calls until unregister/context destroy.
+// The proxy owns this mapping. Work must finish before a dispatch returns so
+// recorded progress cannot let the renderer recycle memory still in use.
 class BorrowedBuffer final : public gpu::BufferBacking {
  public:
   explicit BorrowedBuffer(base::span<uint8_t> memory) : memory_(memory) {}
@@ -63,7 +60,7 @@ class BorrowedBuffer final : public gpu::BufferBacking {
   base::span<uint8_t> memory_;
 };
 
-// Native traces and callbacks must never enter the recorded renderer. Original
+// Software traces and callbacks must never enter the recorded renderer. Original
 // IPC supplies its console messages, query callbacks, and return-data messages.
 class NullOutputter final : public gpu::gles2::Outputter {
  public:
@@ -82,6 +79,19 @@ class NullOutputter final : public gpu::gles2::Outputter {
 
 class Context final : public gpu::CommandBufferServiceClient,
                       public gpu::DecoderClient {
+  // Different requests can originate on different existing renderer threads.
+  // Do not leave a GL context bound to one after releasing the service lock.
+  class ScopedCurrent {
+   public:
+    explicit ScopedCurrent(Context& owner) : owner_(owner) {}
+    ~ScopedCurrent() {
+      owner_.context_->ReleaseCurrent(owner_.surface_.get());
+    }
+
+   private:
+    Context& owner_;
+  };
+
  public:
   explicit Context(bool passthrough)
       : preferences_(Preferences(passthrough)),
@@ -93,6 +103,9 @@ class Context final : public gpu::CommandBufferServiceClient,
       const bool current = context_ && context_->MakeCurrent(surface_.get());
       decoder_->Destroy(current);
       decoder_.reset();
+      if (current) {
+        context_->ReleaseCurrent(surface_.get());
+      }
     }
   }
 
@@ -114,6 +127,7 @@ class Context final : public gpu::CommandBufferServiceClient,
     if (!context_ || !context_->MakeCurrent(surface_.get())) {
       return false;
     }
+    ScopedCurrent current(*this);
     decoder_ = gpu::gles2::GLES2Decoder::Create(
         this, &command_buffer_, &outputter_, group_.get());
     return decoder_->Initialize(surface_, context_, true, type, true) ==
@@ -124,17 +138,19 @@ class Context final : public gpu::CommandBufferServiceClient,
     if (!decoder_->MakeCurrent()) {
       return WebGLReplayStatus::kContextLost;
     }
+    ScopedCurrent current(*this);
     switch (request.operation) {
       case WebGLReplayOperation::kRegisterBuffer: {
         if (request.argument <= 0 || !request.memory || !request.memory_size ||
-            request.memory > UINTPTR_MAX - request.memory_size ||
+            reinterpret_cast<uintptr_t>(request.memory) >
+                UINTPTR_MAX - request.memory_size ||
             command_buffer_.GetTransferBuffer(request.argument)) {
           return WebGLReplayStatus::kInvalidRequest;
         }
-        // SAFETY: The backend validates and pins the entire renderer mapping
-        // before entering the native service. The ABI carries its exact size.
+        // SAFETY: The proxy passes the mapping it just created and its exact
+        // size, and unregisters it before releasing the renderer reference.
         auto bytes = UNSAFE_BUFFERS(base::span(
-            reinterpret_cast<uint8_t*>(request.memory), request.memory_size));
+            static_cast<uint8_t*>(request.memory), request.memory_size));
         auto buffer = base::MakeRefCounted<gpu::Buffer>(
             std::make_unique<BorrowedBuffer>(bytes));
         return command_buffer_.RegisterTransferBuffer(request.argument, buffer)
@@ -181,8 +197,8 @@ class Context final : public gpu::CommandBufferServiceClient,
   }
 
   WebGLReplayStatus Flush(int32_t put_offset) {
-    // All work is native. This timeout never controls recorded execution: a
-    // failure aborts replay instead of synthesizing a different GPU observation.
+    // Failure aborts replay instead of synthesizing a different recorded GPU
+    // observation. This scope uses the existing pass-through clock binding.
     const auto deadline = base::TimeTicks::Now() + base::Seconds(30);
     do {
       if (command_buffer_.scheduled()) {
@@ -247,7 +263,7 @@ class Service {
   }
 
   WebGLReplayStatus Dispatch(const WebGLReplayRequest& request) {
-    if (request.operation == WebGLReplayOperation::kResetService) {
+    if (request.operation == WebGLReplayOperation::kResetServiceForTesting) {
       contexts_.clear();
       return WebGLReplayStatus::kSuccess;
     }
@@ -281,18 +297,6 @@ class Service {
 
  private:
   bool InitializeGL() {
-    if (!base::CommandLine::InitializedForCurrentProcess()) {
-      base::CommandLine::Init(0, nullptr);
-    }
-    if (!base::FeatureList::GetInstance()) {
-      base::FeatureList::SetInstance(std::make_unique<base::FeatureList>());
-    }
-#if BUILDFLAG(IS_OZONE)
-    // Software replay must not open a display server or a hardware device.
-    base::CommandLine::ForCurrentProcess()->AppendSwitchASCII("ozone-platform",
-                                                            "headless");
-    ui::OzonePlatform::InitializeForGPU(ui::OzonePlatform::InitParams());
-#endif
     const gl::GLImplementationParts implementation(
         gl::ANGLEImplementation::kSwiftShader);
     if (gl::GetGLImplementation() == gl::kGLImplementationNone &&
@@ -308,39 +312,38 @@ class Service {
     return display_ != nullptr;
   }
 
-  base::ShadowingAtExitManager at_exit_;
   gl::GLDisplay* display_ = nullptr;
   std::map<uint64_t, std::unique_ptr<Context>> contexts_;
 };
 
 }  // namespace
 
-#if defined(_WIN32)
-#define WEBGL_SERVICE_EXPORT __declspec(dllexport)
-#else
-#define WEBGL_SERVICE_EXPORT __attribute__((visibility("default")))
-#endif
+namespace recordreplay {
 
-extern "C" WEBGL_SERVICE_EXPORT recordreplay::WebGLReplayStatus
-ReplayWebGLServiceDispatch(const recordreplay::WebGLReplayRequest* request) {
-  if (!request || request->version != recordreplay::kWebGLReplayVersion ||
-      request->size != sizeof(*request)) {
-    return recordreplay::WebGLReplayStatus::kInvalidRequest;
-  }
-  // The backend initializes native base/GL platform support and serializes all
-  // calls on a single native thread. This state must never enter a recording.
-  static base::NoDestructor<std::unique_ptr<Service>> service;
-  static bool shut_down = false;
-  if (request->operation == WebGLReplayOperation::kShutdownService) {
-    service->reset();
-    shut_down = true;
-    return WebGLReplayStatus::kSuccess;
-  }
-  if (shut_down) {
-    return WebGLReplayStatus::kUnavailable;
-  }
-  if (!*service) {
-    *service = std::make_unique<Service>();
-  }
-  return (*service)->Dispatch(*request);
+bool WebGLReplayRequested() {
+  static const bool requested = getenv("RECORD_REPLAY_WEBGL") != nullptr;
+  return requested && GpuRasterRequested();
 }
+
+void ReplayWebGL(const WebGLReplayRequest& request) {
+  if (!IsReplaying()) {
+    return;
+  }
+  AutoPassThroughEvents pass_through;
+  const auto status = ExecuteWebGL(request);
+  CHECK(status == WebGLReplayStatus::kSuccess)
+      << "Software WebGL replay failed: operation="
+      << static_cast<uint32_t>(request.operation)
+      << " status=" << static_cast<uint32_t>(status);
+}
+
+WebGLReplayStatus ExecuteWebGL(const WebGLReplayRequest& request) {
+  // Requests may originate on existing renderer main or worker threads. Keep
+  // service access synchronous and serialized, with no additional service thread.
+  static base::NoDestructor<base::Lock> lock;
+  base::AutoLock guard(*lock);
+  static base::NoDestructor<Service> service;
+  return service->Dispatch(request);
+}
+
+}  // namespace recordreplay

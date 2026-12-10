@@ -303,8 +303,8 @@ class GPU_IPC_CLIENT_EXPORT CommandBufferProxyImpl
   int32_t last_put_offset_ = -1;
   bool has_buffer_ = false;
 
-  // Set identically in recording and replay. No native pointers live in the
-  // recorded heap; the backend keys native state by command_buffer_id_.
+  // Set identically in recording and replay. Software state is created only
+  // during replay and lives in normal replay-managed memory.
   bool replay_webgl_ = false;
   void ReplayWebGLOperation(recordreplay::WebGLReplayOperation operation,
                            int32_t argument = 0,

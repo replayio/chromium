@@ -2,20 +2,22 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-#include "base/record_replay_webgl.h"
+#include "gpu/record_replay/webgl_service.h"
 
 #include <array>
 #include <cstddef>
 #include <cstring>
-#include <type_traits>
 
+#include "base/command_line.h"
 #include "base/test/task_environment.h"
+#include "build/build_config.h"
 #include "gpu/command_buffer/common/gles2_cmd_format.h"
 #include "testing/gtest/include/gtest/gtest.h"
 #include "third_party/khronos/GLES2/gl2.h"
 
-extern "C" recordreplay::WebGLReplayStatus ReplayWebGLServiceDispatch(
-    const recordreplay::WebGLReplayRequest* request);
+#if BUILDFLAG(IS_OZONE)
+#include "ui/ozone/public/ozone_platform.h"
+#endif
 
 namespace {
 
@@ -23,25 +25,21 @@ using recordreplay::WebGLReplayOperation;
 using recordreplay::WebGLReplayRequest;
 using recordreplay::WebGLReplayStatus;
 
-static_assert(std::is_standard_layout_v<WebGLReplayRequest>);
-static_assert(std::is_trivially_copyable_v<WebGLReplayRequest>);
-static_assert(sizeof(WebGLReplayRequest) == 40);
-
-TEST(WebGLReplayService, RejectsIncompatibleABI) {
-  EXPECT_EQ(ReplayWebGLServiceDispatch(nullptr),
-            WebGLReplayStatus::kInvalidRequest);
-  WebGLReplayRequest request;
-  ++request.version;
-  EXPECT_EQ(ReplayWebGLServiceDispatch(&request),
-            WebGLReplayStatus::kInvalidRequest);
-  request.version = recordreplay::kWebGLReplayVersion;
-  --request.size;
-  EXPECT_EQ(ReplayWebGLServiceDispatch(&request),
-            WebGLReplayStatus::kInvalidRequest);
-}
-
 class WebGLReplayServiceTest : public testing::Test {
  protected:
+  void SetUp() override {
+#if BUILDFLAG(IS_OZONE)
+    // The standalone test has no renderer startup to initialize Ozone.
+    static const bool initialized = [] {
+      base::CommandLine::ForCurrentProcess()->AppendSwitchASCII(
+          "ozone-platform", "headless");
+      ui::OzonePlatform::InitializeForGPU(ui::OzonePlatform::InitParams());
+      return true;
+    }();
+    ASSERT_TRUE(initialized);
+#endif
+  }
+
   WebGLReplayStatus Call(WebGLReplayOperation operation,
                         int32_t argument = 0,
                         void* memory = nullptr,
@@ -50,13 +48,13 @@ class WebGLReplayServiceTest : public testing::Test {
     request.operation = operation;
     request.context_id = 17;
     request.argument = argument;
-    request.memory = reinterpret_cast<uintptr_t>(memory);
+    request.memory = memory;
     request.memory_size = size;
-    return ReplayWebGLServiceDispatch(&request);
+    return recordreplay::ExecuteWebGL(request);
   }
 
   void TearDown() override {
-    EXPECT_EQ(Call(WebGLReplayOperation::kResetService),
+    EXPECT_EQ(Call(WebGLReplayOperation::kResetServiceForTesting),
               WebGLReplayStatus::kSuccess);
   }
 
