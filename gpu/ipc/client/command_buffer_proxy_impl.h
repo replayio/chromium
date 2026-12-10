@@ -48,6 +48,10 @@
 
 class GURL;
 
+namespace recordreplay {
+enum class WebGLReplayOperation : uint32_t;
+}
+
 namespace base {
 class HistogramBase;
 }
@@ -298,6 +302,14 @@ class GPU_IPC_CLIENT_EXPORT CommandBufferProxyImpl
   uint32_t last_flush_id_ = 0;
   int32_t last_put_offset_ = -1;
   bool has_buffer_ = false;
+
+  // Set identically in recording and replay. No native pointers live in the
+  // recorded heap; the backend keys native state by command_buffer_id_.
+  bool replay_webgl_ = false;
+  void ReplayWebGLOperation(recordreplay::WebGLReplayOperation operation,
+                           int32_t argument = 0,
+                           void* memory = nullptr,
+                           uint32_t memory_size = 0);
 
   scoped_refptr<base::SequencedTaskRunner> default_task_runner_;
   mojo::SharedAssociatedRemote<mojom::CommandBuffer> command_buffer_;

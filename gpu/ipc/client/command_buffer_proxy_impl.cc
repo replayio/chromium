@@ -9,6 +9,7 @@
 
 #include "base/command_line.h"
 #include "base/record_replay.h"
+#include "base/record_replay_webgl.h"
 #include "base/functional/bind.h"
 #include "base/functional/callback.h"
 #include "base/location.h"
@@ -203,6 +204,24 @@ CommandBufferProxyImpl::~CommandBufferProxyImpl() {
   ShutdownClientMessageFilter();
   DisconnectChannel();
   CancelAllQueries();
+  ReplayWebGLOperation(recordreplay::WebGLReplayOperation::kDestroyContext);
+}
+
+void CommandBufferProxyImpl::ReplayWebGLOperation(
+    recordreplay::WebGLReplayOperation operation,
+    int32_t argument,
+    void* memory,
+    uint32_t memory_size) {
+  if (!replay_webgl_) {
+    return;
+  }
+  recordreplay::WebGLReplayRequest request;
+  request.operation = operation;
+  request.context_id = command_buffer_id_.GetUnsafeValue();
+  request.argument = argument;
+  request.memory = reinterpret_cast<uintptr_t>(memory);
+  request.memory_size = memory_size;
+  recordreplay::ReplayWebGL(request);
 }
 
 base::WeakPtr<CommandBufferProxyImpl> CommandBufferProxyImpl::AsWeakPtr() {
@@ -219,6 +238,13 @@ ContextResult CommandBufferProxyImpl::Initialize(
   // Drop the |channel_| if this method does not succeed and early-outs, to
   // prevent cleanup on destruction.
   auto channel = std::move(channel_);
+
+  const bool replay_webgl = recordreplay::WebGLReplayRequested() &&
+      recordreplay::IsRecordingOrReplaying() && attribs->is_gles() &&
+      IsWebGLContextType(attribs->get_gles()->context_type);
+  const auto context_type = attribs->is_gles()
+                                ? attribs->get_gles()->context_type
+                                : CONTEXT_TYPE_OPENGLES2;
 
   auto params = mojom::CreateCommandBufferParams::New();
   params->stream_id = stream_id_;
@@ -287,6 +313,14 @@ ContextResult CommandBufferProxyImpl::Initialize(
   }
 
   channel_ = std::move(channel);
+  replay_webgl_ = replay_webgl;
+  if (replay_webgl_) {
+    recordreplay::WebGLReplayRequest request;
+    request.context_id = command_buffer_id_.GetUnsafeValue();
+    request.context_type = static_cast<uint32_t>(context_type);
+    request.argument = channel_->gpu_info().passthrough_cmd_decoder ? 1 : 0;
+    recordreplay::ReplayWebGL(request);
+  }
   return result;
 }
 
@@ -405,6 +439,10 @@ void CommandBufferProxyImpl::OrderingBarrierHelper(int32_t put_offset) {
 
   if (last_put_offset_ == put_offset)
     return;
+  // Complete native reads/writes before recorded progress can authorize reuse
+  // of the command ring or any transfer-buffer allocation. Do not replace the
+  // original IPC: its messages, callbacks, and state still replay normally.
+  ReplayWebGLOperation(recordreplay::WebGLReplayOperation::kFlush, put_offset);
   last_put_offset_ = put_offset;
   last_flush_id_ = channel_->OrderingBarrier(
       route_id_, put_offset, std::move(pending_sync_token_fences_),
@@ -487,6 +525,7 @@ void CommandBufferProxyImpl::SetGetBuffer(int32_t shm_id) {
     return;
 
   command_buffer_->SetGetBuffer(shm_id);
+  ReplayWebGLOperation(recordreplay::WebGLReplayOperation::kSetGetBuffer, shm_id);
   last_put_offset_ = -1;
   has_buffer_ = (shm_id > 0);
 }
@@ -527,6 +566,8 @@ scoped_refptr<gpu::Buffer> CommandBufferProxyImpl::CreateTransferBuffer(
   *id = new_id;
   scoped_refptr<gpu::Buffer> buffer(gpu::MakeBufferFromSharedMemory(
       std::move(shared_memory_region), std::move(shared_memory_mapping)));
+  ReplayWebGLOperation(recordreplay::WebGLReplayOperation::kRegisterBuffer,
+                      new_id, buffer->memory(), buffer->size());
   return buffer;
 }
 
@@ -542,6 +583,7 @@ void CommandBufferProxyImpl::DestroyTransferBuffer(int32_t id) {
               route_id_, mojom::DeferredCommandBufferRequestParams::
                              NewDestroyTransferBuffer(id))),
       /*sync_token_fences=*/{}, /*release_count=*/0);
+  ReplayWebGLOperation(recordreplay::WebGLReplayOperation::kDestroyBuffer, id);
 }
 
 void CommandBufferProxyImpl::ForceLostContext(error::ContextLostReason reason) {
