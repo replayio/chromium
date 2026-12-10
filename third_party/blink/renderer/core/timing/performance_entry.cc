@@ -59,7 +59,7 @@ PerformanceEntry::PerformanceEntry(const AtomicString& name,
                        start_time,
                        source,
                        navigation_id) {
-  recordreplay::Assert("[RUN-2317-2316] PerformanceEntry A %d %u", index_, navigation_id);
+  recordreplay::Assert("PerformanceEntry.A %d %u", index_, navigation_id);
 }
 
 PerformanceEntry::PerformanceEntry(double duration,
@@ -73,7 +73,7 @@ PerformanceEntry::PerformanceEntry(double duration,
       index_(index_seq.GetNext()),
       source_(source),
       navigation_id_(navigation_id) {
-  recordreplay::Assert("[RUN-2317-2316] PerformanceEntry B %d %u", index_, navigation_id);
+  recordreplay::Assert("PerformanceEntry.B %d %u", index_, navigation_id);
 }
 
 PerformanceEntry::~PerformanceEntry() = default;

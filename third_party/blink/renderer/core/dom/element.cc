@@ -2297,8 +2297,8 @@ bool Element::HasAttributeIgnoringNamespace(
 }
 
 void Element::SynchronizeAllAttributes() const {
-  recordreplay::Assert("[RUN-2424-3238] Element::SynchronizeAllAttributes %d",
-                        HasElementData());
+  recordreplay::Assert("Element::SynchronizeAllAttributes %d",
+                       HasElementData());
   if (!HasElementData()) {
     return;
   }
@@ -5287,8 +5287,8 @@ const ComputedStyle* Element::StyleForLayoutObject(
 
   new_style_recalc_context.old_style = PostStyleUpdateScope::GetOldStyle(*this);
   bool has_custom_style_callbacks = HasCustomStyleCallbacks();
-  recordreplay::Assert("[RUN-2424-3227] Element::StyleForLayoutObject %d",
-    has_custom_style_callbacks);
+  recordreplay::Assert("Element::StyleForLayoutObject %d",
+                       has_custom_style_callbacks);
   const ComputedStyle* style =
       has_custom_style_callbacks
           ? CustomStyleForLayoutObject(new_style_recalc_context)
@@ -5478,8 +5478,7 @@ void Element::RecalcStyle(const StyleRecalcChange change,
          this == GetDocument().documentElement())
       << "No recalc for Elements outside flat tree";
 
-  recordreplay::Assert("[RUN-1436-1437] Element::RecalcStyle A %d %d", 
-                       RecordReplayId(),
+  recordreplay::Assert("Element::RecalcStyle.A %d %d", RecordReplayId(),
                        HasCustomStyleCallbacks());
 
   DisplayLockStyleScope display_lock_style_scope(this);
@@ -5535,7 +5534,7 @@ void Element::RecalcStyle(const StyleRecalcChange change,
     if (HasCustomStyleCallbacks()) {
       DidRecalcStyle(child_change);
     }
-    recordreplay::Assert("[RUN-1436-1437] Element::RecalcStyle B");
+    recordreplay::Assert("Element::RecalcStyle.B");
     return;
   }
 
@@ -5562,7 +5561,7 @@ void Element::RecalcStyle(const StyleRecalcChange change,
       if (!change.IsSuppressed()) {
         if (SkipStyleRecalcForContainer(*style, child_change,
                                         style_recalc_context)) {
-          recordreplay::Assert("[RUN-1436-1437] Element::RecalcStyle C");
+          recordreplay::Assert("Element::RecalcStyle.C");
           return;
         }
       }
@@ -5657,7 +5656,7 @@ void Element::RecalcStyle(const StyleRecalcChange change,
     }
   }
 
-  recordreplay::Assert("[RUN-1436-1437] Element::RecalcStyle D %d", !!GetShadowRoot());
+  recordreplay::Assert("Element::RecalcStyle.D %d", !!GetShadowRoot());
   if (child_change.TraverseChildren(*this)) {
     if (ShadowRoot* root = GetShadowRoot()) {
       root->RecalcDescendantStyles(child_change, child_recalc_context, *this);
@@ -5669,7 +5668,7 @@ void Element::RecalcStyle(const StyleRecalcChange change,
       RecalcDescendantStyles(child_change, child_recalc_context, *this);
     }
   }
-  recordreplay::Assert("[RUN-1436-1437] Element::RecalcStyle E");
+  recordreplay::Assert("Element::RecalcStyle.E");
 
   if (child_change.TraversePseudoElements(*this)) {
     // Scroll markers have special rules for the document element.
@@ -5964,7 +5963,7 @@ StyleRecalcChange Element::RecalcOwnStyle(
   ComputedStyle::Difference diff =
       ComputedStyle::ComputeDifference(old_style, new_style);
   REPLAY_ASSERT_MAYBE_EVENTS_DISALLOWED(
-      "Element::RecalcOwnStyle diff %s %d %d %d", nodeName().Utf8().c_str(),
+      "Element::RecalcOwnStyle.diff %s %d %d %d", nodeName().Utf8().c_str(),
       static_cast<int>(diff), !!old_style, !!new_style);
   if (ViewTransitionUtils::GetTransition(*this)) {
     // Even if the computed style is an exact match, we must trigger pseudo-
@@ -6289,8 +6288,7 @@ StyleRecalcChange Element::RecalcOwnStyle(
       layout_object->Remove();
     }
     layout_object->SetStyle(*layout_style, apply_changes);
-    recordreplay::Assert("[RUN-3109-3242] Element::RecalcOwnStyle B %d",
-                         !!layout_style);
+    recordreplay::Assert("Element::RecalcOwnStyle.B %d", !!layout_style);
     if (needs_reinsert) {
       LayoutTreeBuilderTraversal::ParentLayoutObject(*this)->AddChild(
           layout_object,
@@ -6299,8 +6297,8 @@ StyleRecalcChange Element::RecalcOwnStyle(
     }
   }
 
-  recordreplay::Assert("[RUN-3109-3242] Element::RecalcOwnStyle C %d %d",
-                       !!new_style, !!old_style);
+  recordreplay::Assert("Element::RecalcOwnStyle.C %d %d", !!new_style,
+                       !!old_style);
   return child_change;
 }
 
@@ -10609,8 +10607,7 @@ const ComputedStyle* Element::EnsureComputedStyle(
   // the V8 heap.
   DCHECK(ThreadState::Current()->IsAllocationAllowed());
 
-  recordreplay::Assert("[RUN-2424-3227] Element::EnsureComputedStyle %d",
-    RecordReplayId());
+  recordreplay::Assert("Element::EnsureComputedStyle %d", RecordReplayId());
 
   StyleEngine::InEnsureComputedStyleScope ensure_scope(
       GetDocument().GetStyleEngine());
@@ -11981,7 +11978,7 @@ DOMTokenList& Element::classList() {
 
   if (!EnsureRareData().GetClassList()) {
     // https://linear.app/replay/issue/RUN-1040
-    recordreplay::Assert("Element::classList #1");
+    recordreplay::Assert("Element::classList.1");
   }
   return EnsureRareData().EnsureClassList(*this).RefreshNodeAndUnwrap(*this);
 }

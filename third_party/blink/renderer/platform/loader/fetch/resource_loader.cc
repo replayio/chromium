@@ -1040,8 +1040,7 @@ void ResourceLoader::DidReceiveResponseInternal(
 }
 
 void ResourceLoader::DidReceiveData(base::span<const char> data) {
-  recordreplay::Assert("[RUN-1436] ResourceLoader::DidReceiveData %zu",
-                       data.size());
+  recordreplay::Assert("ResourceLoader::DidReceiveData %zu", data.size());
 
   recordreplay::OnNetworkReceiveData(resource_->InspectorId(), data.data(),
                                      static_cast<int>(data.size()));
@@ -1378,7 +1377,7 @@ void ResourceLoader::RequestAsynchronously() {
                           blink::mojom::blink::RequestContextType::FETCH;
 
   recordreplay::Assert(
-      "[RUN-1725-1852] ResourceLoader::RequestAsynchronously %zu %zu %zu %zu",
+      "ResourceLoader::RequestAsynchronously %zu %zu %zu %zu",
       network_resource_request_->method.size(),
       network_resource_request_->fetch_integrity.size(),
       network_resource_request_->devtools_request_id

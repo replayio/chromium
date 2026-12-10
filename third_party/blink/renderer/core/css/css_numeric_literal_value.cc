@@ -303,12 +303,12 @@ String CSSNumericLiteralValue::CustomCSSText() const {
       bool is_non_integer_or_out_of_range =
           value < kMinInteger || value > kMaxInteger ||
           std::trunc(value) != value;
-      recordreplay::Assert("[RUN-2424-3239] CSSNumericLiteralValue::CustomCSSText %d",
-                            is_non_integer_or_out_of_range);
+      recordreplay::Assert("CSSNumericLiteralValue::CustomCSSText %d",
+                           is_non_integer_or_out_of_range);
       if (is_non_integer_or_out_of_range) {
         bool is_inf_or_nan = !std::isfinite(value);
-        recordreplay::Assert("[RUN-2424-3240] CSSNumericLiteralValue::CustomCSSText inf/nan %d",
-                              is_inf_or_nan);
+        recordreplay::Assert("CSSNumericLiteralValue::CustomCSSText.inf/nan %d",
+                             is_inf_or_nan);
         if (is_inf_or_nan) {
           text = FormatInfinityOrNaN(value, UnitTypeToString(GetType()));
         } else {

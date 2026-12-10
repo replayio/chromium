@@ -19,8 +19,8 @@ LocalSVGResource* SVGTreeScopeResources::ResourceForId(const AtomicString& id) {
     return nullptr;
   }
   auto it = resources_.find(id);
-  recordreplay::Assert("[RUN-2424-3227] SVGTreeScopeResources::ResourceForId %d",
-    it != resources_.end());
+  recordreplay::Assert("SVGTreeScopeResources::ResourceForId %d",
+                       it != resources_.end());
   if (it != resources_.end()) {
     return it->value;
   }

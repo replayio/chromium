@@ -84,7 +84,7 @@ void LayoutObject::SetNeedsOverflowRecalc(
 }
 
 void LayoutObject::PropagateStyleToAnonymousChildren() {
-  recordreplay::Assert("[RUN-2300] LayoutObject::PropagateStyleToAnonymousChildren %d",
+  recordreplay::Assert("LayoutObject::PropagateStyleToAnonymousChildren %d",
                        RecordReplayId());
 
   NOT_DESTROYED();
@@ -92,7 +92,7 @@ void LayoutObject::PropagateStyleToAnonymousChildren() {
   // properties.
   for (LayoutObject* child = SlowFirstChild(); child;
        child = child->NextSibling()) {
-    recordreplay::Assert("[RUN-2300] LayoutObject::PropagateStyleToAnonymousChildren #1 %d",
+    recordreplay::Assert("LayoutObject::PropagateStyleToAnonymousChildren.1 %d",
                          child->RecordReplayId());
 
     if (!child->IsAnonymous() || child->Style().StyleType() != kPseudoIdNone) {

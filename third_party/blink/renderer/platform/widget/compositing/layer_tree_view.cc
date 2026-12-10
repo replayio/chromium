@@ -415,10 +415,9 @@ void LayerTreeView::DidCompletePageScaleAnimation(int source_frame_number) {
 void LayerTreeView::DidPresentCompositorFrame(
     uint32_t frame_token,
     const viz::FrameTimingDetails& frame_timing_details) {
-
-  recordreplay::Assert(
-      "[RUN-2317-2366] LayerTreeView::DidPresentCompositorFrame A %u %d %d",
-      frame_token, !!delegate_, frame_timing_details.presentation_feedback.failed());
+  recordreplay::Assert("LayerTreeView::DidPresentCompositorFrame.A %u %d %d",
+                       frame_token, !!delegate_,
+                       frame_timing_details.presentation_feedback.failed());
 
   if (!delegate_)
     return;
@@ -432,10 +431,9 @@ void LayerTreeView::DidPresentCompositorFrame(
   while (!presentation_callbacks_.empty()) {
     const auto& front = presentation_callbacks_.begin();
 
-    recordreplay::Assert(
-        "[RUN-2317-2570] LayerTreeView::DidPresentCompositorFrame B %u %zu %d",
-        front->first, front->second.size(),
-        front->first > frame_token);
+    recordreplay::Assert("LayerTreeView::DidPresentCompositorFrame.B %u %zu %d",
+                         front->first, front->second.size(),
+                         front->first > frame_token);
 
     if (front->first > frame_token) {
       break;
@@ -445,8 +443,7 @@ void LayerTreeView::DidPresentCompositorFrame(
     presentation_callbacks_.erase(front);
   }
 
-  recordreplay::Assert(
-      "[RUN-2317-2570] LayerTreeView::DidPresentCompositorFrame C");
+  recordreplay::Assert("LayerTreeView::DidPresentCompositorFrame.C");
 
 #if BUILDFLAG(IS_APPLE)
   while (!core_animation_error_code_callbacks_.empty()) {

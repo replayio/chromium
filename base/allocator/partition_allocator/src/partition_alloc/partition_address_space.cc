@@ -147,10 +147,11 @@ bool PartitionAddressSpace::IsIOSTestProcess() {
 
 void PartitionAddressSpace::Init() {
   recordreplay::Assert(
-      "[thread-isolation] PartitionAddressSpace::Init build kPoolMaxSize %zu pointer_compression %d",
+      "PartitionAddressSpace::Init.build kPoolMaxSize=%zu "
+      "pointer_compression=%d",
       kPoolMaxSize, PA_BUILDFLAG(ENABLE_POINTER_COMPRESSION));
   recordreplay::Assert(
-      "[thread-isolation] PartitionAddressSpace::Init entry IsInitialized %d core_pool_size %zu",
+      "PartitionAddressSpace::Init.entry IsInitialized=%d core_pool_size=%zu",
       IsInitialized(), CorePoolSize());
   if (IsInitialized()) {
     return;
@@ -172,7 +173,8 @@ void PartitionAddressSpace::Init() {
 
   size_t glued_pool_sizes = core_pool_size * 2;
   recordreplay::Assert(
-      "[thread-isolation] PartitionAddressSpace::Init before AllocPages IsInitialized %d core_pool_size %zu glued_pool_sizes %zu",
+      "PartitionAddressSpace::Init.before.AllocPages IsInitialized=%d "
+      "core_pool_size=%zu glued_pool_sizes=%zu",
       IsInitialized(), core_pool_size, glued_pool_sizes);
   // Note, BRP pool requires to be preceded by a "forbidden zone", which is
   // conveniently taken care of by the last guard page of the regular pool.

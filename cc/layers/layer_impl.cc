@@ -183,8 +183,8 @@ void LayerImpl::SetTransformTreeIndex(int index) {
 
   transform_tree_index_ = index;
   SetNeedsPushProperties(LayerImpl::kChangedPropertyTreeIndex);
-  recordreplay::Assert("[RUN-550-1329] LayerImpl::SetTransformTreeIndex %d %d",
-                       layer_id_, index);
+  recordreplay::Assert("LayerImpl::SetTransformTreeIndex %d %d", layer_id_,
+                       index);
 }
 
 void LayerImpl::SetClipTreeIndex(int index) {
@@ -455,8 +455,9 @@ bool LayerImpl::IsSnappedToPixelGridInTarget() {
 void LayerImpl::CopyPropertiesTo(LayerImpl* layer) const {
   DCHECK(layer->IsActive());
 
-  recordreplay::Assert("[RUN-550-1329] LayerImpl::PushPropertiesTo %d %d %llu",
-                       transform_tree_index_, layer_id_, element_id_.GetInternalValue());
+  recordreplay::Assert("LayerImpl::PushPropertiesTo %d %d %llu",
+                       transform_tree_index_, layer_id_,
+                       element_id_.GetInternalValue());
 
   if (GetChangeFlag(kChangedPropertyTreeIndex)) {
     layer->transform_tree_index_ = transform_tree_index_;
@@ -973,7 +974,8 @@ gfx::Rect LayerImpl::VisibleLayerRect() const {
 int LayerImpl::GetSortingContextId() const {
   int rv = GetTransformTree().Node(transform_tree_index()).sorting_context_id;
 
-  recordreplay::Assert("[RUN-550] LayerImpl::GetSortingContextId %d %d", transform_tree_index(), rv);
+  recordreplay::Assert("LayerImpl::GetSortingContextId %d %d",
+                       transform_tree_index(), rv);
 
   return rv;
 }

@@ -47,7 +47,7 @@ class OnceCallbackAlgorithm final : public AbortSignal::Algorithm {
   ~OnceCallbackAlgorithm() override = default;
 
   void Run() override {
-    recordreplay::Assert("[RUN-1182] OnceCallbackAlgorithm::Run");
+    recordreplay::Assert("OnceCallbackAlgorithm::Run");
     std::move(callback_).Run();
   }
 
@@ -212,7 +212,7 @@ ExecutionContext* AbortSignal::GetExecutionContext() const {
 }
 
 AbortSignal::AlgorithmHandle* AbortSignal::AddAlgorithm(Algorithm* algorithm) {
-  recordreplay::Assert("[RUN-1182] AbortSignal::AddAlgorithm v1 %d %d",
+  recordreplay::Assert("AbortSignal::AddAlgorithm.v1 %d %d",
                        recordreplay::PointerId(this), aborted());
 
   if (aborted() || composition_manager_->IsSettled()) {
@@ -228,7 +228,7 @@ AbortSignal::AlgorithmHandle* AbortSignal::AddAlgorithm(Algorithm* algorithm) {
 
 AbortSignal::AlgorithmHandle* AbortSignal::AddAlgorithm(
     base::OnceClosure algorithm) {
-  recordreplay::Assert("[RUN-1182] AbortSignal::AddAlgorithm v2 %d %d",
+  recordreplay::Assert("AbortSignal::AddAlgorithm.v2 %d %d",
                        recordreplay::PointerId(this), aborted());
 
   if (aborted() || composition_manager_->IsSettled()) {
@@ -258,10 +258,11 @@ void AbortSignal::SignalAbort(ScriptState* script_state,
                               SignalAbortPassKey) {
   DCHECK(!reason.IsEmpty());
 
-  recordreplay::Assert("[RUN-1182] AbortSignal::SignalAbort %d", recordreplay::PointerId(this));
+  recordreplay::Assert("AbortSignal::SignalAbort %d",
+                       recordreplay::PointerId(this));
 
   if (aborted()) {
-    recordreplay::Assert("[RUN-1182] AbortSignal::SignalAbort #1");
+    recordreplay::Assert("AbortSignal::SignalAbort.1");
     return;
   }
 
@@ -302,14 +303,14 @@ void AbortSignal::SetAbortReason(ScriptState* script_state,
                                  ScriptValue reason) {
   CHECK(!aborted());
   if (reason.IsUndefined()) {
-    recordreplay::Assert("[RUN-1182] AbortSignal::SignalAbort #2");
+    recordreplay::Assert("AbortSignal::SignalAbort.2");
     abort_reason_ = ScriptValue(
         script_state->GetIsolate(),
         V8ThrowDOMException::CreateOrEmpty(
             script_state->GetIsolate(), DOMExceptionCode::kAbortError,
             "signal is aborted with undefined reason"));
   } else {
-    recordreplay::Assert("[RUN-1182] AbortSignal::SignalAbort #3");
+    recordreplay::Assert("AbortSignal::SignalAbort.3");
     abort_reason_ = reason;
   }
 }
@@ -333,11 +334,11 @@ void AbortSignal::RunAbortSteps() {
                             static_cast<int>(abort_algorithms_.size()));
     CHECK(handle);
     CHECK(handle->GetAlgorithm());
-    recordreplay::Assert("[RUN-1182] AbortSignal::SignalAbort #4");
+    recordreplay::Assert("AbortSignal::SignalAbort.4");
     handle->GetAlgorithm()->Run();
   }
 
-  recordreplay::Assert("[RUN-1182] AbortSignal::SignalAbort Done");
+  recordreplay::Assert("AbortSignal::SignalAbort.Done");
 
   DispatchEvent(*Event::Create(event_type_names::kAbort), "AbortSignal::SignalAbort");
 }

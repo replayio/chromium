@@ -13,7 +13,7 @@ void AssertParkableStringAgeState(ParkableStringImpl* str) {
   ParkableStringImpl::AgeStateSnapshot snapshot = str->CaptureAgeStateSnapshot();
 
   recordreplay::Assert(
-      "ParkableStringManager::AgeStringsAndPark str status=%d age=%d "
+      "ParkableStringManager::AgeStringsAndPark.str status=%d age=%d "
       "hasOneRef=%d",
       snapshot.status, snapshot.age, snapshot.has_one_ref);
 }

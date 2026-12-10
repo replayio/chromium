@@ -462,7 +462,7 @@ class Cache::BarrierCallbackForPutComplete final
     int operation_count = batch_operations_.size();
     DCHECK_GE(operation_count, 1);
 
-    mojo::internal::AutoRecordReplayAssertBufferAllocations asserts("RUN-2445-3010");
+    mojo::internal::AutoRecordReplayAssertBufferAllocations asserts;
     // Make sure to bind the Cache object to keep the mojo remote alive during
     // the operation. Otherwise GC might prevent the callback from ever being
     // executed.
@@ -988,7 +988,7 @@ ScriptPromise<V8UnionResponseOrUndefined> Cache::MatchImpl(
     in_range_fetch_event = global_scope->HasRangeFetchEvent(request->url());
   }
 
-  mojo::internal::AutoRecordReplayAssertBufferAllocations asserts("RUN-2445-3010");
+  mojo::internal::AutoRecordReplayAssertBufferAllocations asserts;
   // Make sure to bind the Cache object to keep the mojo remote alive during
   // the operation. Otherwise GC might prevent the callback from ever being
   // executed.
@@ -1084,7 +1084,7 @@ ScriptPromise<IDLSequence<Response>> Cache::MatchAllImpl(
     return promise;
   }
 
-  mojo::internal::AutoRecordReplayAssertBufferAllocations asserts("RUN-2445-3010");
+  mojo::internal::AutoRecordReplayAssertBufferAllocations asserts;
   // Make sure to bind the Cache object to keep the mojo remote alive during
   // the operation. Otherwise GC might prevent the callback from ever being
   // executed.
@@ -1208,7 +1208,7 @@ ScriptPromise<IDLBoolean> Cache::DeleteImpl(ScriptState* script_state,
     return promise;
   }
 
-  mojo::internal::AutoRecordReplayAssertBufferAllocations asserts("RUN-2445-3010");
+  mojo::internal::AutoRecordReplayAssertBufferAllocations asserts;
   // Make sure to bind the Cache object to keep the mojo remote alive during
   // the operation. Otherwise GC might prevent the callback from ever being
   // executed.
@@ -1331,7 +1331,7 @@ ScriptPromise<IDLSequence<Request>> Cache::KeysImpl(
     return promise;
   }
 
-  mojo::internal::AutoRecordReplayAssertBufferAllocations asserts("RUN-2445-3010");
+  mojo::internal::AutoRecordReplayAssertBufferAllocations asserts;
   // Make sure to bind the Cache object to keep the mojo remote alive during
   // the operation. Otherwise GC might prevent the callback from ever being
   // executed.

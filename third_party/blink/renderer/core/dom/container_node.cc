@@ -410,7 +410,7 @@ void ContainerNode::InsertNodeVector(
       Node& child = *target_node;
       mutator(*this, child, next);
       ChildListMutationScope(*this).ChildAdded(child);
-      recordreplay::Assert("[1436-1922] ContainerNode::InsertNodeVector %d %d",
+      recordreplay::Assert("ContainerNode::InsertNodeVector %d %d",
                            RecordReplayId(), child.RecordReplayId());
       if (RuntimeEnabledFeatures::
               SendSlotChangeSignalAfterNodeInsertedEnabled()) {
@@ -448,8 +448,8 @@ void ContainerNode::DidInsertNodeVector(
       ids += std::to_string(target_node->RecordReplayId());
     }
     recordreplay::Assert(
-      "[RUN-820] ContainerNode::DidInsertNodeVector targets=%s next=%d",
-      ids.c_str(), next ? next->RecordReplayId() : -1);
+        "ContainerNode::DidInsertNodeVector targets=%s next=%d", ids.c_str(),
+        next ? next->RecordReplayId() : -1);
   }
 
   Node* unchanged_previous =
@@ -698,7 +698,8 @@ void ContainerNode::ParserInsertBefore(Node* new_child, Node& next_child) {
     AdoptAndInsertBefore()(*this, *new_child, &next_child);
     DCHECK_EQ(new_child->ConnectedSubframeCount(), 0u);
     ChildListMutationScope(*this).ChildAdded(*new_child);
-    recordreplay::Assert("[1436-1922] ContainerNode::ParserInsertBefore %d %d", RecordReplayId(), new_child->RecordReplayId());
+    recordreplay::Assert("ContainerNode::ParserInsertBefore %d %d",
+                         RecordReplayId(), new_child->RecordReplayId());
   }
 
   NotifyNodeInserted(*new_child, ChildrenChangeSource::kParser);
@@ -893,8 +894,8 @@ void ContainerNode::WillRemoveChild(Node& child) {
   DCHECK_EQ(child.parentNode(), this);
   ChildListMutationScope(*this).WillRemoveChild(child);
 
-  recordreplay::Assert("[1436-1922] ContainerNode::WillRemoveChild %d %d",
-                       RecordReplayId(), child.RecordReplayId());
+  recordreplay::Assert("ContainerNode::WillRemoveChild %d %d", RecordReplayId(),
+                       child.RecordReplayId());
 
   child.NotifyMutationObserversNodeWillDetach();
   probe::WillRemoveDOMNode(&child);
@@ -937,7 +938,7 @@ void ContainerNode::WillRemoveChildren() {
     DCHECK(node);
     Node& child = *node;
     mutation.WillRemoveChild(child);
-    recordreplay::Assert("[1436-1922] ContainerNode::WillRemoveChildren %d %d",
+    recordreplay::Assert("ContainerNode::WillRemoveChildren %d %d",
                          RecordReplayId(), child.RecordReplayId());
     child.NotifyMutationObserversNodeWillDetach();
     probe::WillRemoveDOMNode(&child);
@@ -1034,8 +1035,8 @@ Node* ContainerNode::RemoveChild(Node* old_child,
   }
 
   WillRemoveChild(*child);
-  recordreplay::Assert("[1436-1922] ContainerNode::RemoveChild %d %d",
-                       RecordReplayId(), child->RecordReplayId());
+  recordreplay::Assert("ContainerNode::RemoveChild %d %d", RecordReplayId(),
+                       child->RecordReplayId());
 
   // TODO(crbug.com/927646): |WillRemoveChild()| may dispatch events that set
   // focus to a node that will be detached, leaving behind a detached focused
@@ -1122,7 +1123,7 @@ void ContainerNode::ParserRemoveChild(Node& old_child) {
     return;
 
   ChildListMutationScope(*this).WillRemoveChild(old_child);
-  recordreplay::Assert("[1436-1922] ContainerNode::ParserRemoveChild %d %d",
+  recordreplay::Assert("ContainerNode::ParserRemoveChild %d %d",
                        RecordReplayId(), old_child.RecordReplayId());
 
   old_child.NotifyMutationObserversNodeWillDetach();
@@ -1249,7 +1250,7 @@ Node* ContainerNode::AppendChild(Node* new_child,
     return new_child;
   }
 
-  recordreplay::Assert("[RUN-1436-2237] ContainerNode::AppendChild A %d",
+  recordreplay::Assert("ContainerNode::AppendChild.A %d",
                        new_child->RecordReplayId());
 
   NodeVector targets;
@@ -1258,7 +1259,7 @@ Node* ContainerNode::AppendChild(Node* new_child,
                                              exception_state))
     return new_child;
 
-  recordreplay::Assert("[RUN-1436-2237] ContainerNode::AppendChild B");
+  recordreplay::Assert("ContainerNode::AppendChild.B");
 
   if (!detector.NeedsRecheck()) {
     if (!RecheckNodeInsertionStructuralPrereq(targets, nullptr,
@@ -1266,7 +1267,7 @@ Node* ContainerNode::AppendChild(Node* new_child,
       return new_child;
   }
 
-  recordreplay::Assert("[RUN-1436-2237] ContainerNode::AppendChild C");
+  recordreplay::Assert("ContainerNode::AppendChild.C");
 
   NodeVector post_insertion_notification_targets;
   {
@@ -1317,7 +1318,7 @@ void ContainerNode::ParserAppendChild(Node* new_child) {
     AdoptAndAppendChild()(*this, *new_child, nullptr);
     DCHECK_EQ(new_child->ConnectedSubframeCount(), 0u);
     ChildListMutationScope(*this).ChildAdded(*new_child);
-    recordreplay::Assert("[1436-1922] ContainerNode::ParserAppendChild %d %d",
+    recordreplay::Assert("ContainerNode::ParserAppendChild %d %d",
                          RecordReplayId(), new_child->RecordReplayId());
   }
 
@@ -1653,7 +1654,7 @@ void ContainerNode::RecalcDescendantStyles(
   DCHECK(GetDocument().InStyleRecalc());
   DCHECK(!NeedsStyleRecalc());
 
-  recordreplay::Assert("[RUN-1436-1437] ContainerNode::RecalcDescendantStyles %d",
+  recordreplay::Assert("ContainerNode::RecalcDescendantStyles %d",
                        RecordReplayId());
 
   bool seen_any_child_elements = false;
@@ -1662,9 +1663,8 @@ void ContainerNode::RecalcDescendantStyles(
   SelectorFilter::Mark mark;
 
   for (Node* child = firstChild(); child; child = child->nextSibling()) {
-    recordreplay::Assert(
-        "[RUN-1436] ContainerNode::RecalcDescendantStyles #1 %d",
-        child->RecordReplayId());
+    recordreplay::Assert("ContainerNode::RecalcDescendantStyles.1 %d",
+                         child->RecordReplayId());
 
     if (!change.TraverseChild(*child)) {
       continue;

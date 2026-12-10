@@ -62,9 +62,11 @@ Text* Text::Create(Document& document, const String& data) {
   const String* dataPtr;
   if (recordreplay::IsRecordingOrReplaying("values", "Text::Create")) {
     std::string contents = data.Utf8();
-    size_t recordedLength = recordreplay::RecordReplayValue("Text::Create length", contents.length());
+    size_t recordedLength = recordreplay::RecordReplayValue(
+        "Text::Create.length", contents.length());
     contents.resize(recordedLength, ' ');
-    recordreplay::RecordReplayBytes("Text::Create string", &contents[0], recordedLength);
+    recordreplay::RecordReplayBytes("Text::Create.string", &contents[0],
+                                    recordedLength);
     dataStr = String::FromUtf8(base::as_byte_span(contents));
     dataPtr = &dataStr;
   } else {

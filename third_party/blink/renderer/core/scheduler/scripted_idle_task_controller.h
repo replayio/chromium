@@ -56,8 +56,7 @@ class CORE_EXPORT IdleTask : public GarbageCollected<IdleTask>,
  public:
   IdleTask() : NameClient() {
     record_replay_id_ = recordreplay::NewIdMainThread("IdleTask");
-    recordreplay::Assert("[RUN-1335-1456] IdleTask::IdleTask %d",
-                         record_replay_id_);
+    recordreplay::Assert("IdleTask::IdleTask %d", record_replay_id_);
   }
   int RecordReplayId() const { return record_replay_id_; }
  private:

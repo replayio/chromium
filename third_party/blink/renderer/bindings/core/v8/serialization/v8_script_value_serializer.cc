@@ -310,7 +310,7 @@ scoped_refptr<SerializedScriptValue> V8ScriptValueSerializer::Serialize(
   serialized_script_value_->MoveSharedImmutableBackingStores(
       serializer_.ReleaseSharedImmutableBackingStores());
   auto [buffer_ptr, buffer_size] = serializer_.Release();
-  REPLAY_ASSERT("[TT-492] V8ScriptValueSerializer::Serialize %u %d",
+  REPLAY_ASSERT("V8ScriptValueSerializer::Serialize %u %d",
                 static_cast<unsigned>(buffer_size),
                 HashBytes(buffer_ptr, buffer_size));
   auto buffer =

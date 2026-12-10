@@ -157,7 +157,7 @@ void ChannelPosix::Write(MessagePtr message) {
   base::TimeTicks start_time = base::TimeTicks::Now();
 
   // https://linear.app/replay/issue/RUN-618
-  recordreplay::Assert("ChannelPosix::Write Start");
+  recordreplay::Assert("ChannelPosix::Write.Start");
 
   bool write_error = false;
   {
@@ -167,7 +167,7 @@ void ChannelPosix::Write(MessagePtr message) {
     }
     if (outgoing_messages_.empty()) {
       // https://linear.app/replay/issue/RUN-618
-      recordreplay::Assert("ChannelPosix::Write #1");
+      recordreplay::Assert("ChannelPosix::Write.1");
       if (!WriteNoLock(MessageView(std::move(message), 0, start_time))) {
         reject_writes_ = write_error = true;
       }

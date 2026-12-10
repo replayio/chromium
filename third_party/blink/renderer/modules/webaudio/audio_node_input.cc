@@ -148,7 +148,7 @@ scoped_refptr<AudioBus> AudioNodeInput::Pull(AudioBus* in_place_bus,
 
   // Handle single connection case.
   recordreplay::Assert(
-      "AudioNodeInput::Pull connections %u channel_count_mode %d",
+      "AudioNodeInput::Pull.single connections=%u channel_count_mode=%d",
       NumberOfRenderingConnections(),
       static_cast<int>(Handler().InternalChannelCountMode()));
   if (NumberOfRenderingConnections() == 1 &&
@@ -160,7 +160,7 @@ scoped_refptr<AudioBus> AudioNodeInput::Pull(AudioBus* in_place_bus,
 
   scoped_refptr<AudioBus> internal_summing_bus = InternalSummingBus();
 
-  recordreplay::Assert("AudioNodeInput::Pull connections %u",
+  recordreplay::Assert("AudioNodeInput::Pull.summing connections=%u",
                        NumberOfRenderingConnections());
   if (!NumberOfRenderingConnections()) {
     // At least, generate silence if we're not connected to anything.

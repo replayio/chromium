@@ -100,12 +100,12 @@ class DevToolsAgent::IOAgent : public mojom::blink::DevToolsAgent {
   void DeleteSoon() {
     // |receiver_| is bound on the IO thread, which may not have done so yet
     // when a worker is torn down right after starting.
-    recordreplay::Assert("[RUN-1124-1785] DevToolsAgent::IOAgent::DeleteSoon");
+    recordreplay::Assert("DevToolsAgent::IOAgent::DeleteSoon");
     io_task_runner_->DeleteSoon(FROM_HERE, this);
   }
 
   ~IOAgent() override {
-    recordreplay::Assert("[RUN-1124-1902] DevToolsAgent::IOAgent::~IOAgent");
+    recordreplay::Assert("DevToolsAgent::IOAgent::~IOAgent");
     // |receiver_| closes the pipe once this destructor's body has run, but the
     // router can outlive it: tasks it posted to the worker's thread hold
     // references, and are run or destroyed with the worker's task queues.

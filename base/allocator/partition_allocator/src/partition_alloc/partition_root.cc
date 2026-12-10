@@ -1026,16 +1026,19 @@ void PartitionRoot::Init(PartitionOptions opts) {
 #if PA_BUILDFLAG(ENABLE_THREAD_ISOLATION)
 #if PA_BUILDFLAG(ENABLE_PKEYS)
     recordreplay::Assert(
-        "[thread-isolation] PartitionRoot::Init before PartitionAddressSpace::Init enabled %d pkey %d",
+        "PartitionRoot::Init.before.PartitionAddressSpace::Init.enabled %d "
+        "pkey=%d",
         opts.thread_isolation.enabled, opts.thread_isolation.pkey);
 #endif
     recordreplay::Assert(
-        "[thread-isolation] PartitionRoot::Init before PartitionAddressSpace::Init thread_isolation.enabled %d use_configurable_pool %d",
+        "PartitionRoot::Init.before.PartitionAddressSpace::Init.thread_"
+        "isolation.enabled %d use_configurable_pool=%d",
         opts.thread_isolation.enabled,
         static_cast<int>(opts.use_configurable_pool));
 #else
     recordreplay::Assert(
-        "[thread-isolation] PartitionRoot::Init before PartitionAddressSpace::Init use_configurable_pool %d",
+        "PartitionRoot::Init.before.PartitionAddressSpace::Init.use_"
+        "configurable_pool %d",
         static_cast<int>(opts.use_configurable_pool));
 #endif
     // Reserve address space for PartitionAlloc.
@@ -1087,10 +1090,11 @@ void PartitionRoot::Init(PartitionOptions opts) {
 #if PA_BUILDFLAG(ENABLE_THREAD_ISOLATION)
     settings_.thread_isolation = opts.thread_isolation;
 #if PA_BUILDFLAG(ENABLE_PKEYS)
-    recordreplay::Assert("[thread-isolation] PartitionRoot::Init enabled %d pkey %d",
-                         opts.thread_isolation.enabled, opts.thread_isolation.pkey);
+    recordreplay::Assert("PartitionRoot::Init enabled=%d pkey=%d",
+                         opts.thread_isolation.enabled,
+                         opts.thread_isolation.pkey);
 #else
-    recordreplay::Assert("[thread-isolation] PartitionRoot::Init enabled %d",
+    recordreplay::Assert("PartitionRoot::Init enabled=%d",
                          opts.thread_isolation.enabled);
 #endif
     if (opts.thread_isolation.enabled) {

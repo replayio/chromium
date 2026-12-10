@@ -2092,7 +2092,7 @@ void CSSAnimations::CalculateAnimationUpdate(
                                             range_start, range_end, timing);
 
           // https://linear.app/replay/issue/RUN-1046
-          recordreplay::Assert("[RUN-1046] CSSAnimations::CalculateAnimationUpdate #10");
+          recordreplay::Assert("CSSAnimations::CalculateAnimationUpdate.10");
 
           update.UpdateAnimation(
               existing_animation_index, animation,
@@ -2123,7 +2123,7 @@ void CSSAnimations::CalculateAnimationUpdate(
                                           range_start, range_end, timing);
 
         // https://linear.app/replay/issue/RUN-1046
-        recordreplay::Assert("[RUN-1046] CSSAnimations::CalculateAnimationUpdate #15");
+        recordreplay::Assert("CSSAnimations::CalculateAnimationUpdate.15");
 
         update.StartAnimation(
             name, name_index, i,
@@ -2428,7 +2428,7 @@ void CSSAnimations::UpdateAnimationFlags(Element& animating_element,
 }
 
 void CSSAnimations::MaybeApplyPendingUpdate(Element* element) {
-  recordreplay::Assert("[RUN-1641] CSSAnimations::MaybeApplyPendingUpdate %d",
+  recordreplay::Assert("CSSAnimations::MaybeApplyPendingUpdate %d",
                        element->RecordReplayId());
 
   previous_active_interpolations_for_animations_.clear();
@@ -2524,7 +2524,7 @@ void CSSAnimations::MaybeApplyPendingUpdate(Element* element) {
     Animation& animation =
         *running_animations_[cancelled_indices[i]]->animation;
 
-    recordreplay::Assert("[RUN-1641] CSSAnimations::MaybeApplyPendingUpdate #5 %d",
+    recordreplay::Assert("CSSAnimations::MaybeApplyPendingUpdate.5 %d",
                          animation.RecordReplayId());
 
     animation.ClearOwningElement();
@@ -2582,7 +2582,7 @@ void CSSAnimations::MaybeApplyPendingUpdate(Element* element) {
 
     Animation* animation = transitions_.Take(property)->animation;
 
-    recordreplay::Assert("[RUN-1641] CSSAnimations::MaybeApplyPendingUpdate #10 %d",
+    recordreplay::Assert("CSSAnimations::MaybeApplyPendingUpdate.10 %d",
                          animation->RecordReplayId());
 
     auto* effect = To<KeyframeEffect>(animation->effect());
@@ -2967,7 +2967,8 @@ void CSSAnimations::CalculateTransitionUpdateForPropertyHandle(
   auto* model = MakeGarbageCollected<TransitionKeyframeEffectModel>(keyframes);
 
   // https://linear.app/replay/issue/RUN-1046
-  recordreplay::Assert("[RUN-1046] CSSAnimations::CalculateTransitionUpdateForPropertyHandle #10");
+  recordreplay::Assert(
+      "CSSAnimations::CalculateTransitionUpdateForPropertyHandle.10");
 
   state.update.StartTransition(
       property, state.before_change_style, &after_change_style,
@@ -3316,7 +3317,7 @@ const ComputedStyle& CSSAnimations::CalculateBeforeChangeStyle(
         continue;
 
       // https://linear.app/replay/issue/RUN-1046
-      recordreplay::Assert("[RUN-1046] CSSAnimations::CalculateBeforeChangeStyle #5");
+      recordreplay::Assert("CSSAnimations::CalculateBeforeChangeStyle.5");
 
       auto* inert_animation_for_sampling = MakeGarbageCollected<InertEffect>(
           effect->Model(), effect->SpecifiedTiming(),

@@ -175,7 +175,7 @@ protocol::Response InspectorAnimationAgent::disable() {
 }
 
 void InspectorAnimationAgent::DidCommitLoadForLocalFrame(LocalFrame* frame) {
-  recordreplay::Assert("[RUN-1641] InspectorAnimationAgent::DidCommitLoadForLocalFrame");
+  recordreplay::Assert("InspectorAnimationAgent::DidCommitLoadForLocalFrame");
 
   if (frame == inspected_frames_->Root()) {
     InvalidateInternalState();
@@ -361,7 +361,7 @@ protocol::Response InspectorAnimationAgent::getPlaybackRate(
 
 protocol::Response InspectorAnimationAgent::setPlaybackRate(
     double playback_rate) {
-  recordreplay::Assert("[RUN-1641] InspectorAnimationAgent::setPlaybackRate");
+  recordreplay::Assert("InspectorAnimationAgent::setPlaybackRate");
 
   for (LocalFrame* frame : *inspected_frames_)
     frame->GetDocument()->Timeline().SetPlaybackRate(playback_rate);

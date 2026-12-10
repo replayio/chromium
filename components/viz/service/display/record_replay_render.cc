@@ -416,7 +416,8 @@ bool PopulateSkBitmapWithResource(SkBitmap* sk_bitmap, viz::ResourceId resource_
     }
   }
 
-  recordreplay::AssertMaybeEventsDisallowed("[RUN-2847-3001] recordreplay::PopulateSkBitmapWithResource A %d", !!transferable);
+  recordreplay::AssertMaybeEventsDisallowed(
+      "recordreplay::PopulateSkBitmapWithResource.A %d", !!transferable);
 
   if (!transferable) {
     return false;
@@ -433,7 +434,8 @@ bool PopulateSkBitmapWithResource(SkBitmap* sk_bitmap, viz::ResourceId resource_
     image = transferable->shared_image();
   }
 
-  recordreplay::AssertMaybeEventsDisallowed("[RUN-2847-3001] recordreplay::PopulateSkBitmapWithResource B %d", !!image);
+  recordreplay::AssertMaybeEventsDisallowed(
+      "recordreplay::PopulateSkBitmapWithResource.B %d", !!image);
   if (!image) {
     return false;
   }

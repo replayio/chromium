@@ -108,9 +108,9 @@ DOMScheduler::DOMScheduler(ExecutionContext* context)
 }
 
 void DOMScheduler::ContextDestroyed() {
-  REPLAY_ASSERT("[TT-1465] DOMScheduler::ContextDestroyed %u %u",
-    fixed_priority_task_queues_.size(),
-    signal_to_task_queue_map_.size());
+  REPLAY_ASSERT("DOMScheduler::ContextDestroyed %u %u",
+                fixed_priority_task_queues_.size(),
+                signal_to_task_queue_map_.size());
 
   // Keep queues alive until DOMScheduler itself is GC-collected.
   if (!recordreplay::EnterLeakMemory("DOMScheduler")) {

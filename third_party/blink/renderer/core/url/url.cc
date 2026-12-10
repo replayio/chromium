@@ -149,7 +149,7 @@ URLSearchParams* URL::searchParams() {
   RecordReplayDropReleasedSearchParams();
   if (!search_params_) {
     if (recordreplay::IsRecordingOrReplaying() && !recordreplay::AreAssertsDisabled()) {
-      recordreplay::Assert("[RUN-2324-2325] DOMURL::searchParams %s",
+      recordreplay::Assert("DOMURL::searchParams %s",
                            Url().GetString().Utf8().c_str());
     }
 

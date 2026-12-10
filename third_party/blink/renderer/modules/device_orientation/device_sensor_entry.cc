@@ -90,16 +90,14 @@ bool DeviceSensorEntry::GetReading(device::SensorReading* reading) {
   DCHECK(shared_buffer_reader_);
 
   if (!shared_buffer_reader_->GetReading(reading)) {
-    recordreplay::Assert(
-        "DeviceSensorEntry::GetReading type %d ok 0 ts_zero 0",
-        static_cast<int>(type_));
+    recordreplay::Assert("DeviceSensorEntry::GetReading.failed type=%d",
+                         static_cast<int>(type_));
     HandleSensorError();
     return false;
   }
 
-  recordreplay::Assert(
-      "DeviceSensorEntry::GetReading type %d ok 1 ts_zero %d",
-      static_cast<int>(type_), reading->timestamp() == 0.0);
+  recordreplay::Assert("DeviceSensorEntry::GetReading type=%d ts_zero=%d",
+                       static_cast<int>(type_), reading->timestamp() == 0.0);
   return true;
 }
 

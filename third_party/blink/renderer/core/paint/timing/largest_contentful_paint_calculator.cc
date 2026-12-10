@@ -186,7 +186,6 @@ void LargestContentfulPaintCalculator::
                             : 0u;
 
   recordreplay::Assert(
-      "[RUN-2317-2316] "
       "LargestContentfulPaintCalculator::UpdateLargestContentfulPaintIfNeeded "
       "%llu %llu",
       image_size, text_size);
@@ -264,7 +263,6 @@ void LargestContentfulPaintCalculator::UpdateWebExposedLargestContentfulText(
   }
 
   recordreplay::Assert(
-      "[RUN-2317-2316] "
       "LargestContentfulPaintCalculator::UpdateLargestContentfulText %d",
       text_node->RecordReplayId());
 

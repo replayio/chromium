@@ -243,7 +243,7 @@ void BiquadFilterHandler::Process(uint32_t frames_to_process) {
         }
       }
 
-      REPLAY_ASSERT("BiquadFilterHandler::Process coefficients %d %d %d",
+      REPLAY_ASSERT("BiquadFilterHandler::Process coefficients=%d %d %d",
                     are_filter_coefficients_dirty, has_sample_accurate_values,
                     has_sample_accurate_values && is_audio_rate);
       // Update the parameters of each biquad kernel.

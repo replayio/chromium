@@ -159,10 +159,10 @@ class WorkerThread::InterruptData {
 };
 
 WorkerThread::~WorkerThread() {
-  recordreplay::Assert(
-      "[RUN-1537-1689] WorkerThread::~WorkerThread %d %d (%d %d %d)",
-      recordreplay::PointerId(this), worker_thread_id_,
-      (int)termination_progress_, (int)exit_code_, (int)thread_state_);
+  recordreplay::Assert("WorkerThread::~WorkerThread %d %d (%d %d %d)",
+                       recordreplay::PointerId(this), worker_thread_id_,
+                       (int)termination_progress_, (int)exit_code_,
+                       (int)thread_state_);
 
   recordreplay::UnregisterPointer(this);
   DCHECK_CALLED_ON_VALID_THREAD(parent_thread_checker_);
@@ -274,7 +274,7 @@ void WorkerThread::Terminate() {
   MakeSureTaskRunnersAreInitialized();
   inspector_task_runner_->Dispose();
 
-  recordreplay::Assert("[RUN-1537-1689] WorkerThread::Terminate %d",
+  recordreplay::Assert("WorkerThread::Terminate %d",
                        recordreplay::PointerId(this));
 
   scoped_refptr<base::SingleThreadTaskRunner> task_runner =
@@ -555,8 +555,8 @@ WorkerThread::TerminationState WorkerThread::ShouldTerminateScriptExecution() {
 void WorkerThread::EnsureScriptExecutionTerminates(ExitCode exit_code) {
   DCHECK_CALLED_ON_VALID_THREAD(parent_thread_checker_);
   base::AutoLock locker(lock_);
-  recordreplay::Assert(
-      "[RUN-1537-1779] WorkerThread::EnsureScriptExecutionTerminates %d %d", (int)ShouldTerminateScriptExecution(), (int)exit_code);
+  recordreplay::Assert("WorkerThread::EnsureScriptExecutionTerminates %d %d",
+                       (int)ShouldTerminateScriptExecution(), (int)exit_code);
   switch (ShouldTerminateScriptExecution()) {
     case TerminationState::kTerminationUnnecessary:
       return;
@@ -661,7 +661,7 @@ void WorkerThread::InitializeOnWorkerThread(
     DCHECK_EQ(ThreadState::kNotStarted, thread_state_);
 
     if (!recordreplay::AreEventsDisallowed())
-      recordreplay::Assert("[RUN-1691] WorkerThread::InitializeOnWorkerThread A %d",
+      recordreplay::Assert("WorkerThread::InitializeOnWorkerThread.A %d",
                            IsOwningBackingThread());
     if (IsOwningBackingThread()) {
       global_scope_creation_params->is_default_world_of_isolate = true;
@@ -671,7 +671,7 @@ void WorkerThread::InitializeOnWorkerThread(
       DCHECK(!thread_startup_data.has_value());
     }
     if (!recordreplay::AreEventsDisallowed())
-      recordreplay::Assert("[RUN-1691] WorkerThread::InitializeOnWorkerThread B");
+      recordreplay::Assert("WorkerThread::InitializeOnWorkerThread.B");
     GetWorkerBackingThread().BackingThread().AddTaskObserver(this);
 
     // TODO(crbug.com/866666): Ideally this URL should be the response URL of
@@ -728,7 +728,7 @@ void WorkerThread::InitializeOnWorkerThread(
   {
     base::AutoLock locker(ThreadSetLock());
 
-    recordreplay::Assert("[RUN-1537-1689] InitializeOnWorkerThread %d",
+    recordreplay::Assert("InitializeOnWorkerThread %d",
                          recordreplay::PointerId(this));
 
     DCHECK(InitializingWorkerThreads().Contains(this));
@@ -818,9 +818,8 @@ void WorkerThread::PrepareForShutdownOnWorkerThread() {
   if (WorkerThreadDebugger* debugger = WorkerThreadDebugger::From(GetIsolate()))
     debugger->WorkerThreadDestroyed(this);
 
-  recordreplay::Assert(
-      "[RUN-1537-1689] WorkerThread::PrepareForShutdownOnWorkerThread %d",
-      recordreplay::PointerId(this));
+  recordreplay::Assert("WorkerThread::PrepareForShutdownOnWorkerThread %d",
+                       recordreplay::PointerId(this));
 
   GetWorkerReportingProxy().WillDestroyWorkerGlobalScope();
 

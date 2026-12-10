@@ -122,7 +122,7 @@ void SingleThreadIdleTaskRunner::RunTask(IdleTask idle_task) {
   std::move(idle_task).Run(deadline);
 
   if (!recordreplay::AreEventsDisallowed("SingleThreadIdleTaskRunner::RunTask")) {
-    recordreplay::Assert("[RUN-1335-1336] SingleThreadIdleTaskRunner::RunTask");
+    recordreplay::Assert("SingleThreadIdleTaskRunner::RunTask");
     delegate_->DidProcessIdleTask();
   }
 }

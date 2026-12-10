@@ -161,9 +161,9 @@ Element* SVGURIReference::ObserveTarget(Member<IdTargetObserver>& observer,
       tree_scope, id, std::move(closure));
 
   Element* el = tree_scope.getElementById(id);
-  recordreplay::Assert(
-      "[RUN-2313] SVGUseElement::ResolveTargetElement %d %d %s",
-      el ? el->RecordReplayId() : -1, observer->RecordReplayId(), id.Utf8().c_str());
+  recordreplay::Assert("SVGUseElement::ResolveTargetElement %d %d %s",
+                       el ? el->RecordReplayId() : -1,
+                       observer->RecordReplayId(), id.Utf8().c_str());
 
   return tree_scope.getElementById(id);
 }

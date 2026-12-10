@@ -200,7 +200,7 @@ void MultiBufferDataSource::Initialize(InitializeCB init_cb) {
   // We're not allowed to call Wait() if data is already available.
   if (reader_->Available()) {
     // https://linear.app/replay/issue/RUN-468
-    recordreplay::Assert("MultibufferDataSource::Initialize #1 %lu",
+    recordreplay::Assert("MultibufferDataSource::Initialize.1 %lu",
                          recordreplay::PointerId(this));
 
     PostCrossThreadTask(
@@ -217,7 +217,7 @@ void MultiBufferDataSource::Initialize(InitializeCB init_cb) {
                             weak_factory_.GetWeakPtr()));
   } else {
     // https://linear.app/replay/issue/RUN-468
-    recordreplay::Assert("MultibufferDataSource::Initialize #2 %lu",
+    recordreplay::Assert("MultibufferDataSource::Initialize.2 %lu",
                          recordreplay::PointerId(this));
 
     reader_->Wait(
@@ -234,7 +234,7 @@ void MultiBufferDataSource::OnRedirected(
     failed_ = true;
     if (init_cb_) {
       // https://linear.app/replay/issue/RUN-468
-      recordreplay::Assert("MultibufferDataSource::OnRedirected #1 %lu",
+      recordreplay::Assert("MultibufferDataSource::OnRedirected.1 %lu",
                            recordreplay::PointerId(this));
 
       PostCrossThreadTask(
@@ -262,7 +262,7 @@ void MultiBufferDataSource::OnRedirected(
     CreateResourceLoader(0, kPositionNotSpecified);
     if (reader_->Available()) {
       // https://linear.app/replay/issue/RUN-468
-      recordreplay::Assert("MultibufferDataSource::OnRedirected #2 %lu",
+      recordreplay::Assert("MultibufferDataSource::OnRedirected.2 %lu",
                            recordreplay::PointerId(this));
 
       PostCrossThreadTask(
@@ -271,7 +271,7 @@ void MultiBufferDataSource::OnRedirected(
                               weak_ptr_));
     } else {
       // https://linear.app/replay/issue/RUN-468
-      recordreplay::Assert("MultibufferDataSource::OnRedirected #3 %lu",
+      recordreplay::Assert("MultibufferDataSource::OnRedirected.3 %lu",
                            recordreplay::PointerId(this));
 
       reader_->Wait(

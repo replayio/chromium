@@ -229,7 +229,7 @@ inline LayoutUnit ResolveMainBlockLength(
     const Length* auto_length,
     LayoutUnit intrinsic_size,
     LayoutUnit override_available_size = kIndefiniteSize) {
-  recordreplay::Assert("[RUN-1239] ResolveMainBlockLength %d",
+  recordreplay::Assert("ResolveMainBlockLength.intrinsic_size %d",
                        length.HasContentOrIntrinsic());
   return ResolveBlockLengthInternal(
       constraint_space, style, border_padding, length, auto_length,
@@ -246,7 +246,7 @@ inline LayoutUnit ResolveMainBlockLength(
     const Length* auto_length,
     BlockSizeFunctionRef block_size_func,
     LayoutUnit override_available_size = kIndefiniteSize) {
-  recordreplay::Assert("[RUN-1239] ResolveMainBlockLength %d",
+  recordreplay::Assert("ResolveMainBlockLength.block_size_func %d",
                        length.HasContentOrIntrinsic());
   return ResolveBlockLengthInternal(
       constraint_space, style, border_padding, length, auto_length,

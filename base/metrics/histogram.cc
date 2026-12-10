@@ -198,7 +198,7 @@ class Histogram::Factory {
 };
 
 HistogramBase* Histogram::Factory::Build() {
-  // recordreplay::Assert("[RUN-1217]-1310 Histogram::Factory::Build");
+  // recordreplay::Assert("-1310.Histogram::Factory::Build");
   HistogramBase* histogram =
       StatisticsRecorder::FindHistogram(name_hash_, name_);
   if (!histogram) {
@@ -596,7 +596,7 @@ void Histogram::Add(int value) {
 }
 
 void Histogram::AddCount(int value, int count) {
-  recordreplay::IsolatedDrawAssertName("histogram sample", histogram_name());
+  recordreplay::IsolatedDrawAssertName("histogram.sample", histogram_name());
   DCHECK_EQ(0, ranges(0));
   DCHECK_EQ(kSampleType_MAX, ranges(bucket_count()));
 

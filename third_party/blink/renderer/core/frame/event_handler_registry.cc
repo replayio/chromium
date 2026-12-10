@@ -151,8 +151,8 @@ bool EventHandlerRegistry::UpdateEventHandlerInternal(
   bool handlers_changed = old_num_handlers != new_num_handlers;
 
   recordreplay::AssertMaybeEventsDisallowed(
-        "[RUN-2300] EventHandlerRegistry::UpdateEventHandlerInternal %d %d %d",
-        target->RecordReplayId(), (int)op, handlers_changed);
+      "EventHandlerRegistry::UpdateEventHandlerInternal %d %d %d",
+      target->RecordReplayId(), (int)op, handlers_changed);
   if (op != kRemoveAll && handlers_changed)
     NotifyHandlersChanged(target, handler_class, new_num_handlers > 0);
 
@@ -267,9 +267,8 @@ void EventHandlerRegistry::NotifyHandlersChanged(
   if (recordreplay::AreEventsDisallowed("EventHandlerRegistry::NotifyHandlersChanged"))
     return;
 
-  recordreplay::Assert(
-      "[RUN-2300] EventHandlerRegistry::UpdateEventHandlerInternal %d",
-      target->RecordReplayId(), (int)handler_class);
+  recordreplay::Assert("EventHandlerRegistry::NotifyHandlersChanged %d",
+                       target->RecordReplayId(), (int)handler_class);
 
   switch (handler_class) {
     case kScrollEvent:

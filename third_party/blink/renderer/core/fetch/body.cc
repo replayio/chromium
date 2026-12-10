@@ -64,7 +64,7 @@ class BodyConsumerBase : public GarbageCollected<BodyConsumerBase>,
   }
 
   void Abort(ScriptValue reason) override {
-    recordreplay::Assert("[RUN-1182] BodyConsumerBase::Abort");
+    recordreplay::Assert("BodyConsumerBase::Abort");
 
     if (RuntimeEnabledFeatures::ForwardReasonToFetchBodyAbortEnabled()) {
       // This is the standardized behavior, but is currently behind an
