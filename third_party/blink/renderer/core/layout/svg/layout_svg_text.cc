@@ -215,10 +215,10 @@ SVGLayoutResult LayoutSVGText::UpdateSVGLayout(
                                  style.GetWritingDirection(),
                                  /* is_new_fc */ true);
   builder.SetAvailableSize(LogicalSize());
-  recordreplay::Assert("[RUN-1239-2230] LayoutSVGText::UpdateSVGLayout A %d",
+  recordreplay::Assert("LayoutSVGText::UpdateSVGLayout.A %d",
                        GetElement()->RecordReplayId());
   BlockNode(this).Layout(builder.ToConstraintSpace());
-  recordreplay::Assert("[RUN-1239-2230] LayoutSVGText::UpdateSVGLayout B %d",
+  recordreplay::Assert("LayoutSVGText::UpdateSVGLayout.B %d",
                        GetElement()->RecordReplayId());
 
   needs_update_bounding_box_ = true;

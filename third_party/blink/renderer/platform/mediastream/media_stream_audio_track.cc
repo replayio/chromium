@@ -186,7 +186,7 @@ void MediaStreamAudioTrack::OnData(const media::AudioBus& audio_bus,
   // The main thread enables or disables the track while this runs, so which
   // delivery sees the change is recorded.
   const bool deliver_data = recordreplay::RecordReplayValue(
-      "MediaStreamAudioTrack::OnData deliver_data",
+      "MediaStreamAudioTrack::OnData.deliver_data",
       !!is_enabled_.load(std::memory_order_relaxed));
   REPLAY_ASSERT("MediaStreamAudioTrack::OnData %d %d", (int)deliver_data,
                 audio_bus.frames());

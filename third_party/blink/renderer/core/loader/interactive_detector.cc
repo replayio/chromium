@@ -561,7 +561,7 @@ void InteractiveDetector::CheckTimeToInteractiveReached() {
   }
 
   // https://linear.app/replay/issue/RUN-852
-  recordreplay::Assert("InteractiveDetector::CheckTimeToInteractiveReached #1");
+  recordreplay::Assert("InteractiveDetector::CheckTimeToInteractiveReached.1");
 
   const base::TimeTicks current_time = clock_->NowTicks();
   if (!ignore_fcp && (current_time - page_event_times_.first_contentful_paint <

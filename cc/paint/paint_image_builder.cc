@@ -30,8 +30,7 @@ PaintImageBuilder::PaintImageBuilder(PaintImage image, bool clear_contents)
   id_set_ = true;
 #endif
   recordreplay::AssertMaybeEventsDisallowed(
-      "[RUN-1975-2225] PaintImageBuilder %d %d", clear_contents,
-      paint_image_.stable_id());
+      "PaintImageBuilder %d %d", clear_contents, paint_image_.stable_id());
   if (clear_contents) {
     paint_image_.sk_image_ = nullptr;
     paint_image_.paint_record_ = std::nullopt;
@@ -120,8 +119,7 @@ PaintImage PaintImageBuilder::TakePaintImage() {
   }
 
   recordreplay::AssertMaybeEventsDisallowed(
-      "[RUN-1975-2036] PaintImageBuilder::TakePaintImage %d",
-      !!paint_image_.cached_sk_image_);
+      "PaintImageBuilder::TakePaintImage %d", !!paint_image_.cached_sk_image_);
 
   // We may already have a cached_sk_image_ if this builder was created with a
   // copy.

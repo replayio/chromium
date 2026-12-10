@@ -10,7 +10,7 @@ namespace blink {
 
 void DisplayItemRasterInvalidator::Generate() {
   // https://linear.app/replay/issue/RUN-657
-  recordreplay::Assert("[RUN-657] DisplayItemRasterInvalidator::Generate");
+  recordreplay::Assert("DisplayItemRasterInvalidator::Generate");
 
   struct OldAndNewDisplayItems {
     // Union of visual rects of all old display items of the client.
@@ -141,8 +141,9 @@ void DisplayItemRasterInvalidator::AddRasterInvalidation(
   gfx::Rect r = invalidator_.ClipByLayerBounds(mapper_.MapVisualRect(rect));
 
   // https://linear.app/replay/issue/RUN-657
-  recordreplay::Assert("[RUN-657] DisplayItemRasterInvalidator::AddRasterInvalidation %s %d %d %d %d %d",
-                       why, r.x(), r.y(), r.width(), r.height(), r.IsEmpty());
+  recordreplay::Assert(
+      "DisplayItemRasterInvalidator::AddRasterInvalidation %s %d %d %d %d %d",
+      why, r.x(), r.y(), r.width(), r.height(), r.IsEmpty());
 
   invalidator_.AddRasterInvalidation(r, client_id, reason, old_or_new);
 }

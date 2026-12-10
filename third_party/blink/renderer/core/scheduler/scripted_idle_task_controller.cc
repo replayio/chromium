@@ -252,8 +252,8 @@ void ScriptedIdleTaskController::SchedulerIdleTask(
     CallbackId id,
     DecrementOnDelete decrement_on_delete,
     base::TimeTicks deadline) {
-  recordreplay::Assert("[RUN-2419] IdleRequestCallbackWrapper::IdleTaskFired %d %d",
-                       id, 1);
+  recordreplay::Assert("IdleRequestCallbackWrapper::IdleTaskFired %d %d", id,
+                       1);
 
   CHECK_GT(num_scheduler_idle_tasks_->data, 0u);
 
@@ -294,9 +294,7 @@ void ScriptedIdleTaskController::SchedulerIdleTask(
 }
 
 void ScriptedIdleTaskController::SchedulerTimeoutTask(CallbackId id) {
-  recordreplay::Assert(
-      "[RUN-2419] IdleRequestCallbackWrapper::TimeoutFired %d %d",
-      id, 1);
+  recordreplay::Assert("IdleRequestCallbackWrapper::TimeoutFired %d %d", id, 1);
   // The timeout task is cancelled when the IdleTask is removed from
   // `idle_tasks_`, so this should only run if the task is in `idle_tasks_`.
   CHECK(idle_tasks_.Contains(id));
@@ -323,9 +321,7 @@ void ScriptedIdleTaskController::RunIdleTask(
     IdleDeadline::CallbackType callback_type) {
   DCHECK(!paused_);
 
-  recordreplay::Assert(
-      "[RUN-2419] ScriptedIdleTaskController::RunCallback A %d",
-      id);
+  recordreplay::Assert("ScriptedIdleTaskController::RunCallback.A %d", id);
 
   recordreplay::AutoDependencyExecution execute(
     recordreplay::NewDependencyGraphNode("{\"kind\":\"executeIdleCallback\"}")
@@ -339,9 +335,8 @@ void ScriptedIdleTaskController::RunIdleTask(
   IdleTask* idle_task = idle_task_iter->value;
   DCHECK(idle_task);
 
-  recordreplay::Assert(
-      "[RUN-2419] ScriptedIdleTaskController::RunCallback B %d %d",
-      id, idle_task->RecordReplayId());
+  recordreplay::Assert("ScriptedIdleTaskController::RunCallback.B %d %d", id,
+                       idle_task->RecordReplayId());
 
   base::TimeDelta allotted_time =
       std::max(deadline - base::TimeTicks::Now(), base::TimeDelta());
@@ -393,10 +388,9 @@ void ScriptedIdleTaskController::RemoveAllIdleTasks() {
 
 void ScriptedIdleTaskController::ContextDestroyed() {
   if (idle_tasks_.size())
-    recordreplay::Assert(
-        "[RUN-2419] ScriptedIdleTaskController::ContextDestroyed %lu %d",
-        idle_tasks_.size(),
-        idle_tasks_.begin()->value->RecordReplayId());
+    recordreplay::Assert("ScriptedIdleTaskController::ContextDestroyed %lu %d",
+                         idle_tasks_.size(),
+                         idle_tasks_.begin()->value->RecordReplayId());
   RemoveAllIdleTasks();
 }
 

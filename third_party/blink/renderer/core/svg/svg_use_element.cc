@@ -372,9 +372,8 @@ SVGElement* SVGUseElement::InstanceRoot() const {
 }
 
 void SVGUseElement::BuildPendingResource() {
-  recordreplay::Assert(
-      "[RUN-2313] SVGUseElement::BuildPendingResource A %d",
-      RecordReplayId());
+  recordreplay::Assert("SVGUseElement::BuildPendingResource.A %d",
+                       RecordReplayId());
   if (!isConnected()) {
     DCHECK(!needs_shadow_tree_recreation_);
     DCHECK(!attach_load_event_delayer_);
@@ -383,8 +382,7 @@ void SVGUseElement::BuildPendingResource() {
   auto attach_load_event_delayer = std::move(attach_load_event_delayer_);
   CancelShadowTreeRecreation();
 
-  recordreplay::Assert(
-      "[RUN-2313] SVGUseElement::BuildPendingResource B");
+  recordreplay::Assert("SVGUseElement::BuildPendingResource.B");
 
   // Check if this element is scheduled (by an ancestor) to be replaced.
   SVGUseElement* ancestor = GeneratingUseElement();
@@ -394,7 +392,7 @@ void SVGUseElement::BuildPendingResource() {
     ancestor = ancestor->GeneratingUseElement();
   }
 
-  recordreplay::Assert("[RUN-2313] SVGUseElement::BuildPendingResource C");
+  recordreplay::Assert("SVGUseElement::BuildPendingResource.C");
 
   DetachShadowTree();
   ClearResourceReference();
@@ -492,11 +490,10 @@ void SVGUseElement::AttachShadowTree(SVGElement& target) {
   DCHECK(!needs_shadow_tree_recreation_);
   DCHECK(!attach_load_event_delayer_);
 
-  recordreplay::Assert(
-      "[RUN-2313] SVGUseElement::AttachShadowTree A %d %d %d %d",
-      RecordReplayId(),
-      target.RecordReplayId(), IsDisallowedElement(target),
-      HasCycleUseReferencing(*this, target));
+  recordreplay::Assert("SVGUseElement::AttachShadowTree.A %d %d %d %d",
+                       RecordReplayId(), target.RecordReplayId(),
+                       IsDisallowedElement(target),
+                       HasCycleUseReferencing(*this, target));
 
   // Do not allow self-referencing.
   if (IsDisallowedElement(target) || HasCycleUseReferencing(*this, target))
@@ -505,7 +502,7 @@ void SVGUseElement::AttachShadowTree(SVGElement& target) {
   // Set up root SVG element in shadow tree.
   // Clone the target subtree into the shadow tree, not handling <use> and
   // <symbol> yet.
-  recordreplay::Assert("[RUN-2313] SVGUseElement::AttachShadowTree B %d",
+  recordreplay::Assert("SVGUseElement::AttachShadowTree.B %d",
                        UseShadowRoot().RecordReplayId());
   UseShadowRoot().AppendChild(CreateInstanceTree(target));
 
@@ -601,9 +598,8 @@ bool SVGUseElement::ShadowTreeRebuildPending() const {
 }
 
 void SVGUseElement::InvalidateShadowTree() {
-  recordreplay::Assert(
-      "[RUN-2313] SVGUseElement::InvalidateShadowTree %d %d",
-      RecordReplayId(), ShadowTreeRebuildPending());
+  recordreplay::Assert("SVGUseElement::InvalidateShadowTree %d %d",
+                       RecordReplayId(), ShadowTreeRebuildPending());
   if (ShadowTreeRebuildPending())
     return;
   ScheduleShadowTreeRecreation();

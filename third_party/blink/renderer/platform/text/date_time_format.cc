@@ -105,7 +105,7 @@ static FieldType MapCharacterToFieldType(const UChar ch) {
 }
 
 bool Parse(const String& source, TokenHandler& token_handler) {
-  recordreplay::Assert("[RUN-1548] DateTimeFormat::Parse %s", source.Utf8().c_str());
+  recordreplay::Assert("DateTimeFormat::Parse %s", source.Utf8().c_str());
 
   enum State {
     kStateInQuote,

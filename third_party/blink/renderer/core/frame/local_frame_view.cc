@@ -1854,7 +1854,7 @@ void LocalFrameView::SetBaseBackgroundColor(const Color& background_color) {
 
 void LocalFrameView::SetUseColorAdjustBackground(UseColorAdjustBackground use,
                                                  bool color_scheme_changed) {
-  recordreplay::Assert("[RUN-1436] LocalFrameView::SetUseColorAdjustBackground %d",
+  recordreplay::Assert("LocalFrameView::SetUseColorAdjustBackground %d",
                        recordreplay::PointerId(this));
 
   if (use_color_adjust_background_ == use && !color_scheme_changed)
@@ -2325,7 +2325,8 @@ void LocalFrameView::ScheduleVisualUpdateForPaintInvalidationIfNeeded() {
   // We need a full lifecycle update to clear pending paint invalidations.
   if (local_frame_root.View()->target_state_ < DocumentLifecycle::kPaintClean ||
       Lifecycle().GetState() >= DocumentLifecycle::kPrePaintClean) {
-    recordreplay::Assert("[RUN-1436] LocalFrameView::ScheduleVisualUpdateForPaintInvalidationIfNeeded #1");
+    recordreplay::Assert(
+        "LocalFrameView::ScheduleVisualUpdateForPaintInvalidationIfNeeded.1");
 
     // Schedule visual update to process the paint invalidation in the next
     // cycle.
@@ -4117,7 +4118,7 @@ void LocalFrameView::ScheduleAnimation(cc::BeginMainFrameReason reason,
                                        base::TimeDelta delay,
                                        base::Location location,
                                        bool urgent) {
-  recordreplay::Assert("[RUN-1641] LocalFrameView::ScheduleAnimation");
+  recordreplay::Assert("LocalFrameView::ScheduleAnimation");
 
   TRACE_EVENT("cc", "LocalFrameView::ScheduleAnimation", "frame", GetFrame(),
               "delay", delay, "location", location);
@@ -4215,8 +4216,7 @@ void LocalFrameView::DetachFromLayout() {
   SetParentVisible(false);
   SetAttached(false);
 
-  recordreplay::AssertMaybeEventsDisallowed(
-      "[RUN-2104-2296] LocalFrameView::DetachFromLayout");
+  recordreplay::AssertMaybeEventsDisallowed("LocalFrameView::DetachFromLayout");
 
   // We may need update paint properties in detached frame subtree for printing.
   // See UpdateLifecyclePhasesForPrinting().

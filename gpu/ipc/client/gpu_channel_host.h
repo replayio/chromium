@@ -276,7 +276,7 @@ class GPU_IPC_CLIENT_EXPORT GpuChannelHost
     // the other branch on a replay.
     bool is_connected() const {
       return recordreplay::RecordReplayValueIfAllowed(
-          "GpuChannelHost is_connected", is_connected_.load());
+          "GpuChannelHost.is_connected", is_connected_.load());
     }
 
     void OnDisconnectedFromGpuProcess();

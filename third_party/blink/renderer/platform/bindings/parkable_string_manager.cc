@@ -441,7 +441,7 @@ void ParkableStringManager::AgeStringsAndPark(
   // that this has to run when the idle tasks are not. As a consequence, it
   // is important to make sure that this will not reschedule tasks forever.
   bool reschedule = HasPendingWork() && can_make_progress;
-  recordreplay::Assert("ParkableStringManager::AgeStringsAndPark reschedule %d",
+  recordreplay::Assert("ParkableStringManager::AgeStringsAndPark reschedule=%d",
                        reschedule);
   if (reschedule)
     ScheduleAgingTaskIfNeeded();

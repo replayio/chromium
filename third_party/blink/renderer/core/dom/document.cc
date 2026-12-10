@@ -1383,7 +1383,7 @@ AtomicString Document::ConvertLocalName(const AtomicString& name) {
 // and SVGElementFactory because they don't support prefixes correctly.
 Element* Document::CreateRawElement(const QualifiedName& qname,
                                     CreateElementFlags flags) {
-  recordreplay::Assert("[RUN-1492-2299] Document::CreateRawElement %s",
+  recordreplay::Assert("Document::CreateRawElement %s",
                        qname.ToString().Utf8().c_str());
   Element* element = nullptr;
   if (qname.NamespaceURI() == html_names::xhtmlNamespaceURI) {
@@ -3360,13 +3360,15 @@ void Document::SetIsXrOverlay(bool val, Element* overlay_element) {
 }
 
 void Document::ScheduleUseShadowTreeUpdate(SVGUseElement& element) {
-  recordreplay::Assert("[RUN-1436-2260] Document::ScheduleUseShadowTreeUpdate %d", element.RecordReplayId());
+  recordreplay::Assert("Document::ScheduleUseShadowTreeUpdate %d",
+                       element.RecordReplayId());
   use_elements_needing_update_.insert(&element);
   ScheduleLayoutTreeUpdateIfNeeded();
 }
 
 void Document::UnscheduleUseShadowTreeUpdate(SVGUseElement& element) {
-  recordreplay::Assert("[RUN-1436-2260] Document::UnscheduleUseShadowTreeUpdate %d", element.RecordReplayId());
+  recordreplay::Assert("Document::UnscheduleUseShadowTreeUpdate %d",
+                       element.RecordReplayId());
   use_elements_needing_update_.erase(&element);
 }
 
@@ -8689,7 +8691,7 @@ ukm::UkmRecorder* Document::UkmRecorder() {
     }
     ukm_recorder_ = std::move(mojo_recorder);
 
-    recordreplay::Assert("Document::UkmRecorder mint doc=%d sourceId=%lld",
+    recordreplay::Assert("Document::UkmRecorder.mint doc=%d sourceId=%lld",
                          recordreplay::PointerId(this),
                          (long long)UkmSourceID());
   }

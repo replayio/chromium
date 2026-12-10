@@ -60,12 +60,10 @@ Buffer& Buffer::operator=(Buffer&& other) {
 // only added in certain places when tracking down the reason for different
 // message sizes.
 static int gRecordReplayAssertAllocations = 0;
-static const char* gRecordReplayAssertLabel = "";
 
-AutoRecordReplayAssertBufferAllocations::AutoRecordReplayAssertBufferAllocations(const char* issueLabel) {
+AutoRecordReplayAssertBufferAllocations::
+    AutoRecordReplayAssertBufferAllocations() {
   if (recordreplay::IsMainThread()) {
-    if (!gRecordReplayAssertAllocations)
-      gRecordReplayAssertLabel = issueLabel;
     ++gRecordReplayAssertAllocations;
   }
 }
@@ -79,8 +77,7 @@ size_t Buffer::Allocate(size_t num_bytes) {
   const size_t aligned_num_bytes = Align(num_bytes);
 
   if (gRecordReplayAssertAllocations && recordreplay::IsMainThread())
-    recordreplay::Assert("[%s] Buffer::Allocate %zu", gRecordReplayAssertLabel,
-                         aligned_num_bytes);
+    recordreplay::Assert("Buffer::Allocate %zu", aligned_num_bytes);
 
   const size_t new_cursor = cursor_ + aligned_num_bytes;
   if (new_cursor < cursor_ || (new_cursor > size_ && !message_.is_valid())) {

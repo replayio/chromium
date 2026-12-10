@@ -1298,8 +1298,7 @@ void Layer::SetTransformTreeIndex(int index) {
     return;
   SetHasTransformNode(index != kInvalidPropertyNodeId);
 
-  recordreplay::Assert("[RUN-550-1469] Layer::SetTransformTreeIndex %d %d",
-                       layer_id_, index);
+  recordreplay::Assert("Layer::SetTransformTreeIndex %d %d", layer_id_, index);
 
   transform_tree_index_.Write(*this) = index;
   SetNeedsPushProperties(kChangedPropertyTreeIndex);

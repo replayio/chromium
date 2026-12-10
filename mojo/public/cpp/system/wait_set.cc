@@ -146,7 +146,7 @@ class WaitSet::State : public base::RefCountedThreadSafe<State> {
             base::span<MojoResult> ready_results,
             base::span<HandleSignalsState> signals_states) {
     // https://linear.app/replay/issue/RUN-551
-    recordreplay::Assert("WaitSet::State::Wait Start");
+    recordreplay::Assert("WaitSet::State::Wait.Start");
 
     DCHECK(trap_handle_.is_valid());
     DCHECK(num_ready_handles);
@@ -156,7 +156,7 @@ class WaitSet::State : public base::RefCountedThreadSafe<State> {
       base::AutoLock lock(lock_);
       if (ready_handles_.empty()) {
         // https://linear.app/replay/issue/RUN-551
-        recordreplay::Assert("WaitSet::State::Wait #1");
+        recordreplay::Assert("WaitSet::State::Wait.1");
         // No handles are currently in the ready set. Make sure the event is
         // reset and try to arm the watcher.
         handle_event_.Reset();
@@ -187,8 +187,8 @@ class WaitSet::State : public base::RefCountedThreadSafe<State> {
             // https://linear.app/replay/issue/RUN-551
             // The handle's value is not asserted: with ipcz a handle is an
             // address, which is not the same when replaying.
-            recordreplay::Assert("WaitSet::State::Wait #2 %u %d",
-                                 event.result, event.signals_state);
+            recordreplay::Assert("WaitSet::State::Wait.2 %u %d", event.result,
+                                 event.signals_state);
             SetReady(it->second->handle(), event.result, event.signals_state);
           }
         } else if (rv == MOJO_RESULT_NOT_FOUND) {

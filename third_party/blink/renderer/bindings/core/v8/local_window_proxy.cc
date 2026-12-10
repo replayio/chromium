@@ -190,7 +190,8 @@ void LocalWindowProxy::DisposeContext(Lifecycle next_status,
   // necessary operations are already done so can return here.
   if (lifecycle_ == Lifecycle::kV8MemoryIsForciblyPurged) {
     // https://linear.app/replay/issue/RUN-749
-    recordreplay::Assert("LocalWindowProxy::DisposeContext #1 %d", (int)next_status);
+    recordreplay::Assert("LocalWindowProxy::DisposeContext.1 %d",
+                         (int)next_status);
 
     DCHECK(next_status == Lifecycle::kGlobalObjectIsDetached ||
            next_status == Lifecycle::kFrameIsDetachedAndV8MemoryIsPurged);
@@ -246,7 +247,8 @@ void LocalWindowProxy::DisposeContext(Lifecycle next_status,
       frame_reuse_status);
 
   // https://linear.app/replay/issue/RUN-749
-  recordreplay::Assert("LocalWindowProxy::DisposeContext Done %d", (int)next_status);
+  recordreplay::Assert("LocalWindowProxy::DisposeContext.Done %d",
+                       (int)next_status);
 
   DCHECK_EQ(lifecycle_, Lifecycle::kContextIsInitialized);
   lifecycle_ = next_status;
@@ -276,7 +278,7 @@ static bool gRecordReplayStateInitialized;
 
 void LocalWindowProxy::Initialize() {
   // https://linear.app/replay/issue/RUN-749
-  recordreplay::Assert("LocalWindowProxy::Initialize Start");
+  recordreplay::Assert("LocalWindowProxy::Initialize.Start");
 
   recordreplay::AutoMarkerDependencyExecution execute(
     "ScriptExecution", "LocalWindowProxy::Initialize"
@@ -487,7 +489,7 @@ void LocalWindowProxy::CreateContext() {
       context, world_, *GetFrame()->DomWindow());
 
   // https://linear.app/replay/issue/RUN-749
-  recordreplay::Assert("LocalWindowProxy::CreateContext Done");
+  recordreplay::Assert("LocalWindowProxy::CreateContext.Done");
 
   DCHECK(lifecycle_ == Lifecycle::kContextIsUninitialized ||
          lifecycle_ == Lifecycle::kGlobalObjectIsDetached);

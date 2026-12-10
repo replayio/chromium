@@ -1912,8 +1912,7 @@ void FrameLoader::DispatchDidClearDocumentOfWindowObject() {
   Settings* settings = frame_->GetSettings();
   LocalDOMWindow* window = frame_->DomWindow();
   recordreplay::Assert(
-      "[RUN-2351-2355] FrameLoader::DispatchDidClearDocumentOfWindowObject %d "
-      "%d %d",
+      "FrameLoader::DispatchDidClearDocumentOfWindowObject %d %d %d",
       !!settings, !!settings->GetForceMainWorldInitialization(),
       recordreplay::IsRecordingOrReplaying("initialize-window-proxy"));
   if ((settings && settings->GetForceMainWorldInitialization()) ||

@@ -489,19 +489,18 @@ void ChromeClientImpl::AddMessageToConsole(LocalFrame* local_frame,
   // "negligible" frames diverging.
   std::string stack_trace_str = stack_trace.Ascii();
   recordreplay::RecordReplayString(
-      "ChromeClientImpl::AddMessageToConsole stack_trace", stack_trace_str);
+      "ChromeClientImpl::AddMessageToConsole.stack_trace", stack_trace_str);
   const String new_stack_trace = String::FromUtf8(stack_trace_str);
 
   // [RUN-2650] source_id is sometimes a divergent URL.
   std::string source_id_str = source_id.Ascii();
   recordreplay::RecordReplayString(
-      "ChromeClientImpl::AddMessageToConsole source_id", source_id_str);
+      "ChromeClientImpl::AddMessageToConsole.source_id", source_id_str);
   const String new_source_id = String::FromUtf8(source_id_str);
 
   if (!message.IsNull()) {
-    recordreplay::Assert(
-        "[PRO-1150] ChromeClientImpl::AddMessageToConsole message %s",
-        message.Utf8().c_str());
+    recordreplay::Assert("ChromeClientImpl::AddMessageToConsole message=%s",
+                         message.Utf8().c_str());
     local_frame->GetLocalFrameHostRemote().DidAddMessageToConsole(
         level, message, static_cast<int32_t>(line_number), new_source_id,
         new_stack_trace);
@@ -610,7 +609,7 @@ void ChromeClientImpl::ScheduleAnimation(const LocalFrameView* frame_view,
                                          cc::BeginMainFrameReason reason,
                                          base::TimeDelta delay,
                                          bool urgent) {
-  recordreplay::Assert("[RUN-1641] ChromeClientImpl::ScheduleAnimation");
+  recordreplay::Assert("ChromeClientImpl::ScheduleAnimation");
 
   LocalFrame& frame = frame_view->GetFrame();
   // If the frame is still being created, it might not yet have a WebWidget.
@@ -1127,8 +1126,8 @@ void ChromeClientImpl::NotifyPresentationTime(LocalFrame& frame,
   FrameWidget* widget = frame.GetWidgetForLocalRoot();
   if (!widget)
     return;
-  recordreplay::Assert(
-      "[RUN-2317-2316] ChromeClientImpl::NotifyPresentationTime %d", frame.RecordReplayId());
+  recordreplay::Assert("ChromeClientImpl::NotifyPresentationTime %d",
+                       frame.RecordReplayId());
   widget->NotifyPresentationTime(std::move(callback));
 }
 

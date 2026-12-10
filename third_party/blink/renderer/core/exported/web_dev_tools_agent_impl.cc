@@ -674,7 +674,7 @@ String WebDevToolsAgentImpl::NavigationInitiatorInfo(LocalFrame* frame) {
 }
 
 void WebDevToolsAgentImpl::FlushProtocolNotifications() {
-  recordreplay::Assert("[RUN-2161] WebDevToolsAgentImpl::FlushProtocolNotifications");
+  recordreplay::Assert("WebDevToolsAgentImpl::FlushProtocolNotifications");
 
   agent_->FlushProtocolNotifications();
 }
@@ -699,10 +699,10 @@ void WebDevToolsAgentImpl::WillProcessTask(
 
 void WebDevToolsAgentImpl::DidProcessTask(
     const base::PendingTask& pending_task) {
-  recordreplay::Assert("[RUN-2161] WebDevToolsAgentImpl::DidProcessTask");
+  recordreplay::Assert("WebDevToolsAgentImpl::DidProcessTask");
 
   if (network_agents_.empty()) {
-    recordreplay::Assert("[RUN-2161] WebDevToolsAgentImpl::DidProcessTask #1");
+    recordreplay::Assert("WebDevToolsAgentImpl::DidProcessTask.1");
     return;
   }
   v8::Isolate* isolate =
@@ -710,7 +710,7 @@ void WebDevToolsAgentImpl::DidProcessTask(
   ThreadDebugger::IdleStarted(isolate);
   FlushProtocolNotifications();
 
-  recordreplay::Assert("[RUN-2161] WebDevToolsAgentImpl::DidProcessTask Done");
+  recordreplay::Assert("WebDevToolsAgentImpl::DidProcessTask.Done");
 }
 
 }  // namespace blink

@@ -5242,7 +5242,8 @@ void HTMLMediaElement::DidPlayerMediaPositionStateChange(
   recordreplay::Assert("HTMLMediaElement::DidPlayerMediaPositionStateChange");
   for (auto& observer : media_player_observer_remote_set_->Value()) {
     // https://linear.app/replay/issue/RUN-616
-    recordreplay::Assert("HTMLMediaElement::DidPlayerMediaPositionStateChange #1");
+    recordreplay::Assert(
+        "HTMLMediaElement::DidPlayerMediaPositionStateChange.1");
     observer->OnMediaPositionStateChanged(
         media_session::mojom::blink::MediaPosition::New(
             playback_rate, duration, position, base::TimeTicks::Now(),

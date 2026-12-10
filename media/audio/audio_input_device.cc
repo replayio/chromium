@@ -458,7 +458,7 @@ void AudioInputDevice::AudioThreadCallback::Process(uint32_t pending_data) {
   if (recordreplay::IsRecordingOrReplaying()) {
     if (recordreplay::IsRecording())
       audio_bus->CopyTo(capture_bus_.get());
-    recordreplay::RecordReplayBytes("AudioInputDevice::Process params", &params,
+    recordreplay::RecordReplayBytes("AudioInputDevice::Process.params", &params,
                                     sizeof(params));
     for (int ch = 0; ch < capture_bus_->channels(); ++ch) {
       media::AudioBus::Channel channel = capture_bus_->channel(ch);

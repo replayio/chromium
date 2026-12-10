@@ -2399,9 +2399,11 @@ void Node::setTextContent(const String& text_arg) {
   // layout behavior diverges afterwards. See also Text::Create.
   if (recordreplay::IsRecordingOrReplaying("values", "Node::setTextContent")) {
     std::string contents = text.Utf8();
-    size_t recordedLength = recordreplay::RecordReplayValue("Node::setTextContent length", contents.length());
+    size_t recordedLength = recordreplay::RecordReplayValue(
+        "Node::setTextContent.length", contents.length());
     contents.resize(recordedLength, ' ');
-    recordreplay::RecordReplayBytes("Node::setTextContent string", &contents[0], recordedLength);
+    recordreplay::RecordReplayBytes("Node::setTextContent.string", &contents[0],
+                                    recordedLength);
     text = String::FromUtf8(contents);
 
     // https://linear.app/replay/issue/RUN-809

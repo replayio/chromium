@@ -932,7 +932,7 @@ void AudioBufferSourceHandler::HandleStoppableSourceNode() {
 
   double now = Context()->currentTime();
   REPLAY_ASSERT(
-      "AudioBufferSourceHandler::HandleStoppableSourceNode end %d %d %f %f",
+      "AudioBufferSourceHandler::HandleStoppableSourceNode.end %d %d %f %f",
       recordreplay::PointerId(this),
       end_time_ != AudioScheduledSourceHandler::kUnknownTime, now, end_time_);
   if (end_time_ != AudioScheduledSourceHandler::kUnknownTime &&
@@ -954,7 +954,7 @@ void AudioBufferSourceHandler::HandleStoppableSourceNode() {
   double min_playback_rate = GetMinPlaybackRate();
   bool is_finite = !DidSetLooping() || is_duration_given_;
   REPLAY_ASSERT(
-      "AudioBufferSourceHandler::HandleStoppableSourceNode duration %d %d %d "
+      "AudioBufferSourceHandler::HandleStoppableSourceNode.duration %d %d %d "
       "%d %f",
       recordreplay::PointerId(this), is_finite, !!Buffer(),
       IsPlayingOrScheduled(), min_playback_rate);
@@ -980,7 +980,7 @@ void AudioBufferSourceHandler::HandleStoppableSourceNode() {
 
     stop_time += extra_stop_time;
     REPLAY_ASSERT(
-        "AudioBufferSourceHandler::HandleStoppableSourceNode stopTime %d %f %f",
+        "AudioBufferSourceHandler::HandleStoppableSourceNode.stopTime %d %f %f",
         recordreplay::PointerId(this), now, stop_time);
     if (now > stop_time) {
       // The context time has passed the time when the source nodes should have

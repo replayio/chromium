@@ -48,7 +48,7 @@ static std::atomic<bool> gHasInstance{false};
 ImageDecodingStore::ImageDecodingStore()
     : heap_limit_in_bytes_(kDefaultMaxTotalSizeOfHeapEntries),
       heap_memory_usage_in_bytes_(0) {
-  REPLAY_ASSERT("[TT-1524-1526] ImageDecodingStore::ImageDecodingStore");
+  REPLAY_ASSERT("ImageDecodingStore::ImageDecodingStore");
   gHasInstance = true;
 }
 

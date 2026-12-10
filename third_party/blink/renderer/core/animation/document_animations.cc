@@ -69,7 +69,8 @@ void UpdateAnimationTiming(Document& document,
                            DocumentAnimations::TimelineSet& timelines,
                            TimingUpdateReason reason) {
   for (auto& timeline : timelines.RecordReplayLive()) {
-    recordreplay::Assert("[RUN-1436-2225] UpdateAnimationTiming %d", timeline->RecordReplayId());
+    recordreplay::Assert("UpdateAnimationTiming %d",
+                         timeline->RecordReplayId());
     timeline->ServiceAnimations(reason);
   }
   document.GetWorkletAnimationController().UpdateAnimationTimings(reason);

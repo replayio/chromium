@@ -364,7 +364,7 @@ void AudioProcessor::ProcessCapturedAudio(const media::AudioBus& audio_source,
   int consume_count = 0;
   while (capture_fifo_->Consume(&process_bus, &capture_delay)) {
     ++consume_count;
-    REPLAY_ASSERT("AudioProcessor::ProcessCapturedAudio consume %d",
+    REPLAY_ASSERT("AudioProcessor::ProcessCapturedAudio.consume %d",
                   consume_count);
     // Use the process bus directly if audio processing is disabled.
     AudioProcessorCaptureBus* output_bus = process_bus;

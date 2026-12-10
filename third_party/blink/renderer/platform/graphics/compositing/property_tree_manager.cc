@@ -450,8 +450,8 @@ int PropertyTreeManager::EnsureCompositorTransformNode(
     const TransformPaintPropertyNode& transform_node) {
   int id = transform_node.CcNodeId(new_sequence_number_);
   recordreplay::Assert(
-      "[RUN-550-1536] PropertyTreeManager::EnsureCompositorTransformNode A %d %d",
-      id, new_sequence_number_);
+      "PropertyTreeManager::EnsureCompositorTransformNode.A %d %d", id,
+      new_sequence_number_);
   if (id != cc::kInvalidPropertyNodeId) {
     return id;
   }
@@ -462,8 +462,8 @@ int PropertyTreeManager::EnsureCompositorTransformNode(
   id = transform_tree_.Insert(cc::TransformNode(), parent_id);
 
   recordreplay::Assert(
-      "[RUN-550-1536] PropertyTreeManager::EnsureCompositorTransformNode B %d %d",
-      id, parent_id);
+      "PropertyTreeManager::EnsureCompositorTransformNode.B %d %d", id,
+      parent_id);
 
   if (auto* scroll_parent_scroll_translation =
           transform_node.ScrollParentScrollTranslation()) {

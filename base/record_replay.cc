@@ -147,8 +147,7 @@ namespace recordreplay {
   Macro(V8RecordReplayExitReplayCode, (), ())                           \
   Macro(V8RecordReplayBeginPauseUnsafeRegion, (), ())                   \
   Macro(V8RecordReplayEndPauseUnsafeRegion, (), ())                     \
-  Macro(V8RecordReplayBeginAssertBufferAllocations,                     \
-    (const char* issueLabel), (issueLabel))                             \
+  Macro(V8RecordReplayBeginAssertBufferAllocations, (), ())             \
   Macro(V8RecordReplayEndAssertBufferAllocations, (), ())
   
 
@@ -419,7 +418,7 @@ static int gRefCountLock;
 
 void Initialize() {
   if (IsRecordingOrReplaying() && !gRefCountLock) {
-    gRefCountLock = CreateOrderedLock("ref counts");
+    gRefCountLock = CreateOrderedLock("ref.counts");
   }
 }
 
@@ -771,8 +770,8 @@ AutoMarkReplayCode::~AutoMarkReplayCode() {
   V8RecordReplayExitReplayCode();
 }
 
-AutoAssertBufferAllocations::AutoAssertBufferAllocations(const char* issueLabel) {
-  V8RecordReplayBeginAssertBufferAllocations(issueLabel);
+AutoAssertBufferAllocations::AutoAssertBufferAllocations() {
+  V8RecordReplayBeginAssertBufferAllocations();
 }
 AutoAssertBufferAllocations::~AutoAssertBufferAllocations() {
   V8RecordReplayEndAssertBufferAllocations();

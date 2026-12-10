@@ -102,6 +102,9 @@ void Trace(const char* format, ...);
 
 bool HadMismatch();
 bool HasAsserts();
+// Assert text starts with a static label without whitespace, such as
+// "Class::Method.step", followed by space-separated values, written key=value
+// where a value needs a name. Why strings follow the same label rules.
 void Assert(const char* format, ...);
 void AssertMaybeEventsDisallowed(const char* format, ...);
 void AssertBytes(const char* why, const void* buf, size_t size);
@@ -556,7 +559,7 @@ struct AutoMarkerDependencyExecution {
 // TODO: Merge this with the similar `AutoRecordReplayAssertBufferAllocations`
 // in mojo/public/cpp/bindings/lib/buffer.cc (for main-thread only).
 struct AutoAssertBufferAllocations {
-  AutoAssertBufferAllocations(const char* issueLabel = "");
+  AutoAssertBufferAllocations();
   ~AutoAssertBufferAllocations();
 };
 

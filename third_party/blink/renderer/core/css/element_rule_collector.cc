@@ -772,8 +772,8 @@ namespace {
 
 base::span<const Attribute> GetAttributes(const Element& element,
                                           bool need_style_synchronized) {
-  recordreplay::Assert("[RUN-2424-3237] GetAttributes need_style_synchronized %d",
-                        need_style_synchronized);
+  recordreplay::Assert("GetAttributes need_style_synchronized=%d",
+                       need_style_synchronized);
   if (need_style_synchronized) {
     const AttributeCollection collection = element.Attributes();
     return base::span(collection);
@@ -893,8 +893,8 @@ DISABLE_CFI_PERF bool ElementRuleCollector::CollectMatchingRulesInternal(
   }
 
   // Collect rules from attribute selector buckets, if we have any.
-  recordreplay::Assert("[RUN-2424-3236] CollectMatchingRules has_any_attr_rules %d",
-                        match_request.HasAnyRuleSetsWithAttrRules());
+  recordreplay::Assert("CollectMatchingRules has_any_attr_rules=%d",
+                       match_request.HasAnyRuleSetsWithAttrRules());
   if (match_request.HasAnyRuleSetsWithAttrRules()) {
     // HTML documents have case-insensitive attribute matching
     // (so we need to lowercase), non-HTML documents have

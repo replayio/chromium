@@ -222,8 +222,9 @@ std::string GetApplicationLocaleInternal(std::string_view pref_locale) {
 
   const std::vector<LanguageTag> candidates = GetCandidates();
   if (recordreplay::IsRecordingOrReplaying()) {
-    recordreplay::Assert("GetApplicationLocaleInternalNonMac candidates count=%d",
-                         static_cast<int>(candidates.size()));
+    recordreplay::Assert(
+        "GetApplicationLocaleInternalNonMac.candidates count=%d",
+        static_cast<int>(candidates.size()));
   }
 
   for (size_t i = 0; i < candidates.size(); ++i) {
@@ -234,7 +235,7 @@ std::string GetApplicationLocaleInternal(std::string_view pref_locale) {
         IsResourceBundleLocale(candidate)) {
       if (recordreplay::IsRecordingOrReplaying()) {
         recordreplay::Assert(
-            "GetApplicationLocaleInternalNonMac resolved index=%d",
+            "GetApplicationLocaleInternalNonMac.exact index=%d",
             static_cast<int>(i));
       }
       return std::string(candidate.tag_string());
@@ -248,7 +249,7 @@ std::string GetApplicationLocaleInternal(std::string_view pref_locale) {
         resolved) {
       if (recordreplay::IsRecordingOrReplaying()) {
         recordreplay::Assert(
-            "GetApplicationLocaleInternalNonMac resolved index=%d",
+            "GetApplicationLocaleInternalNonMac.resolved index=%d",
             static_cast<int>(i));
       }
       return std::string(resolved->tag_string());
