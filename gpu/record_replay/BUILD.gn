@@ -5,8 +5,11 @@
 import("//build/config/ui.gni")
 import("//testing/test.gni")
 
-source_set("webgl_service_sources") {
-  sources = [ "webgl_service.cc" ]
+source_set("webgl_service") {
+  sources = [
+    "webgl_service.cc",
+    "webgl_service.h",
+  ]
   deps = [
     "//base",
     "//gpu/command_buffer/common",
@@ -23,22 +26,13 @@ source_set("webgl_service_sources") {
   }
 }
 
-# Build separately from chrome. The replay runtime loads this natively; do not
-# add it to the renderer's link dependencies. Package the matching ANGLE and
-# SwiftShader libraries alongside it.
-loadable_module("webgl_service") {
-  assert(!is_component_build,
-         "The native replay module requires its own Chromium globals.")
-  deps = [ ":webgl_service_sources" ]
-}
-
 test("webgl_service_unittests") {
   sources = [
     "//base/test/run_all_unittests.cc",
     "webgl_service_unittest.cc",
   ]
   deps = [
-    ":webgl_service_sources",
+    ":webgl_service",
     "//base",
     "//base/test:test_support",
     "//gpu/command_buffer/common",
@@ -46,4 +40,7 @@ test("webgl_service_unittests") {
     "//testing/gtest",
     "//third_party/khronos:khronos_headers",
   ]
+  if (use_ozone) {
+    deps += [ "//ui/ozone" ]
+  }
 }

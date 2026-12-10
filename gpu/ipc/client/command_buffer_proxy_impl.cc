@@ -9,7 +9,6 @@
 
 #include "base/command_line.h"
 #include "base/record_replay.h"
-#include "base/record_replay_webgl.h"
 #include "base/functional/bind.h"
 #include "base/functional/callback.h"
 #include "base/location.h"
@@ -30,6 +29,7 @@
 #include "gpu/command_buffer/common/gpu_memory_allocation.h"
 #include "gpu/command_buffer/common/sync_token.h"
 #include "gpu/ipc/client/gpu_channel_host.h"
+#include "gpu/record_replay/webgl_service.h"
 #include "gpu/ipc/common/command_buffer_id.h"
 #include "gpu/ipc/common/gpu_channel.mojom.h"
 #include "ipc/constants.mojom.h"
@@ -219,7 +219,7 @@ void CommandBufferProxyImpl::ReplayWebGLOperation(
   request.operation = operation;
   request.context_id = command_buffer_id_.GetUnsafeValue();
   request.argument = argument;
-  request.memory = reinterpret_cast<uintptr_t>(memory);
+  request.memory = memory;
   request.memory_size = memory_size;
   recordreplay::ReplayWebGL(request);
 }
@@ -439,7 +439,7 @@ void CommandBufferProxyImpl::OrderingBarrierHelper(int32_t put_offset) {
 
   if (last_put_offset_ == put_offset)
     return;
-  // Complete native reads/writes before recorded progress can authorize reuse
+  // Complete software reads/writes before recorded progress can authorize reuse
   // of the command ring or any transfer-buffer allocation. Do not replace the
   // original IPC: its messages, callbacks, and state still replay normally.
   ReplayWebGLOperation(recordreplay::WebGLReplayOperation::kFlush, put_offset);
