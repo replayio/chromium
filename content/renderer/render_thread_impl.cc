@@ -40,6 +40,7 @@
 #include "base/process/process.h"
 #include "base/process/process_metrics.h"
 #include "base/record_replay.h"
+#include "base/record_replay_gpu_raster.h"
 #include "base/run_loop.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_split.h"
@@ -627,8 +628,10 @@ void RenderThreadImpl::Init() {
   // [RecordReplay] The browser only passes the switch above once its GPU data
   // manager has settled, so the first renderers start without it and are told
   // later, at a time a replay can't reproduce. A recorded renderer never
-  // composites on the GPU, so it doesn't wait to be told.
-  if (recordreplay::IsRecordingOrReplaying("no-gpu"))
+  // composites on the GPU, so it doesn't wait to be told, unless the run asks
+  // for GPU raster and the switch says what it is.
+  if (recordreplay::IsRecordingOrReplaying("no-gpu") &&
+      !recordreplay::GpuRasterRequested())
     is_gpu_compositing_disabled_ = true;
 
   // Note that under Linux, the media library will normally already have

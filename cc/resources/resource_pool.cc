@@ -37,6 +37,7 @@
 #include "gpu/command_buffer/common/mailbox.h"
 
 #include "base/record_replay.h"
+#include "base/record_replay_gpu_raster.h"
 
 using base::trace_event::MemoryAllocatorDump;
 using base::trace_event::MemoryDumpLevelOfDetail;
@@ -56,7 +57,8 @@ ResourcePool::Backing::~Backing() {
     return;
   }
   // [RecordReplay] Drops what the tile was last rastered from.
-  if (RecordReplayEventFreeRaster()) {
+  if (RecordReplayEventFreeRaster() ||
+      recordreplay::IsRecordingOrReplayingWithGpuRaster()) {
     RecordReplayForgetRasterNote(shared_image_->mailbox());
   }
   if (returned_sync_token.HasData()) {

@@ -3196,6 +3196,15 @@ class GETnHandler(TypeHandler):
   result->SetNumResults(
     std::min(result->GetNumResults(), expected_num_results));
 
+  int recorded_num_results = result->GetNumResults();
+  RecordReplayResult("%(func_name)s count", &recorded_num_results,
+                    sizeof(recorded_num_results));
+  CHECK_GE(recorded_num_results, 0);
+  CHECK_LE(recorded_num_results, expected_num_results);
+  result->SetNumResults(recorded_num_results);
+  RecordReplayResult("%(func_name)s data", result->GetData(),
+                    recorded_num_results * sizeof(*result->GetData()));
+
   result->CopyResult(%(last_arg_name)s);
   GPU_CLIENT_LOG_CODE_BLOCK({
     for (int32_t i = 0; i < result->GetNumResults(); ++i) {
@@ -4911,7 +4920,10 @@ TEST_P(%(test_name)s, %(name)sInvalidArgsBadSharedMemoryId) {
       f.write("  %s result_value = *result" % func.return_type)
       if func.return_type == "GLboolean":
         f.write(" != 0")
-      f.write(';\n  GPU_CLIENT_LOG("returned " << result_value);\n')
+      f.write(';\n')
+      f.write('  RecordReplayResult("%s", &result_value, sizeof(result_value));\n'
+              % func.name)
+      f.write('  GPU_CLIENT_LOG("returned " << result_value);\n')
       f.write("  CheckGLError();\n")
       f.write("  return result_value;\n")
       f.write("}\n")

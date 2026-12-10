@@ -5,6 +5,7 @@
 #include "third_party/blink/renderer/platform/graphics/gpu/shared_gpu_context.h"
 
 #include "base/command_line.h"
+#include "base/record_replay_gpu_raster.h"
 #include "base/synchronization/waitable_event.h"
 #include "base/task/single_thread_task_runner.h"
 #include "build/build_config.h"
@@ -119,7 +120,8 @@ static void CreateContextProviderOnMainThread(
 
 void SharedGpuContext::CreateContextProviderIfNeeded(
     bool only_if_gpu_compositing) {
-  if (recordreplay::IsRecordingOrReplaying("no-gpu")) {
+  if (recordreplay::IsRecordingOrReplaying("no-gpu") &&
+      !recordreplay::GpuRasterRequested()) {
     is_gpu_compositing_disabled_ = true;
     return;
   }

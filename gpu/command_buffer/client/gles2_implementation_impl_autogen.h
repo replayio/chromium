@@ -211,6 +211,7 @@ GLenum GLES2Implementation::CheckFramebufferStatus(GLenum target) {
     return GL_FRAMEBUFFER_UNSUPPORTED;
   }
   GLenum result_value = *result;
+  RecordReplayResult("CheckFramebufferStatus", &result_value, sizeof(result_value));
   GPU_CLIENT_LOG("returned " << result_value);
   CheckGLError();
   return result_value;
@@ -890,6 +891,15 @@ void GLES2Implementation::GetBooleanv(GLenum pname, GLboolean* params) {
   result->SetNumResults(
       std::min(result->GetNumResults(), expected_num_results));
 
+  int recorded_num_results = result->GetNumResults();
+  RecordReplayResult("GetBooleanv count", &recorded_num_results,
+                    sizeof(recorded_num_results));
+  CHECK_GE(recorded_num_results, 0);
+  CHECK_LE(recorded_num_results, expected_num_results);
+  result->SetNumResults(recorded_num_results);
+  RecordReplayResult("GetBooleanv data", result->GetData(),
+                    recorded_num_results * sizeof(*result->GetData()));
+
   result->CopyResult(params);
   GPU_CLIENT_LOG_CODE_BLOCK({
     for (int32_t i = 0; i < result->GetNumResults(); ++i) {
@@ -926,6 +936,15 @@ void GLES2Implementation::GetBufferParameteri64v(GLenum target,
   DCHECK(expected_num_results != 0) << pname;
   result->SetNumResults(
       std::min(result->GetNumResults(), expected_num_results));
+
+  int recorded_num_results = result->GetNumResults();
+  RecordReplayResult("GetBufferParameteri64v count", &recorded_num_results,
+                    sizeof(recorded_num_results));
+  CHECK_GE(recorded_num_results, 0);
+  CHECK_LE(recorded_num_results, expected_num_results);
+  result->SetNumResults(recorded_num_results);
+  RecordReplayResult("GetBufferParameteri64v data", result->GetData(),
+                    recorded_num_results * sizeof(*result->GetData()));
 
   result->CopyResult(params);
   GPU_CLIENT_LOG_CODE_BLOCK({
@@ -965,6 +984,15 @@ void GLES2Implementation::GetBufferParameteriv(GLenum target,
   result->SetNumResults(
       std::min(result->GetNumResults(), expected_num_results));
 
+  int recorded_num_results = result->GetNumResults();
+  RecordReplayResult("GetBufferParameteriv count", &recorded_num_results,
+                    sizeof(recorded_num_results));
+  CHECK_GE(recorded_num_results, 0);
+  CHECK_LE(recorded_num_results, expected_num_results);
+  result->SetNumResults(recorded_num_results);
+  RecordReplayResult("GetBufferParameteriv data", result->GetData(),
+                    recorded_num_results * sizeof(*result->GetData()));
+
   result->CopyResult(params);
   GPU_CLIENT_LOG_CODE_BLOCK({
     for (int32_t i = 0; i < result->GetNumResults(); ++i) {
@@ -997,6 +1025,15 @@ void GLES2Implementation::GetFloatv(GLenum pname, GLfloat* params) {
   DCHECK(expected_num_results != 0) << pname;
   result->SetNumResults(
       std::min(result->GetNumResults(), expected_num_results));
+
+  int recorded_num_results = result->GetNumResults();
+  RecordReplayResult("GetFloatv count", &recorded_num_results,
+                    sizeof(recorded_num_results));
+  CHECK_GE(recorded_num_results, 0);
+  CHECK_LE(recorded_num_results, expected_num_results);
+  result->SetNumResults(recorded_num_results);
+  RecordReplayResult("GetFloatv data", result->GetData(),
+                    recorded_num_results * sizeof(*result->GetData()));
 
   result->CopyResult(params);
   GPU_CLIENT_LOG_CODE_BLOCK({
@@ -1041,6 +1078,15 @@ void GLES2Implementation::GetFramebufferAttachmentParameteriv(GLenum target,
   result->SetNumResults(
       std::min(result->GetNumResults(), expected_num_results));
 
+  int recorded_num_results = result->GetNumResults();
+  RecordReplayResult("GetFramebufferAttachmentParameteriv count", &recorded_num_results,
+                    sizeof(recorded_num_results));
+  CHECK_GE(recorded_num_results, 0);
+  CHECK_LE(recorded_num_results, expected_num_results);
+  result->SetNumResults(recorded_num_results);
+  RecordReplayResult("GetFramebufferAttachmentParameteriv data", result->GetData(),
+                    recorded_num_results * sizeof(*result->GetData()));
+
   result->CopyResult(params);
   GPU_CLIENT_LOG_CODE_BLOCK({
     for (int32_t i = 0; i < result->GetNumResults(); ++i) {
@@ -1073,6 +1119,15 @@ void GLES2Implementation::GetInteger64v(GLenum pname, GLint64* params) {
   DCHECK(expected_num_results != 0) << pname;
   result->SetNumResults(
       std::min(result->GetNumResults(), expected_num_results));
+
+  int recorded_num_results = result->GetNumResults();
+  RecordReplayResult("GetInteger64v count", &recorded_num_results,
+                    sizeof(recorded_num_results));
+  CHECK_GE(recorded_num_results, 0);
+  CHECK_LE(recorded_num_results, expected_num_results);
+  result->SetNumResults(recorded_num_results);
+  RecordReplayResult("GetInteger64v data", result->GetData(),
+                    recorded_num_results * sizeof(*result->GetData()));
 
   result->CopyResult(params);
   GPU_CLIENT_LOG_CODE_BLOCK({
@@ -1110,6 +1165,15 @@ void GLES2Implementation::GetIntegeri_v(GLenum pname,
   result->SetNumResults(
       std::min(result->GetNumResults(), expected_num_results));
 
+  int recorded_num_results = result->GetNumResults();
+  RecordReplayResult("GetIntegeri_v count", &recorded_num_results,
+                    sizeof(recorded_num_results));
+  CHECK_GE(recorded_num_results, 0);
+  CHECK_LE(recorded_num_results, expected_num_results);
+  result->SetNumResults(recorded_num_results);
+  RecordReplayResult("GetIntegeri_v data", result->GetData(),
+                    recorded_num_results * sizeof(*result->GetData()));
+
   result->CopyResult(data);
   GPU_CLIENT_LOG_CODE_BLOCK({
     for (int32_t i = 0; i < result->GetNumResults(); ++i) {
@@ -1145,6 +1209,15 @@ void GLES2Implementation::GetInteger64i_v(GLenum pname,
   result->SetNumResults(
       std::min(result->GetNumResults(), expected_num_results));
 
+  int recorded_num_results = result->GetNumResults();
+  RecordReplayResult("GetInteger64i_v count", &recorded_num_results,
+                    sizeof(recorded_num_results));
+  CHECK_GE(recorded_num_results, 0);
+  CHECK_LE(recorded_num_results, expected_num_results);
+  result->SetNumResults(recorded_num_results);
+  RecordReplayResult("GetInteger64i_v data", result->GetData(),
+                    recorded_num_results * sizeof(*result->GetData()));
+
   result->CopyResult(data);
   GPU_CLIENT_LOG_CODE_BLOCK({
     for (int32_t i = 0; i < result->GetNumResults(); ++i) {
@@ -1178,6 +1251,15 @@ void GLES2Implementation::GetIntegerv(GLenum pname, GLint* params) {
   DCHECK(expected_num_results != 0) << pname;
   result->SetNumResults(
       std::min(result->GetNumResults(), expected_num_results));
+
+  int recorded_num_results = result->GetNumResults();
+  RecordReplayResult("GetIntegerv count", &recorded_num_results,
+                    sizeof(recorded_num_results));
+  CHECK_GE(recorded_num_results, 0);
+  CHECK_LE(recorded_num_results, expected_num_results);
+  result->SetNumResults(recorded_num_results);
+  RecordReplayResult("GetIntegerv data", result->GetData(),
+                    recorded_num_results * sizeof(*result->GetData()));
 
   result->CopyResult(params);
   GPU_CLIENT_LOG_CODE_BLOCK({
@@ -1214,6 +1296,15 @@ void GLES2Implementation::GetProgramiv(GLuint program,
   DCHECK(expected_num_results != 0) << pname;
   result->SetNumResults(
       std::min(result->GetNumResults(), expected_num_results));
+
+  int recorded_num_results = result->GetNumResults();
+  RecordReplayResult("GetProgramiv count", &recorded_num_results,
+                    sizeof(recorded_num_results));
+  CHECK_GE(recorded_num_results, 0);
+  CHECK_LE(recorded_num_results, expected_num_results);
+  result->SetNumResults(recorded_num_results);
+  RecordReplayResult("GetProgramiv data", result->GetData(),
+                    recorded_num_results * sizeof(*result->GetData()));
 
   result->CopyResult(params);
   GPU_CLIENT_LOG_CODE_BLOCK({
@@ -1280,6 +1371,15 @@ void GLES2Implementation::GetRenderbufferParameteriv(GLenum target,
   result->SetNumResults(
       std::min(result->GetNumResults(), expected_num_results));
 
+  int recorded_num_results = result->GetNumResults();
+  RecordReplayResult("GetRenderbufferParameteriv count", &recorded_num_results,
+                    sizeof(recorded_num_results));
+  CHECK_GE(recorded_num_results, 0);
+  CHECK_LE(recorded_num_results, expected_num_results);
+  result->SetNumResults(recorded_num_results);
+  RecordReplayResult("GetRenderbufferParameteriv data", result->GetData(),
+                    recorded_num_results * sizeof(*result->GetData()));
+
   result->CopyResult(params);
   GPU_CLIENT_LOG_CODE_BLOCK({
     for (int32_t i = 0; i < result->GetNumResults(); ++i) {
@@ -1316,6 +1416,15 @@ void GLES2Implementation::GetSamplerParameterfv(GLuint sampler,
   DCHECK(expected_num_results != 0) << pname;
   result->SetNumResults(
       std::min(result->GetNumResults(), expected_num_results));
+
+  int recorded_num_results = result->GetNumResults();
+  RecordReplayResult("GetSamplerParameterfv count", &recorded_num_results,
+                    sizeof(recorded_num_results));
+  CHECK_GE(recorded_num_results, 0);
+  CHECK_LE(recorded_num_results, expected_num_results);
+  result->SetNumResults(recorded_num_results);
+  RecordReplayResult("GetSamplerParameterfv data", result->GetData(),
+                    recorded_num_results * sizeof(*result->GetData()));
 
   result->CopyResult(params);
   GPU_CLIENT_LOG_CODE_BLOCK({
@@ -1355,6 +1464,15 @@ void GLES2Implementation::GetSamplerParameteriv(GLuint sampler,
   result->SetNumResults(
       std::min(result->GetNumResults(), expected_num_results));
 
+  int recorded_num_results = result->GetNumResults();
+  RecordReplayResult("GetSamplerParameteriv count", &recorded_num_results,
+                    sizeof(recorded_num_results));
+  CHECK_GE(recorded_num_results, 0);
+  CHECK_LE(recorded_num_results, expected_num_results);
+  result->SetNumResults(recorded_num_results);
+  RecordReplayResult("GetSamplerParameteriv data", result->GetData(),
+                    recorded_num_results * sizeof(*result->GetData()));
+
   result->CopyResult(params);
   GPU_CLIENT_LOG_CODE_BLOCK({
     for (int32_t i = 0; i < result->GetNumResults(); ++i) {
@@ -1390,6 +1508,15 @@ void GLES2Implementation::GetShaderiv(GLuint shader,
   DCHECK(expected_num_results != 0) << pname;
   result->SetNumResults(
       std::min(result->GetNumResults(), expected_num_results));
+
+  int recorded_num_results = result->GetNumResults();
+  RecordReplayResult("GetShaderiv count", &recorded_num_results,
+                    sizeof(recorded_num_results));
+  CHECK_GE(recorded_num_results, 0);
+  CHECK_LE(recorded_num_results, expected_num_results);
+  result->SetNumResults(recorded_num_results);
+  RecordReplayResult("GetShaderiv data", result->GetData(),
+                    recorded_num_results * sizeof(*result->GetData()));
 
   result->CopyResult(params);
   GPU_CLIENT_LOG_CODE_BLOCK({
@@ -1488,6 +1615,15 @@ void GLES2Implementation::GetSynciv(GLsync sync,
   result->SetNumResults(
       std::min(result->GetNumResults(), expected_num_results));
 
+  int recorded_num_results = result->GetNumResults();
+  RecordReplayResult("GetSynciv count", &recorded_num_results,
+                    sizeof(recorded_num_results));
+  CHECK_GE(recorded_num_results, 0);
+  CHECK_LE(recorded_num_results, expected_num_results);
+  result->SetNumResults(recorded_num_results);
+  RecordReplayResult("GetSynciv data", result->GetData(),
+                    recorded_num_results * sizeof(*result->GetData()));
+
   result->CopyResult(values);
   GPU_CLIENT_LOG_CODE_BLOCK({
     for (int32_t i = 0; i < result->GetNumResults(); ++i) {
@@ -1527,6 +1663,15 @@ void GLES2Implementation::GetTexParameterfv(GLenum target,
   result->SetNumResults(
       std::min(result->GetNumResults(), expected_num_results));
 
+  int recorded_num_results = result->GetNumResults();
+  RecordReplayResult("GetTexParameterfv count", &recorded_num_results,
+                    sizeof(recorded_num_results));
+  CHECK_GE(recorded_num_results, 0);
+  CHECK_LE(recorded_num_results, expected_num_results);
+  result->SetNumResults(recorded_num_results);
+  RecordReplayResult("GetTexParameterfv data", result->GetData(),
+                    recorded_num_results * sizeof(*result->GetData()));
+
   result->CopyResult(params);
   GPU_CLIENT_LOG_CODE_BLOCK({
     for (int32_t i = 0; i < result->GetNumResults(); ++i) {
@@ -1563,6 +1708,15 @@ void GLES2Implementation::GetTexParameteriv(GLenum target,
   DCHECK(expected_num_results != 0) << pname;
   result->SetNumResults(
       std::min(result->GetNumResults(), expected_num_results));
+
+  int recorded_num_results = result->GetNumResults();
+  RecordReplayResult("GetTexParameteriv count", &recorded_num_results,
+                    sizeof(recorded_num_results));
+  CHECK_GE(recorded_num_results, 0);
+  CHECK_LE(recorded_num_results, expected_num_results);
+  result->SetNumResults(recorded_num_results);
+  RecordReplayResult("GetTexParameteriv data", result->GetData(),
+                    recorded_num_results * sizeof(*result->GetData()));
 
   result->CopyResult(params);
   GPU_CLIENT_LOG_CODE_BLOCK({
@@ -1652,6 +1806,7 @@ GLboolean GLES2Implementation::IsBuffer(GLuint buffer) {
     return GL_FALSE;
   }
   GLboolean result_value = *result != 0;
+  RecordReplayResult("IsBuffer", &result_value, sizeof(result_value));
   GPU_CLIENT_LOG("returned " << result_value);
   CheckGLError();
   return result_value;
@@ -1673,6 +1828,7 @@ GLboolean GLES2Implementation::IsFramebuffer(GLuint framebuffer) {
     return GL_FALSE;
   }
   GLboolean result_value = *result != 0;
+  RecordReplayResult("IsFramebuffer", &result_value, sizeof(result_value));
   GPU_CLIENT_LOG("returned " << result_value);
   CheckGLError();
   return result_value;
@@ -1693,6 +1849,7 @@ GLboolean GLES2Implementation::IsProgram(GLuint program) {
     return GL_FALSE;
   }
   GLboolean result_value = *result != 0;
+  RecordReplayResult("IsProgram", &result_value, sizeof(result_value));
   GPU_CLIENT_LOG("returned " << result_value);
   CheckGLError();
   return result_value;
@@ -1714,6 +1871,7 @@ GLboolean GLES2Implementation::IsRenderbuffer(GLuint renderbuffer) {
     return GL_FALSE;
   }
   GLboolean result_value = *result != 0;
+  RecordReplayResult("IsRenderbuffer", &result_value, sizeof(result_value));
   GPU_CLIENT_LOG("returned " << result_value);
   CheckGLError();
   return result_value;
@@ -1734,6 +1892,7 @@ GLboolean GLES2Implementation::IsSampler(GLuint sampler) {
     return GL_FALSE;
   }
   GLboolean result_value = *result != 0;
+  RecordReplayResult("IsSampler", &result_value, sizeof(result_value));
   GPU_CLIENT_LOG("returned " << result_value);
   CheckGLError();
   return result_value;
@@ -1754,6 +1913,7 @@ GLboolean GLES2Implementation::IsShader(GLuint shader) {
     return GL_FALSE;
   }
   GLboolean result_value = *result != 0;
+  RecordReplayResult("IsShader", &result_value, sizeof(result_value));
   GPU_CLIENT_LOG("returned " << result_value);
   CheckGLError();
   return result_value;
@@ -1774,6 +1934,7 @@ GLboolean GLES2Implementation::IsSync(GLsync sync) {
     return GL_FALSE;
   }
   GLboolean result_value = *result != 0;
+  RecordReplayResult("IsSync", &result_value, sizeof(result_value));
   GPU_CLIENT_LOG("returned " << result_value);
   CheckGLError();
   return result_value;
@@ -1794,6 +1955,7 @@ GLboolean GLES2Implementation::IsTexture(GLuint texture) {
     return GL_FALSE;
   }
   GLboolean result_value = *result != 0;
+  RecordReplayResult("IsTexture", &result_value, sizeof(result_value));
   GPU_CLIENT_LOG("returned " << result_value);
   CheckGLError();
   return result_value;
@@ -1816,6 +1978,7 @@ GLboolean GLES2Implementation::IsTransformFeedback(GLuint transformfeedback) {
     return GL_FALSE;
   }
   GLboolean result_value = *result != 0;
+  RecordReplayResult("IsTransformFeedback", &result_value, sizeof(result_value));
   GPU_CLIENT_LOG("returned " << result_value);
   CheckGLError();
   return result_value;
@@ -3270,6 +3433,7 @@ GLboolean GLES2Implementation::IsVertexArrayOES(GLuint array) {
     return GL_FALSE;
   }
   GLboolean result_value = *result != 0;
+  RecordReplayResult("IsVertexArrayOES", &result_value, sizeof(result_value));
   GPU_CLIENT_LOG("returned " << result_value);
   CheckGLError();
   return result_value;
@@ -3883,6 +4047,15 @@ void GLES2Implementation::GetFramebufferPixelLocalStorageParameterfvANGLE(
   result->SetNumResults(
       std::min(result->GetNumResults(), expected_num_results));
 
+  int recorded_num_results = result->GetNumResults();
+  RecordReplayResult("GetFramebufferPixelLocalStorageParameterfvANGLE count", &recorded_num_results,
+                    sizeof(recorded_num_results));
+  CHECK_GE(recorded_num_results, 0);
+  CHECK_LE(recorded_num_results, expected_num_results);
+  result->SetNumResults(recorded_num_results);
+  RecordReplayResult("GetFramebufferPixelLocalStorageParameterfvANGLE data", result->GetData(),
+                    recorded_num_results * sizeof(*result->GetData()));
+
   result->CopyResult(params);
   GPU_CLIENT_LOG_CODE_BLOCK({
     for (int32_t i = 0; i < result->GetNumResults(); ++i) {
@@ -3927,6 +4100,15 @@ void GLES2Implementation::GetFramebufferPixelLocalStorageParameterivANGLE(
   result->SetNumResults(
       std::min(result->GetNumResults(), expected_num_results));
 
+  int recorded_num_results = result->GetNumResults();
+  RecordReplayResult("GetFramebufferPixelLocalStorageParameterivANGLE count", &recorded_num_results,
+                    sizeof(recorded_num_results));
+  CHECK_GE(recorded_num_results, 0);
+  CHECK_LE(recorded_num_results, expected_num_results);
+  result->SetNumResults(recorded_num_results);
+  RecordReplayResult("GetFramebufferPixelLocalStorageParameterivANGLE data", result->GetData(),
+                    recorded_num_results * sizeof(*result->GetData()));
+
   result->CopyResult(params);
   GPU_CLIENT_LOG_CODE_BLOCK({
     for (int32_t i = 0; i < result->GetNumResults(); ++i) {
@@ -3969,6 +4151,15 @@ void GLES2Implementation::GetFramebufferPixelLocalStorageParameteruivANGLE(
   DCHECK(expected_num_results != 0) << pname;
   result->SetNumResults(
       std::min(result->GetNumResults(), expected_num_results));
+
+  int recorded_num_results = result->GetNumResults();
+  RecordReplayResult("GetFramebufferPixelLocalStorageParameteruivANGLE count", &recorded_num_results,
+                    sizeof(recorded_num_results));
+  CHECK_GE(recorded_num_results, 0);
+  CHECK_LE(recorded_num_results, expected_num_results);
+  result->SetNumResults(recorded_num_results);
+  RecordReplayResult("GetFramebufferPixelLocalStorageParameteruivANGLE data", result->GetData(),
+                    recorded_num_results * sizeof(*result->GetData()));
 
   result->CopyResult(params);
   GPU_CLIENT_LOG_CODE_BLOCK({

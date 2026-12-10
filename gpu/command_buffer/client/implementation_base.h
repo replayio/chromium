@@ -103,6 +103,11 @@ class GLES2_IMPL_EXPORT ImplementationBase
   // Waits for all commands to execute.
   bool WaitForCmd();
 
+  // Captures compact GPU results before client control flow consumes them.
+  // Pixel and buffer payloads are reconstructed by the replay software service
+  // and must not pass through this helper.
+  void RecordReplayResult(const char* label, void* data, size_t size);
+
   // Gets the value of the result.
   template <typename T>
   ScopedResultPtr<T> GetResultAs() {

@@ -35,11 +35,13 @@
 #include "cc/base/histograms.h"
 #include "cc/layers/picture_layer_impl.h"
 #include "cc/paint/display_item_list.h"
+#include "cc/paint/record_replay_raster_notes.h"
 #include "cc/raster/paint_worklet_image_provider.h"
 #include "cc/raster/playback_image_provider.h"
 #include "cc/raster/raster_buffer.h"
 #include "cc/raster/raster_buffer_provider.h"
 #include "cc/raster/raster_query_queue.h"
+#include "cc/raster/record_replay_gpu_tiles.h"
 #include "cc/raster/task_category.h"
 #include "cc/tiles/eviction_tile_priority_queue.h"
 #include "cc/tiles/frame_viewer_instrumentation.h"
@@ -54,6 +56,7 @@
 #include "ui/gfx/geometry/rect_conversions.h"
 
 #include "base/record_replay.h"
+#include "base/record_replay_gpu_raster.h"
 
 namespace cc {
 namespace {
@@ -173,6 +176,10 @@ class RasterTaskImpl : public TileTask {
     // already concluded as FINISHED or CANCELLED and no longer will be worked
     // upon by task graph runner.
     raster_buffer_ = nullptr;
+    if (!state().IsCanceled() &&
+        recordreplay::IsRecordingOrReplayingWithGpuRaster()) {
+      RecordReplayNoteGpuTile();
+    }
     tile_manager_->OnRasterTaskCompleted(tile_id_, std::move(resource_),
                                          state().IsCanceled());
   }
@@ -185,6 +192,24 @@ class RasterTaskImpl : public TileTask {
   }
 
  private:
+  // [RecordReplay] A replay has no pixels for a tile rastered in the GPU
+  // process, so what it was rastered from is kept for a replay's draw. The
+  // note it replaces is released here, on the compositor thread, in both
+  // modes.
+  void RecordReplayNoteGpuTile() {
+    ResourcePool::Backing* backing = resource_.backing();
+    // A software tile's pixels are in this process, and event-free raster
+    // keeps its note.
+    if (!backing || !backing->shared_image() ||
+        backing->shared_image()->is_software()) {
+      return;
+    }
+    RecordReplaySetRasterNote(
+        backing->shared_image()->mailbox(),
+        RecordReplayGpuTileRasterNote(raster_source_, content_rect_,
+                                      raster_transform_, playback_settings_));
+  }
+
   base::ThreadChecker origin_thread_checker_;
 
   // The following members are needed for processing completion of this task on
@@ -2125,6 +2150,13 @@ TileManager::ScheduledTasksStateAsValue() const {
 }
 
 bool TileManager::UsePartialRaster(int msaa_sample_count) const {
+  // [RecordReplay] A replay draws a tile that the GPU process has the pixels
+  // of from the note of its last raster alone
+  // (cc/raster/record_replay_gpu_tiles.h), so that raster has to be of all of
+  // the tile.
+  if (recordreplay::IsRecordingOrReplayingWithGpuRaster()) {
+    return false;
+  }
   // Partial raster doesn't support MSAA, as the MSAA resolve is unaware of clip
   // rects.
   // TODO(crbug.com/40477214): See if we can work around this limitation.
