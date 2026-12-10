@@ -7,6 +7,8 @@
 
 #include <stdint.h>
 
+#include "base/memory/raw_ptr.h"
+
 namespace recordreplay {
 
 // Ordinary Chromium calls. The service executes in replay-managed target code
@@ -41,7 +43,7 @@ struct WebGLReplayRequest {
   uint32_t memory_size = 0;
   // Borrowed renderer mapping. Submitted work must finish before this call
   // returns; unregister/context destruction must release retained references.
-  void* memory = nullptr;
+  raw_ptr<void> memory = nullptr;
 };
 
 // Experimental hooks remain behind the existing Blink WebGL restriction.

@@ -14,6 +14,8 @@
 
 #include "base/check.h"
 #include "base/containers/span.h"
+#include "base/memory/raw_ref.h"
+#include "base/memory/raw_span.h"
 #include "base/memory/ref_counted.h"
 #include "base/no_destructor.h"
 #include "base/record_replay.h"
@@ -28,6 +30,7 @@
 #include "gpu/command_buffer/service/decoder_client.h"
 #include "gpu/command_buffer/service/gles2_cmd_decoder.h"
 #include "gpu/command_buffer/service/gpu_tracer.h"
+#include "gpu/command_buffer/service/memory_tracking.h"
 #include "gpu/command_buffer/service/service_utils.h"
 #include "gpu/command_buffer/service/shared_image/shared_image_manager.h"
 #include "gpu/config/gpu_driver_bug_workarounds.h"
@@ -57,7 +60,7 @@ class BorrowedBuffer final : public gpu::BufferBacking {
   }
 
  private:
-  base::span<uint8_t> memory_;
+  base::raw_span<uint8_t> memory_;
 };
 
 // Software traces and callbacks must never enter the recorded renderer. Original
@@ -85,11 +88,11 @@ class Context final : public gpu::CommandBufferServiceClient,
    public:
     explicit ScopedCurrent(Context& owner) : owner_(owner) {}
     ~ScopedCurrent() {
-      owner_.context_->ReleaseCurrent(owner_.surface_.get());
+      owner_->context_->ReleaseCurrent(owner_->surface_.get());
     }
 
    private:
-    Context& owner_;
+    raw_ref<Context> owner_;
   };
 
  public:
@@ -122,7 +125,7 @@ class Context final : public gpu::CommandBufferServiceClient,
     }
     context_ = gl::init::CreateGLContext(
         share_group_.get(), surface_.get(),
-        gpu::GenerateGLContextAttribsForDecoder(
+        gpu::gles2::GenerateGLContextAttribsForDecoder(
             type, gl::GpuPreference::kDefault, group_.get()));
     if (!context_ || !context_->MakeCurrent(surface_.get())) {
       return false;
@@ -142,7 +145,7 @@ class Context final : public gpu::CommandBufferServiceClient,
     switch (request.operation) {
       case WebGLReplayOperation::kRegisterBuffer: {
         if (request.argument <= 0 || !request.memory || !request.memory_size ||
-            reinterpret_cast<uintptr_t>(request.memory) >
+            reinterpret_cast<uintptr_t>(request.memory.get()) >
                 UINTPTR_MAX - request.memory_size ||
             command_buffer_.GetTransferBuffer(request.argument)) {
           return WebGLReplayStatus::kInvalidRequest;
@@ -150,7 +153,7 @@ class Context final : public gpu::CommandBufferServiceClient,
         // SAFETY: The proxy passes the mapping it just created and its exact
         // size, and unregisters it before releasing the renderer reference.
         auto bytes = UNSAFE_BUFFERS(base::span(
-            static_cast<uint8_t*>(request.memory), request.memory_size));
+            static_cast<uint8_t*>(request.memory.get()), request.memory_size));
         auto buffer = base::MakeRefCounted<gpu::Buffer>(
             std::make_unique<BorrowedBuffer>(bytes));
         return command_buffer_.RegisterTransferBuffer(request.argument, buffer)
@@ -312,7 +315,7 @@ class Service {
     return display_ != nullptr;
   }
 
-  gl::GLDisplay* display_ = nullptr;
+  raw_ptr<gl::GLDisplay> display_ = nullptr;
   std::map<uint64_t, std::unique_ptr<Context>> contexts_;
 };
 
