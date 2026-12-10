@@ -5,6 +5,7 @@
 #include "third_party/blink/renderer/platform/loader/fetch/url_loader/cached_metadata_handler.h"
 
 #include "base/debug/dump_without_crashing.h"
+#include "base/record_replay.h"
 #include "base/time/time.h"
 #include "third_party/blink/public/mojom/fetch/fetch_api_request.mojom-blink.h"
 #include "third_party/blink/public/mojom/loader/code_cache.mojom-blink.h"
@@ -133,6 +134,20 @@ std::unique_ptr<CachedMetadataSender> CachedMetadataSender::Create(
   // isolated code cache.
   if (!response.WasFetchedViaServiceWorker() ||
       response.IsServiceWorkerPassThrough()) {
+    return std::make_unique<CachedMetadataSenderImpl>(response,
+                                                      code_cache_type);
+  }
+
+  // A recorded renderer keeps a wasm module served from Cache Storage in the
+  // recording browser's own code cache (see ShouldUseIsolatedCodeCache).
+  if (code_cache_type == mojom::blink::CodeCacheType::kWebAssembly &&
+      response.GetServiceWorkerResponseSource() ==
+          network::mojom::FetchResponseSource::kCacheStorage &&
+      recordreplay::IsRecordingOrReplaying("no-compile-cache",
+                                           "CachedMetadataSender::Create")) {
+    if (!response.HasMatchingServiceWorkerUrl()) {
+      return std::make_unique<NullCachedMetadataSender>();
+    }
     return std::make_unique<CachedMetadataSenderImpl>(response,
                                                       code_cache_type);
   }

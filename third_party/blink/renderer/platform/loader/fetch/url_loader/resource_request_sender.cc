@@ -462,6 +462,14 @@ void ResourceRequestSender::OnReceivedResponse(
     mojo::ScopedDataPipeConsumerHandle body,
     std::optional<mojo_base::BigBuffer> cached_metadata,
     base::TimeTicks response_ipc_arrival_time) {
+  // A service worker serving a response from Cache Storage hands over the code
+  // cached with it, which is the ordinary sessions' code: a recorded renderer
+  // compiles scripts itself and caches wasm modules in the recording browser's
+  // own code cache instead (see CodeCacheFetcher::TryCreateAndStart).
+  if (cached_metadata && recordreplay::IsRecordingOrReplaying(
+                             "no-compile-cache", "ResourceRequestSender")) {
+    cached_metadata.reset();
+  }
   if (code_cache_fetcher_ && cached_metadata) {
     code_cache_fetcher_->DidReceiveCachedMetadataFromUrlLoader();
     code_cache_fetcher_.reset();

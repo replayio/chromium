@@ -4,8 +4,12 @@
 
 #include "third_party/blink/renderer/bindings/core/v8/v8_wasm_response_extensions.h"
 
+#include <atomic>
+#include <optional>
+
 #include "base/containers/span.h"
 #include "base/debug/dump_without_crashing.h"
+#include "base/memory/ref_counted.h"
 #include "base/memory/scoped_refptr.h"
 #include "base/metrics/histogram_functions.h"
 #include "base/metrics/histogram_macros.h"
@@ -76,6 +80,30 @@ void SendCachedData(
       cached_metadata->SerializedData());
 }
 
+// While recording or replaying, what WasmCodeCachingCallback serializes waits
+// here until RecordReplaySendSerializedModule sends it from the page's thread.
+class RecordReplaySerializedModuleSlot
+    : public base::RefCountedThreadSafe<RecordReplaySerializedModuleSlot> {
+ public:
+  void Put(Vector<uint8_t> module) {
+    delete module_.exchange(new Vector<uint8_t>(std::move(module)));
+  }
+  std::unique_ptr<Vector<uint8_t>> Take() {
+    return std::unique_ptr<Vector<uint8_t>>(module_.exchange(nullptr));
+  }
+
+  // V8 won't serialize the module again.
+  void Close() { closed_ = true; }
+  bool IsClosed() const { return closed_; }
+
+ private:
+  friend class base::RefCountedThreadSafe<RecordReplaySerializedModuleSlot>;
+  ~RecordReplaySerializedModuleSlot() { delete module_.load(); }
+
+  std::atomic<Vector<uint8_t>*> module_{nullptr};
+  std::atomic<bool> closed_{false};
+};
+
 class WasmCodeCachingCallback {
  public:
   WasmCodeCachingCallback(
@@ -95,8 +123,30 @@ class WasmCodeCachingCallback {
   WasmCodeCachingCallback(const WasmCodeCachingCallback&) = delete;
   WasmCodeCachingCallback operator=(const WasmCodeCachingCallback&) = delete;
 
+  ~WasmCodeCachingCallback() {
+    if (record_replay_slot_) {
+      record_replay_slot_->Close();
+    }
+  }
+
+  void RecordReplaySetSlot(
+      scoped_refptr<RecordReplaySerializedModuleSlot> slot) {
+    record_replay_slot_ = std::move(slot);
+  }
+
   void OnMoreFunctionsCanBeSerialized(v8::CompiledWasmModule compiled_module) {
     // Called from V8 background thread.
+    // When that happens depends on how the compilation threads get on, which a
+    // replay doesn't reproduce. While recording nothing is recorded here, and
+    // the module is left for RecordReplaySendSerializedModule. The replay sends
+    // what the recording did instead.
+    std::optional<recordreplay::AutoDisallowEvents> record_replay_disallow;
+    if (record_replay_slot_) {
+      if (recordreplay::IsReplaying()) {
+        return;
+      }
+      record_replay_disallow.emplace("WasmCodeCachingCallback");
+    }
     TRACE_EVENT_INSTANT(TRACE_DISABLED_BY_DEFAULT("devtools.timeline"),
                         "v8.wasm.compiledModule", "url", response_url_.Utf8());
     v8::OwnedBuffer serialized_module;
@@ -144,6 +194,11 @@ class WasmCodeCachingCallback {
     if (serialized_data.size() < serialized_module.size)
       return;
 
+    if (record_replay_slot_) {
+      record_replay_slot_->Put(std::move(serialized_data));
+      return;
+    }
+
     DCHECK(execution_context_task_runner_.get());
     execution_context_task_runner_->PostTask(
         FROM_HERE, ConvertToBaseOnceCallback(CrossThreadBindOnce(
@@ -159,7 +214,46 @@ class WasmCodeCachingCallback {
       cache_storage_side_data_writer_;
   scoped_refptr<base::SingleThreadTaskRunner> execution_context_task_runner_;
   CrossThreadWeakPersistent<ExecutionContext> execution_context_;
+  scoped_refptr<RecordReplaySerializedModuleSlot> record_replay_slot_;
 };
+
+// Sends what WasmCodeCachingCallback left in |slot| while recording, and
+// checks again later until V8 is done with the module. Whether there was a
+// module, and the module itself, are recorded, so the replay sends the same.
+// The recording browser keeps it in a code cache of its own (see
+// RecordReplayCodeCachePath in GeneratedCodeCacheContext), never in Cache
+// Storage.
+void RecordReplaySendSerializedModule(
+    scoped_refptr<RecordReplaySerializedModuleSlot> slot,
+    String response_url,
+    base::Time response_time,
+    scoped_refptr<base::SingleThreadTaskRunner> task_runner,
+    WeakPersistent<ExecutionContext> execution_context) {
+  const bool closed = recordreplay::RecordReplayValue(
+      "RecordReplaySendSerializedModule closed", slot->IsClosed());
+  std::unique_ptr<Vector<uint8_t>> module = slot->Take();
+  const size_t size = recordreplay::RecordReplayValue(
+      "RecordReplaySendSerializedModule size", module ? module->size() : 0);
+  if (size) {
+    if (!module) {
+      module = std::make_unique<Vector<uint8_t>>(
+          base::checked_cast<wtf_size_t>(size));
+    }
+    CHECK_EQ(module->size(), size);
+    recordreplay::RecordReplayBytes("RecordReplaySendSerializedModule",
+                                    module->data(), size);
+    SendCachedData(response_url, response_time, {}, execution_context.Get(),
+                   std::move(*module));
+  }
+  if (!closed) {
+    task_runner->PostDelayedTask(
+        FROM_HERE,
+        blink::BindOnce(&RecordReplaySendSerializedModule, std::move(slot),
+                        response_url, response_time, task_runner,
+                        execution_context),
+        base::Seconds(2));
+  }
+}
 
 // The |FetchDataLoader| for streaming compilation of WebAssembly code. The
 // received bytes get forwarded to the V8 API class |WasmStreaming|.
@@ -612,16 +706,6 @@ void StreamFromResponseCallback(
   const std::string& url_utf8 = url.Utf8();
   streaming->SetUrl(url_utf8.c_str(), url_utf8.size());
   auto* cache_handler = response->BodyBuffer()->GetCachedMetadataHandler();
-  // A recorded renderer compiles every module itself, as it does scripts (see
-  // CodeCacheFetcher::TryCreateAndStart), and leaves the cache to renderers
-  // that aren't recorded. Recording changes V8's flags, and V8 rejects a
-  // module cached under other flags, so each side would clear the entry the
-  // other wrote. A service worker can still hand this renderer cached bytes
-  // from Cache Storage, so don't read, clear or write them.
-  if (recordreplay::IsRecordingOrReplaying("no-compile-cache",
-                                           "StreamFromResponseCallback")) {
-    cache_handler = nullptr;
-  }
   std::shared_ptr<WasmCodeCachingCallback> code_caching_callback;
   if (cache_handler) {
     auto* execution_context = ExecutionContext::From(script_state);
@@ -633,6 +717,20 @@ void StreamFromResponseCallback(
             ->InternalResponse()
             ->CacheStorageSideDataWriter(),
         GetContextTaskRunner(*execution_context), execution_context);
+    if (recordreplay::IsRecordingOrReplaying("no-compile-cache",
+                                             "StreamFromResponseCallback")) {
+      auto slot = base::MakeRefCounted<RecordReplaySerializedModuleSlot>();
+      code_caching_callback->RecordReplaySetSlot(slot);
+      scoped_refptr<base::SingleThreadTaskRunner> task_runner =
+          GetContextTaskRunner(*execution_context);
+      task_runner->PostDelayedTask(
+          FROM_HERE,
+          blink::BindOnce(
+              &RecordReplaySendSerializedModule, std::move(slot), url,
+              response->GetResponse()->InternalResponse()->ResponseTime(),
+              task_runner, WrapWeakPersistent(execution_context)),
+          base::Seconds(2));
+    }
     streaming->SetMoreFunctionsCanBeSerializedCallback(
         [code_caching_callback](v8::CompiledWasmModule compiled_module) {
           code_caching_callback->OnMoreFunctionsCanBeSerialized(

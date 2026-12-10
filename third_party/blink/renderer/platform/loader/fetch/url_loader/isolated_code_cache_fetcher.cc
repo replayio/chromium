@@ -5,6 +5,7 @@
 #include "third_party/blink/renderer/platform/loader/fetch/url_loader/isolated_code_cache_fetcher.h"
 
 #include "base/metrics/histogram_functions.h"
+#include "base/record_replay.h"
 #include "services/network/public/mojom/url_response_head.mojom.h"
 #include "third_party/blink/public/mojom/loader/code_cache.mojom-blink.h"
 #include "third_party/blink/public/platform/platform.h"
@@ -36,7 +37,14 @@ bool ShouldUseIsolatedCodeCache(
             network::mojom::FetchResponseSource::kCacheStorage ||
         response_head.cache_storage_side_data_writer.is_valid()) {
       // Responses was produced by cache_storage
-      return false;
+      // A recorded renderer keeps its wasm modules in the recording browser's
+      // own code cache even then: a response in Cache Storage has room for one
+      // module, which ordinary sessions use (see
+      // ResourceRequestSender::OnReceivedResponse).
+      if (!recordreplay::IsRecordingOrReplaying("no-compile-cache",
+                                                "ShouldUseIsolatedCodeCache")) {
+        return false;
+      }
     }
     if (response_head.url_list_via_service_worker.empty()) {
       // Response was synthetically constructed.

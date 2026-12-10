@@ -100,9 +100,13 @@ scoped_refptr<CodeCacheFetcher> CodeCacheFetcher::TryCreateAndStart(
     base::OnceClosure done_closure) {
   scoped_refptr<CodeCacheFetcher> fetcher;
   // A recorded renderer compiles every script itself (see
-  // V8CodeCache::GetCompileOptions), so no cached code is asked for.
+  // V8CodeCache::GetCompileOptions), so no cached script is asked for. Wasm
+  // modules are, from the recording browser's own code cache (see
+  // RecordReplayCodeCachePath in GeneratedCodeCacheContext).
   if (recordreplay::IsRecordingOrReplaying(
-          "no-compile-cache", "CodeCacheFetcher::TryCreateAndStart")) {
+          "no-compile-cache", "CodeCacheFetcher::TryCreateAndStart") &&
+      GetCodeCacheType(request.destination) !=
+          mojom::blink::CodeCacheType::kWebAssembly) {
     return fetcher;
   }
   if (ShouldFetchWebUIBundledCodeCache(request)) {
