@@ -303,6 +303,8 @@ class CC_PAINT_EXPORT PaintImage {
 
   // Returned mailbox must not outlive this PaintImage.
   gpu::Mailbox GetMailbox() const;
+  // [RecordReplay] Whether GetMailbox() has a mailbox to return.
+  bool RecordReplayHasMailbox() const { return !!texture_backing_; }
 
   void BindTextureBacking(scoped_refptr<TextureBackingContext>) const;
   void UnbindTextureBacking() const;

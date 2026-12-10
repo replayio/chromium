@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 #include "base/record_replay.h"
+#include "base/record_replay_gpu_raster.h"
 #include "base/json/json_writer.h"
 #include "base/no_destructor.h"
 #include "base/synchronization/lock.h"
@@ -251,6 +252,16 @@ bool RecordsAllContent() {
   static const bool records_all_content =
       !RecordingDisabled() && !!getenv("RECORD_ALL_CONTENT");
   return records_all_content;
+}
+
+bool GpuRasterRequested() {
+  static const bool requested =
+      !RecordingDisabled() && !!getenv("RECORD_REPLAY_GPU_RASTER");
+  return requested;
+}
+
+bool IsRecordingOrReplayingWithGpuRaster() {
+  return GpuRasterRequested() && IsRecordingOrReplaying();
 }
 
 bool RecordingDisabled() {
