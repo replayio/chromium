@@ -4243,7 +4243,7 @@ const CSSValue* Filter::CSSValueFromComputedStyleInternal(
 void Filter::ApplyValue(StyleResolverState& state,
                         const CSSValue& value,
                         ValueModeFlags) const {
-  recordreplay::Assert("[RUN-2424-3227] longhands::Filter::ApplyValue");
+  recordreplay::Assert("longhands::Filter::ApplyValue");
   state.StyleBuilder().SetFilter(StyleBuilderConverter::ConvertFilterOperations(
       state, value, PropertyID()));
   state.StyleBuilder().ClearAnimatedSource(CSSPropertyID::kFilter);

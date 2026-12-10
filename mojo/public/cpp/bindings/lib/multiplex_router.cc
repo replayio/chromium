@@ -335,8 +335,9 @@ class MultiplexRouter::MessageWrapper {
     }
 
     // https://linear.app/replay/issue/RUN-1228
-    recordreplay::Assert("[RUN-1228] MessageWrapper::DeserializeEndpointHandlesAndTake #2 isNull=%d",
-      value_.IsNull());
+    recordreplay::Assert(
+        "MessageWrapper::DeserializeEndpointHandlesAndTake.2 isNull=%d",
+        value_.IsNull());
     return std::move(value_);
   }
 
@@ -569,7 +570,7 @@ void MultiplexRouter::CloseEndpointHandle(
     InterfaceId id,
     const std::optional<DisconnectReason>& reason) {
   recordreplay::Assert(
-      "[RUN-1209-1784] MultiplexRouter::CloseEndpointHandle %u %d %d %u %s", id,
+      "MultiplexRouter::CloseEndpointHandle %u %d %d %u %s", id,
       IsValidInterfaceId(id), IsPrimaryInterfaceId(id),
       reason.has_value() ? reason->custom_reason : (uint32_t)-1,
       reason.has_value() ? reason->description.c_str() : "");
@@ -1254,9 +1255,8 @@ bool MultiplexRouter::ProcessIncomingMessage(
     // always accessed on the same sequence, including DetachEndpointClient().
     MayAutoUnlock unlocker(&lock_);
     Message tmp_message = message_wrapper->DeserializeEndpointHandlesAndTake();
-    recordreplay::Assert(
-        "[RUN-2229-2231] MultiplexRouter::ProcessIncomingMessage %d",
-        tmp_message.IsNull());
+    recordreplay::Assert("MultiplexRouter::ProcessIncomingMessage %d",
+                         tmp_message.IsNull());
     result =
         !tmp_message.IsNull() && client->HandleIncomingMessage(&tmp_message);
   }

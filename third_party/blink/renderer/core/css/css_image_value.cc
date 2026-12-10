@@ -196,8 +196,7 @@ void CSSImageValue::RestoreCachedResourceIfNeeded(
     const Document& document) const {
   ResourceFetcher* fetcher = document.Fetcher();
   recordreplay::Assert(
-      "[RUN-1436-2226] CSSImageValue::RestoreCachedResourceIfNeeded %d %d %d "
-      "%d",
+      "CSSImageValue::RestoreCachedResourceIfNeeded %d %d %d %d",
       !!CachedImage(fetcher), !!fetcher, !!UrlData().ResolvedUrl().IsNull(),
       CachedImage(fetcher) && CachedImage(fetcher)->CachedImage());
   if (!fetcher || UrlData().ResolvedUrl().IsNull()) {

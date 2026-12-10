@@ -111,7 +111,7 @@ void DateInputType::SetupLayoutParameters(
     const DateComponents& date) const {
   layout_parameters.date_time_format = layout_parameters.locale->DateFormat();
 
-  recordreplay::Assert("[RUN-1548] DateInputType::SetupLayoutParameters %s",
+  recordreplay::Assert("DateInputType::SetupLayoutParameters %s",
                        layout_parameters.date_time_format.Utf8().c_str());
 
   layout_parameters.fallback_date_time_format = "yyyy-MM-dd";

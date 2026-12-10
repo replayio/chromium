@@ -487,14 +487,14 @@ void BodyStreamBuffer::Trace(Visitor* visitor) const {
 }
 
 void BodyStreamBuffer::Abort() {
-  recordreplay::Assert("[RUN-1182] BodyStreamBuffer::Abort");
+  recordreplay::Assert("BodyStreamBuffer::Abort");
 
   if (!GetExecutionContext()) {
     DCHECK(!consumer_);
     return;
   }
 
-  recordreplay::Assert("[RUN-1182] BodyStreamBuffer::Abort #1");
+  recordreplay::Assert("BodyStreamBuffer::Abort.1");
 
   auto* byte_controller =
       To<ReadableByteStreamController>(stream_->GetController());

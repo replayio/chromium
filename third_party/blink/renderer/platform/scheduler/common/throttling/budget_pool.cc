@@ -38,7 +38,7 @@ void BudgetPool::AddThrottler(base::TimeTicks now,
                               TaskQueueThrottler* throttler) {
   throttler->AddBudgetPool(this);
   associated_throttlers_.insert(throttler);
-  REPLAY_ASSERT("[TT-1465-1466] BudgetPool::AddThrottler %d",
+  REPLAY_ASSERT("BudgetPool::AddThrottler %d",
                 recordreplay::PointerId(throttler));
 
   if (!is_enabled_)
@@ -49,7 +49,7 @@ void BudgetPool::AddThrottler(base::TimeTicks now,
 
 void BudgetPool::UnregisterThrottler(TaskQueueThrottler* throttler) {
   associated_throttlers_.erase(throttler);
-  REPLAY_ASSERT("[TT-1465-1466] BudgetPool::UnregisterThrottler %d",
+  REPLAY_ASSERT("BudgetPool::UnregisterThrottler %d",
                 recordreplay::PointerId(throttler));
 }
 
@@ -57,7 +57,7 @@ void BudgetPool::RemoveThrottler(base::TimeTicks now,
                                  TaskQueueThrottler* throttler) {
   throttler->RemoveBudgetPool(this);
   associated_throttlers_.erase(throttler);
-  REPLAY_ASSERT("[TT-1465-1466] BudgetPool::RemoveThrottler %d",
+  REPLAY_ASSERT("BudgetPool::RemoveThrottler %d",
                 recordreplay::PointerId(throttler));
 
   if (!is_enabled_)
@@ -99,7 +99,7 @@ void BudgetPool::Close() {
 
 void BudgetPool::UpdateStateForAllThrottlers(base::TimeTicks now) {
   for (TaskQueueThrottler* throttler : associated_throttlers_) {
-    REPLAY_ASSERT("[TT-1465-1466] BudgetPool::UpdateStateForAllThrottlers %d %d",
+    REPLAY_ASSERT("BudgetPool::UpdateStateForAllThrottlers %d %d",
                   recordreplay::PointerId(this),
                   recordreplay::PointerId(throttler));
     throttler->UpdateQueueState(now);

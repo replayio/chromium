@@ -381,8 +381,7 @@ String StylePropertySerializer::AsText() const {
 
   unsigned size = property_set_.PropertyCount();
   unsigned num_decls = 0;
-  recordreplay::Assert("[RUN-2424-3241] StylePropertySerializer::AsText size %u",
-                        size);
+  recordreplay::Assert("StylePropertySerializer::AsText size=%u", size);
   for (unsigned n = 0; n < size; ++n) {
     if (!property_set_.ShouldProcessPropertyAt(n)) {
       continue;

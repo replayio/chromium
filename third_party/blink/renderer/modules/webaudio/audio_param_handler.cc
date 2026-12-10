@@ -366,7 +366,7 @@ void AudioParamHandler::CalculateFinalValues(base::span<float> values,
   // If there are any connections, sum all of the audio-rate connections
   // together (unity-gain summing junction).  Note that connections would
   // normally be mono, but we mix down to mono if necessary.
-  REPLAY_ASSERT("AudioParamHandler::CalculateFinalValues connections %u %d",
+  REPLAY_ASSERT("AudioParamHandler::CalculateFinalValues connections=%u %d",
                 NumberOfRenderingConnections(), sample_accurate);
   if (NumberOfRenderingConnections() > 0) {
     DCHECK_LE(values.size(), RenderQuantumFrames());

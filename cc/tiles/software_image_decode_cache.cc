@@ -90,8 +90,8 @@ class SoftwareImageDecodeTaskImpl : public TileTask {
         devtools_instrumentation::ScopedImageDecodeTask::DecodeType::kSoftware,
         ImageDecodeCache::ToScopedTaskType(task_type_),
         ImageDecodeCache::ToScopedImageType(image_type));
-    REPLAY_ASSERT("[RUN-593-1824] RunOnWorkerThread %s %d",
-                         image_key_.ToString().c_str(), RecordReplayId());
+    REPLAY_ASSERT("RunOnWorkerThread %s %d", image_key_.ToString().c_str(),
+                  RecordReplayId());
     SoftwareImageDecodeCache::TaskProcessingResult result =
         cache_->DecodeImageInTask(image_key_, paint_image_, task_type_);
 
@@ -359,7 +359,7 @@ SoftwareImageDecodeCache::DecodeImageIfNecessary(const CacheKey& key,
     entry->decode_failed = true;
 
   recordreplay::Assert(
-      "[RUN-593-1824] SoftwareImageDecodeCache::DecodeImageIfNecessary A %d %d %d",
+      "SoftwareImageDecodeCache::DecodeImageIfNecessary.A %d %d %d",
       entry->decode_failed, !!entry->memory, !!entry->is_locked);
 
   if (entry->decode_failed)
@@ -374,9 +374,8 @@ SoftwareImageDecodeCache::DecodeImageIfNecessary(const CacheKey& key,
       return TaskProcessingResult::kLockOnly;
   }
 
-  REPLAY_ASSERT(
-      "[RUN-593-1824] SoftwareImageDecodeCache::DecodeImageIfNecessary B %d %d",
-      (int)key.type(), paint_image.stable_id());
+  REPLAY_ASSERT("SoftwareImageDecodeCache::DecodeImageIfNecessary.B %d %d",
+                (int)key.type(), paint_image.stable_id());
 
   std::unique_ptr<CacheEntry> local_cache_entry;
   // If we can use the original decode, we'll definitely need a decode.
@@ -453,8 +452,9 @@ SoftwareImageDecodeCache::DecodeImageIfNecessary(const CacheKey& key,
     }
 
     recordreplay::Assert(
-        "[RUN-593-1824] SoftwareImageDecodeCache::DecodeImageIfNecessary C %d %s",
-        !!candidate_key, candidate_key ? candidate_key->ToString().c_str() : "");
+        "SoftwareImageDecodeCache::DecodeImageIfNecessary.C %d %s",
+        !!candidate_key,
+        candidate_key ? candidate_key->ToString().c_str() : "");
 
     if (candidate_key) {
       CHECK(*candidate_key != key) << key.ToString();
@@ -462,7 +462,7 @@ SoftwareImageDecodeCache::DecodeImageIfNecessary(const CacheKey& key,
           GetDecodedImageForDrawInternal(*candidate_key, paint_image);
 
       recordreplay::Assert(
-          "[RUN-593-1824] SoftwareImageDecodeCache::DecodeImageIfNecessary D %d %d",
+          "SoftwareImageDecodeCache::DecodeImageIfNecessary.D %d %d",
           !!decoded_draw_image.image(), (int)key.type());
 
       if (!decoded_draw_image.image()) {

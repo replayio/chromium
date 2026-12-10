@@ -595,7 +595,7 @@ void Message::NotifyBadMessage(std::string_view error) {
 }
 
 void Message::SerializeHandles(AssociatedGroupController* group_controller) {
-  recordreplay::Assert("[RUN-1569] Message::SerializeHandles Start");
+  recordreplay::Assert("Message::SerializeHandles.Start");
 
   if (mutable_handles()->empty() &&
       mutable_associated_endpoint_handles()->empty()) {
@@ -608,7 +608,7 @@ void Message::SerializeHandles(AssociatedGroupController* group_controller) {
     // modify the message header. Faster path for that.
     bool attached = payload_buffer_.AttachHandles(mutable_handles());
 
-    recordreplay::Assert("[RUN-1569] Message::SerializeHandles #2 %d", attached);
+    recordreplay::Assert("Message::SerializeHandles.2 %d", attached);
 
     // TODO(crbug.com/40785088): Relax this assertion or fail more gracefully.
     CHECK(attached);
@@ -686,8 +686,9 @@ bool Message::DeserializeAssociatedEndpointHandles(
       result = false;
 
       // https://linear.app/replay/issue/RUN-1228
-      recordreplay::Assert("[RUN-1228] MessageWrapper::DeserializeAssociatedEndpointHandles %u id=%u",
-        i, UNSAFE_TODO(ids[i]));
+      recordreplay::Assert(
+          "MessageWrapper::DeserializeAssociatedEndpointHandles %u id=%u", i,
+          UNSAFE_TODO(ids[i]));
     }
 
     endpoint_handles.push_back(std::move(handle));

@@ -609,10 +609,9 @@ bool EventTarget::AddEventListenerInternal(
     const AtomicString& event_type,
     EventListener* listener,
     const AddEventListenerOptionsResolved& options) {
-  REPLAY_ASSERT(
-      "[RUN-1260-1332] EventTarget::AddEventListenerInternal A %d %d %d %s",
-      !!listener, options.HasSignal() && options.Signal()->aborted(),
-      !!GetExecutionContext(), event_type.GetString().Utf8().c_str());
+  REPLAY_ASSERT("EventTarget::AddEventListenerInternal.A %d %d %d %s",
+                !!listener, options.HasSignal() && options.Signal()->aborted(),
+                !!GetExecutionContext(), event_type.GetString().Utf8().c_str());
 
   if (!listener) {
     return false;
@@ -636,8 +635,7 @@ bool EventTarget::AddEventListenerInternal(
         if (frame->IsInFencedFrameTree()) {
           window->PrintErrorMessage(
               "unload/beforeunload handlers are prohibited in fenced frames.");
-          REPLAY_ASSERT(
-              "[RUN-1260-1332] EventTarget::AddEventListenerInternal C");
+          REPLAY_ASSERT("EventTarget::AddEventListenerInternal.C");
           return false;
         }
       }
@@ -652,7 +650,7 @@ bool EventTarget::AddEventListenerInternal(
       !execution_context->IsFeatureEnabled(
           network::mojom::PermissionsPolicyFeature::kUnload,
           ReportOptions::kReportOnFailure)) {
-    REPLAY_ASSERT("[RUN-1260-1332] EventTarget::AddEventListenerInternal B");
+    REPLAY_ASSERT("EventTarget::AddEventListenerInternal.B");
     return false;
   }
 
@@ -683,8 +681,7 @@ bool EventTarget::AddEventListenerInternal(
   bool added = EnsureEventTargetData().event_listener_map.Add(
       event_type, listener, options, &registered_listener);
 
-  REPLAY_ASSERT(
-      "[RUN-1260-1332] EventTarget::AddEventListenerInternal D %d", added);
+  REPLAY_ASSERT("EventTarget::AddEventListenerInternal.D %d", added);
 
   if (added) {
     CHECK(registered_listener);
@@ -828,9 +825,8 @@ bool EventTarget::RemoveEventListenerInternal(
 
   if (!recordreplay::AreEventsDisallowed()) {
     // don't Assert during GC
-    REPLAY_ASSERT(
-        "[RUN-1260-1332] EventTarget::RemoveEventListenerInternal %s",
-        event_type.GetString().Utf8().c_str());
+    REPLAY_ASSERT("EventTarget::RemoveEventListenerInternal %s",
+                  event_type.GetString().Utf8().c_str());
   }
 
   if (!d->event_listener_map.Remove(event_type, listener, options,
@@ -1056,8 +1052,7 @@ DispatchEventResult EventTarget::FireEventListeners(Event& event) {
   DCHECK(event.WasInitialized());
 
   EventTargetData* d = GetEventTargetData();
-  REPLAY_ASSERT("[RUN-1260] EventTarget::FireEventListeners 1 %d",
-                       !!d);
+  REPLAY_ASSERT("EventTarget::FireEventListeners.1 %d", !!d);
   if (!d)
     return DispatchEventResult::kNotCanceled;
 
@@ -1070,11 +1065,10 @@ DispatchEventResult EventTarget::FireEventListeners(Event& event) {
       d->event_listener_map.Find(event.type());
 
   bool fired_event_listeners = false;
-  REPLAY_ASSERT(
-      "[RUN-1260] EventTarget::FireEventListeners 2 %d %d %d",
-      listeners_vector ? listeners_vector->size() : -1,
-      legacy_listeners_vector ? legacy_listeners_vector->size() : -1,
-      event.isTrusted());
+  REPLAY_ASSERT("EventTarget::FireEventListeners.2 %d %d %d",
+                listeners_vector ? listeners_vector->size() : -1,
+                legacy_listeners_vector ? legacy_listeners_vector->size() : -1,
+                event.isTrusted());
   if (listeners_vector) {
     // Calling `FireEventListener` causes a clone of `listeners_vector`.
     fired_event_listeners = FireEventListeners(
@@ -1234,7 +1228,7 @@ void EventTarget::RemoveAllEventListeners() {
   if (auto* d = GetEventTargetData()) {
     if (!recordreplay::AreEventsDisallowed()) {
       // don't Assert during GC
-      REPLAY_ASSERT("[RUN-1260-1332] EventTarget::RemoveAllEventListeners");
+      REPLAY_ASSERT("EventTarget::RemoveAllEventListeners");
     }
 
     d->event_listener_map.Clear();

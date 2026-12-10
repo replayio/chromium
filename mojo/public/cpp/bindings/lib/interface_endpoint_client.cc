@@ -606,8 +606,7 @@ bool InterfaceEndpointClient::SendMessageWithResponder(
     SyncSendMode sync_send_mode,
     std::unique_ptr<MessageReceiver> responder) {
   RecordReplayEnsureConsistentMessageSize(message);
-  recordreplay::Assert(
-      "[RUN-1307-1773] InterfaceEndpointClient::SendMessageWithResponder");
+  recordreplay::Assert("InterfaceEndpointClient::SendMessageWithResponder");
 
   CHECK(sequence_checker_.CalledOnValidSequence());
   DCHECK(message->has_flag(Message::kFlagExpectsResponse));
@@ -717,20 +716,17 @@ bool InterfaceEndpointClient::HandleIncomingMessage(Message* message) {
   const char* interface_name = interface_name_;
   uint32_t name = message->name();
 
-  recordreplay::Assert(
-      "[RUN-2229-2231] InterfaceEndpointClient::HandleIncomingMessage A %u",
-      name);
+  recordreplay::Assert("InterfaceEndpointClient::HandleIncomingMessage.A %u",
+                       name);
   if (!dispatcher_.Accept(message)) {
-    recordreplay::Assert(
-        "[RUN-2229-2231] InterfaceEndpointClient::HandleIncomingMessage B %u",
-        name);
+    recordreplay::Assert("InterfaceEndpointClient::HandleIncomingMessage.B %u",
+                         name);
     LOG(ERROR) << "Message " << name << " rejected by interface "
                << interface_name;
     return false;
   }
-  recordreplay::Assert(
-      "[RUN-2229-2231] InterfaceEndpointClient::HandleIncomingMessage C %u",
-      name);
+  recordreplay::Assert("InterfaceEndpointClient::HandleIncomingMessage.C %u",
+                       name);
 
   return true;
 }
@@ -1032,9 +1028,10 @@ bool InterfaceEndpointClient::HandleValidatedMessage(Message* message) {
         perfetto::Flow::Global(message->GetTraceId())(ctx);
       });
 
-  recordreplay::Assert("[RUN-2229-2231] InterfaceEndpointClient::HandleValidatedMessage A %lu %lu %lu %lu",
-                       handle_.id(), message->interface_id(),
-                       message->header()->flags, message->header()->name);
+  recordreplay::Assert(
+      "InterfaceEndpointClient::HandleValidatedMessage.A %lu %lu %lu %lu",
+      handle_.id(), message->interface_id(), message->header()->flags,
+      message->header()->name);
 
   DCHECK_EQ(handle_.id(), message->interface_id());
 
@@ -1075,11 +1072,10 @@ bool InterfaceEndpointClient::HandleValidatedMessage(Message* message) {
   const bool leaked = RecordReplayLeaked(
       "InterfaceEndpointClient::HandleValidatedMessage leaked");
   if (message->has_flag(Message::kFlagExpectsResponse)) {
-    recordreplay::Assert("[RUN-2229-2231] InterfaceEndpointClient::HandleValidatedMessage B");
+    recordreplay::Assert("InterfaceEndpointClient::HandleValidatedMessage.B");
     has_response = true;
     if (mojo::internal::ControlMessageHandler::IsControlMessage(message)) {
-      recordreplay::Assert(
-          "[RUN-2229-2231] InterfaceEndpointClient::HandleValidatedMessage C");
+      recordreplay::Assert("InterfaceEndpointClient::HandleValidatedMessage.C");
       auto responder = std::make_unique<internal::ResponderThunk>(
           weak_ptr_factory_.GetWeakPtr(), task_runner_);
       return control_message_handler_.AcceptWithResponder(message,
@@ -1100,12 +1096,12 @@ bool InterfaceEndpointClient::HandleValidatedMessage(Message* message) {
   } else if (message->has_flag(Message::kFlagIsResponse)) {
     uint64_t request_id = message->request_id();
     recordreplay::Assert(
-        "[RUN-2229-2231] InterfaceEndpointClient::HandleValidatedMessage D %llu", request_id);
+        "InterfaceEndpointClient::HandleValidatedMessage.D %llu", request_id);
 
     if (message->has_flag(Message::kFlagIsSync)) {
       auto it = sync_responses_.find(request_id);
       recordreplay::Assert(
-          "[RUN-2229-2231] InterfaceEndpointClient::HandleValidatedMessage E %d",
+          "InterfaceEndpointClient::HandleValidatedMessage.E %d",
           it == sync_responses_.end());
       if (it == sync_responses_.end()) {
         return false;
@@ -1113,18 +1109,18 @@ bool InterfaceEndpointClient::HandleValidatedMessage(Message* message) {
 
       if (it->second) {
         recordreplay::Assert(
-            "[RUN-2229-2231] InterfaceEndpointClient::HandleValidatedMessage F %u",
+            "InterfaceEndpointClient::HandleValidatedMessage.F %u",
             message->name());
         if (message->name() != it->second->request_message_name) {
           recordreplay::Assert(
-              "[RUN-2229-2231] InterfaceEndpointClient::HandleValidatedMessage G");
+              "InterfaceEndpointClient::HandleValidatedMessage.G");
           return false;
         }
 
         it->second->response = std::move(*message);
         *it->second->response_received = true;
         recordreplay::Assert(
-            "[RUN-2229-2231] InterfaceEndpointClient::HandleValidatedMessage H");
+            "InterfaceEndpointClient::HandleValidatedMessage.H");
         return true;
       }
 
@@ -1145,19 +1141,16 @@ bool InterfaceEndpointClient::HandleValidatedMessage(Message* message) {
     }
 
     if (message->name() != pending_response->request_message_name) {
-      recordreplay::Assert(
-          "[RUN-2229-2231] InterfaceEndpointClient::HandleValidatedMessage I");
+      recordreplay::Assert("InterfaceEndpointClient::HandleValidatedMessage.I");
       return false;
     }
 
     internal::MessageDispatchContext dispatch_context(message);
-    recordreplay::Assert(
-        "[RUN-2229-2231] InterfaceEndpointClient::HandleValidatedMessage J");
+    recordreplay::Assert("InterfaceEndpointClient::HandleValidatedMessage.J");
     return leaked || pending_response->responder->Accept(message);
   } else {
     if (mojo::internal::ControlMessageHandler::IsControlMessage(message)) {
-      recordreplay::Assert(
-          "[RUN-2229-2231] InterfaceEndpointClient::HandleValidatedMessage K");
+      recordreplay::Assert("InterfaceEndpointClient::HandleValidatedMessage.K");
       return control_message_handler_.Accept(message);
     }
 
@@ -1173,8 +1166,7 @@ bool InterfaceEndpointClient::HandleValidatedMessage(Message* message) {
     }
   }
 
-  recordreplay::Assert(
-      "[RUN-2229-2231] InterfaceEndpointClient::HandleValidatedMessage L");
+  recordreplay::Assert("InterfaceEndpointClient::HandleValidatedMessage.L");
   return accepted_interface_message;
 }
 

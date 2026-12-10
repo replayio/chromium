@@ -212,13 +212,15 @@ void AnimationTimeline::MarkAnimationsCompositorPending(bool source_changed) {
   Animation::CompositorPendingReason reason =
       source_changed ? Animation::CompositorPendingReason::kPendingEffectChange
                      : Animation::CompositorPendingReason::kPendingUpdate;
-  recordreplay::Assert("[RUN-1641] AnimationTimeline::MarkAnimationsCompositorPending %d", RecordReplayId());
+  recordreplay::Assert("AnimationTimeline::MarkAnimationsCompositorPending %d",
+                       RecordReplayId());
 
   for (const auto& animation : animations_.RecordReplayLive()) {
     animation->SetCompositorPending(reason);
   }
 
-  recordreplay::Assert("[RUN-1641] AnimationTimeline::MarkAnimationsCompositorPending Done");
+  recordreplay::Assert(
+      "AnimationTimeline::MarkAnimationsCompositorPending.Done");
 }
 
 void AnimationTimeline::MarkPendingIfCompositorPropertyAnimationChanges(

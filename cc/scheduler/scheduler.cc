@@ -88,7 +88,7 @@ Scheduler::Scheduler(
   // We want to handle animate_only BeginFrames.
   wants_animate_only_begin_frames_ = true;
 
-  recordreplay::Assert("[RUN-1230-1710] Scheduler::Scheduler");
+  recordreplay::Assert("Scheduler::Scheduler");
   ProcessScheduledActions();
 }
 
@@ -118,7 +118,7 @@ void Scheduler::SetNeedsImplSideInvalidation(
     state_machine_->SetNeedsImplSideInvalidation(
         needs_first_draw_on_activation);
   }
-  recordreplay::Assert("[RUN-1230-1710] Scheduler::Stop");
+  recordreplay::Assert("Scheduler::Stop");
   ProcessScheduledActions();
 }
 
@@ -132,7 +132,7 @@ base::TimeTicks Scheduler::Now() const {
 void Scheduler::SetVisible(bool visible) {
   state_machine_->SetVisible(visible);
   UpdateCompositorTimingHistoryRecordingEnabled();
-  recordreplay::Assert("[RUN-1230-1710] Scheduler::SetVisible");
+  recordreplay::Assert("Scheduler::SetVisible");
   ProcessScheduledActions();
 }
 
@@ -143,7 +143,7 @@ void Scheduler::SetShouldWarmUp() {
 
 void Scheduler::SetCanDraw(bool can_draw) {
   state_machine_->SetCanDraw(can_draw);
-  recordreplay::Assert("[RUN-1230-1710] Scheduler::SetCanDraw");
+  recordreplay::Assert("Scheduler::SetCanDraw");
   ProcessScheduledActions();
 }
 
@@ -152,7 +152,7 @@ void Scheduler::NotifyReadyToActivate() {
     compositor_timing_history_->ReadyToActivate();
   }
 
-  recordreplay::Assert("[RUN-1230-1710] Scheduler::NotifyReadyToActivate");
+  recordreplay::Assert("Scheduler::NotifyReadyToActivate");
   ProcessScheduledActions();
 }
 
@@ -163,7 +163,7 @@ bool Scheduler::IsReadyToActivate() {
 void Scheduler::NotifyReadyToDraw() {
   // Future work might still needed for crbug.com/352894.
   state_machine_->NotifyReadyToDraw();
-  recordreplay::Assert("[RUN-1230-1710] Scheduler::NotifyReadyToDraw");
+  recordreplay::Assert("Scheduler::NotifyReadyToDraw");
   ProcessScheduledActions();
 }
 
@@ -182,19 +182,19 @@ void Scheduler::SetBeginFrameSource(viz::BeginFrameSource* source) {
 void Scheduler::NotifyAnimationWorkletStateChange(AnimationWorkletState state,
                                                   TreeType tree) {
   state_machine_->NotifyAnimationWorkletStateChange(state, tree);
-  recordreplay::Assert("[RUN-1230-1710] Scheduler::NotifyAnimationWorkletStateChange");
+  recordreplay::Assert("Scheduler::NotifyAnimationWorkletStateChange");
   ProcessScheduledActions();
 }
 
 void Scheduler::NotifyPaintWorkletStateChange(PaintWorkletState state) {
   state_machine_->NotifyPaintWorkletStateChange(state);
-  recordreplay::Assert("[RUN-1230-1710] Scheduler::NotifyPaintWorkletStateChange");
+  recordreplay::Assert("Scheduler::NotifyPaintWorkletStateChange");
   ProcessScheduledActions();
 }
 
 void Scheduler::SetNeedsBeginMainFrame(bool now, bool unthrottled) {
   state_machine_->SetNeedsBeginMainFrame(now, unthrottled);
-  recordreplay::Assert("[RUN-1230-1710] Scheduler::SetNeedsBeginMainFrame");
+  recordreplay::Assert("Scheduler::SetNeedsBeginMainFrame");
   ProcessScheduledActions();
 }
 
@@ -206,7 +206,7 @@ void Scheduler::NotifyInputEvent() {
 
 void Scheduler::SetNeedsOneBeginImplFrame() {
   state_machine_->SetNeedsOneBeginImplFrame();
-  recordreplay::Assert("[RUN-1230-1710] Scheduler::SetNeedsOneBeginImplFrame");
+  recordreplay::Assert("Scheduler::SetNeedsOneBeginImplFrame");
   ProcessScheduledActions();
 }
 
@@ -284,14 +284,14 @@ void Scheduler::SendEarlyFinalBeginMainFrame() {
 
 void Scheduler::SetNeedsRedraw() {
   state_machine_->SetNeedsRedraw();
-  recordreplay::Assert("[RUN-1230-1710] Scheduler::SetNeedsRedraw");
+  recordreplay::Assert("Scheduler::SetNeedsRedraw");
   ProcessScheduledActions();
 }
 
 void Scheduler::SetNeedsPrepareTiles() {
   DCHECK(!IsInsideAction(SchedulerStateMachine::Action::PREPARE_TILES));
   state_machine_->SetNeedsPrepareTiles();
-  recordreplay::Assert("[RUN-1230-1710] Scheduler::SetNeedsPrepareTiles");
+  recordreplay::Assert("Scheduler::SetNeedsPrepareTiles");
   ProcessScheduledActions();
 }
 
@@ -322,7 +322,7 @@ void Scheduler::DidReceiveCompositorFrameAck() {
     DCHECK_GT(state_machine_->pending_submit_frames(), 0);
   }
   state_machine_->DidReceiveCompositorFrameAck();
-  recordreplay::Assert("[RUN-1230-1710] Scheduler::DidReceiveCompositorFrameAck");
+  recordreplay::Assert("Scheduler::DidReceiveCompositorFrameAck");
   ProcessScheduledActions();
 }
 
@@ -331,7 +331,7 @@ void Scheduler::SetTreePrioritiesAndScrollState(
     bool is_current_scroll_main_painted) {
   state_machine_->SetTreePrioritiesAndScrollState(
       tree_priority, is_current_scroll_main_painted);
-  recordreplay::Assert("[RUN-1230-1710] Scheduler::SetTreePrioritiesAndScrollState");
+  recordreplay::Assert("Scheduler::SetTreePrioritiesAndScrollState");
   ProcessScheduledActions();
 }
 
@@ -345,7 +345,7 @@ void Scheduler::NotifyReadyToCommit(
     state_machine_->NotifyReadyToCommit();
     next_commit_origin_frame_args_ = last_dispatched_begin_main_frame_args_;
   }
-  recordreplay::Assert("[RUN-1230-1710] Scheduler::NotifyReadyToCommit");
+  recordreplay::Assert("Scheduler::NotifyReadyToCommit");
   ProcessScheduledActions();
 }
 
@@ -360,7 +360,7 @@ void Scheduler::BeginMainFrameAborted(CommitEarlyOutReason reason) {
 
     state_machine_->BeginMainFrameAborted(reason);
   }
-  recordreplay::Assert("[RUN-1230-1710] Scheduler::BeginMainFrameAborted");
+  recordreplay::Assert("Scheduler::BeginMainFrameAborted");
   ProcessScheduledActions();
 }
 
@@ -381,7 +381,7 @@ void Scheduler::DidLoseLayerTreeFrameSink() {
     state_machine_->DidLoseLayerTreeFrameSink();
     UpdateCompositorTimingHistoryRecordingEnabled();
   }
-  recordreplay::Assert("[RUN-1230-1710] Scheduler::DidLoseLayerTreeFrameSink");
+  recordreplay::Assert("Scheduler::DidLoseLayerTreeFrameSink");
   ProcessScheduledActions();
 }
 
@@ -398,7 +398,7 @@ void Scheduler::DidCreateAndInitializeLayerTreeFrameSink() {
     state_machine_->DidCreateAndInitializeLayerTreeFrameSink();
     UpdateCompositorTimingHistoryRecordingEnabled();
   }
-  recordreplay::Assert("[RUN-1230-1710] Scheduler::DidCreateAndInitializeLayerTreeFrameSink");
+  recordreplay::Assert("Scheduler::DidCreateAndInitializeLayerTreeFrameSink");
   ProcessScheduledActions();
 }
 
@@ -470,7 +470,7 @@ void Scheduler::PostPendingBeginFrameTask() {
 
   if (is_idle && needs_begin_frames && has_pending_begin_frame_args &&
       has_no_pending_begin_frame_task) {
-    recordreplay::Assert("[RUN-1230] Scheduler::PostPendingBeginFrameTask #1");
+    recordreplay::Assert("Scheduler::PostPendingBeginFrameTask.1");
     pending_begin_frame_task_.Reset(base::BindOnce(
         &Scheduler::HandlePendingBeginFrame, base::Unretained(this)));
     task_runner_->PostTask(FROM_HERE, pending_begin_frame_task_.callback());
@@ -493,7 +493,7 @@ void Scheduler::OnBeginFrameSourcePausedChanged(bool paused) {
     state_machine_->SetBeginFrameSourcePaused(paused);
     client_->DidChangeBeginFrameSourcePaused(paused);
   }
-  recordreplay::Assert("[RUN-1230-1710] Scheduler::OnBeginFrameSourcePausedChanged");
+  recordreplay::Assert("Scheduler::OnBeginFrameSourcePausedChanged");
   ProcessScheduledActions();
 }
 
@@ -573,7 +573,7 @@ bool Scheduler::OnBeginFrameDerivedImpl(const viz::BeginFrameArgs& args) {
     // deadline has already run. If we're already inside
     // ProcessScheduledActions() this call will be a nop and the above will
     // happen at end of the top most call to ProcessScheduledActions().
-    recordreplay::Assert("[RUN-1230-1710] Scheduler::OnBeginFrameDerivedImpl");
+    recordreplay::Assert("Scheduler::OnBeginFrameDerivedImpl");
     ProcessScheduledActions();
   } else {
     // This starts the begin frame immediately, and puts us in the
@@ -587,7 +587,7 @@ bool Scheduler::OnBeginFrameDerivedImpl(const viz::BeginFrameArgs& args) {
 
 void Scheduler::SetVideoNeedsBeginFrames(bool video_needs_begin_frames) {
   state_machine_->SetVideoNeedsBeginFrames(video_needs_begin_frames);
-  recordreplay::Assert("[RUN-1230-1710] Scheduler::SetVideoNeedsBeginFrames");
+  recordreplay::Assert("Scheduler::SetVideoNeedsBeginFrames");
   ProcessScheduledActions();
 }
 
@@ -617,7 +617,7 @@ void Scheduler::OnDrawForLayerTreeFrameSink(bool resourceless_software_draw,
   OnBeginImplFrameDeadline();
 
   state_machine_->OnBeginImplFrameIdle();
-  recordreplay::Assert("[RUN-1230-1710] Scheduler::OnDrawForLayerTreeFrameSink");
+  recordreplay::Assert("Scheduler::OnDrawForLayerTreeFrameSink");
   ProcessScheduledActions();
   state_machine_->SetResourcelessSoftwareDraw(false);
 }
@@ -803,7 +803,7 @@ void Scheduler::FinishImplFrame() {
 
   begin_impl_frame_tracker_.Finish();
 
-  recordreplay::Assert("[RUN-1230-1710] Scheduler::FinishImplFrame");
+  recordreplay::Assert("Scheduler::FinishImplFrame");
   ProcessScheduledActions();
   DCHECK(!inside_scheduled_action_);
   {
@@ -853,7 +853,7 @@ void Scheduler::BeginImplFrame(const viz::BeginFrameArgs& args,
       state_machine_->AbortDraw();
   }
 
-  recordreplay::Assert("[RUN-1230-1710] Scheduler::BeginImplFrame");
+  recordreplay::Assert("Scheduler::BeginImplFrame");
   ProcessScheduledActions();
 }
 
@@ -978,7 +978,7 @@ void Scheduler::OnBeginImplFrameDeadline() {
     state_machine_->OnBeginImplFrameDeadline();
     client_->OnBeginImplFrameDeadline();
   }
-  recordreplay::Assert("[RUN-1230-1710] Scheduler::OnBeginImplFrameDeadline");
+  recordreplay::Assert("Scheduler::OnBeginImplFrameDeadline");
   ProcessScheduledActions();
 
   if (settings_.using_synchronous_renderer_compositor)
@@ -1030,7 +1030,7 @@ void Scheduler::SetDeferBeginMainFrame(bool defer_begin_main_frame) {
                  "defer_begin_main_frame", defer_begin_main_frame);
     state_machine_->SetDeferBeginMainFrame(defer_begin_main_frame);
   }
-  recordreplay::Assert("[RUN-1230-1710] Scheduler::SetDeferBeginMainFrame");
+  recordreplay::Assert("Scheduler::SetDeferBeginMainFrame");
   ProcessScheduledActions();
 }
 
@@ -1040,7 +1040,7 @@ void Scheduler::SetPauseRendering(bool pause_rendering) {
                  pause_rendering);
     state_machine_->SetPauseRendering(pause_rendering);
   }
-  recordreplay::Assert("[RUN-1230-1710] Scheduler::SetPauseRendering");
+  recordreplay::Assert("Scheduler::SetPauseRendering");
   ProcessScheduledActions();
 }
 
@@ -1202,7 +1202,7 @@ viz::BeginFrameAck Scheduler::CurrentBeginFrameAckForActiveTree() const {
 void Scheduler::ClearHistory() {
   // Ensure we reset decisions based on history from the previous navigation.
   compositor_timing_history_->ClearHistory();
-  recordreplay::Assert("[RUN-1230-1710] Scheduler::ClearHistory");
+  recordreplay::Assert("Scheduler::ClearHistory");
   ProcessScheduledActions();
 }
 

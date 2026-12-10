@@ -825,7 +825,7 @@ void BaseAudioContext::HandleStoppableSourceNodes() {
   HashSet<scoped_refptr<AudioHandler>, recordreplay::ReplayRefPointerIdHashTraits<AudioHandler>>* active_source_handlers =
       GetDeferredTaskHandler().GetActiveSourceHandlers();
 
-  REPLAY_ASSERT("BaseAudioContext::HandleStoppableSourceNodes size %u",
+  REPLAY_ASSERT("BaseAudioContext::HandleStoppableSourceNodes.size %u",
                 active_source_handlers->size());
   if (active_source_handlers->size()) {
     // Find source handlers to see if we can stop playing them.  Note: this
