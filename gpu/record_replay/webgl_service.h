@@ -46,7 +46,7 @@ struct WebGLReplayRequest {
   raw_ptr<void> memory = nullptr;
 };
 
-// Experimental hooks selected by WebGLReplayRequested() in base.
+// Reconstructs WebGL output during replay; recording uses the GPU process.
 void ReplayWebGL(const WebGLReplayRequest& request);
 
 // Executes without checking IsReplaying, also used by the software GL tests.

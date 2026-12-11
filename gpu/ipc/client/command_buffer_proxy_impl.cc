@@ -9,7 +9,6 @@
 
 #include "base/command_line.h"
 #include "base/record_replay.h"
-#include "base/record_replay_gpu_raster.h"
 #include "base/functional/bind.h"
 #include "base/functional/callback.h"
 #include "base/location.h"
@@ -240,7 +239,7 @@ ContextResult CommandBufferProxyImpl::Initialize(
   // prevent cleanup on destruction.
   auto channel = std::move(channel_);
 
-  const bool replay_webgl = recordreplay::WebGLReplayRequested() &&
+  const bool replay_webgl =
       recordreplay::IsRecordingOrReplaying() && attribs->is_gles() &&
       IsWebGLContextType(attribs->get_gles()->context_type);
   const auto context_type = attribs->is_gles()

@@ -7,17 +7,10 @@
 
 namespace recordreplay {
 
-// Whether this run asks recorded renderers to raster and composite through the
-// GPU process, which isn't recorded, instead of in software on their own
-// threads (RECORD_REPLAY_GPU_RASTER or RECORD_REPLAY_WEBGL). It is env-derived like
-// RecordsAllContent(), so the browser and GPU processes see it too, and a
-// replay reads the recorded environment, so it agrees with its recording.
+// Recorded renderers raster and composite through the unrecorded GPU process
+// by default. RecordingDisabled() is env-derived, so the browser and GPU
+// processes agree even though they do not load the recording driver.
 bool GpuRasterRequested();
-
-// Experimental WebGL recording/replay. Shared by Blink's context-creation
-// guard and the command-buffer proxy so they cannot select different paths.
-// RECORD_REPLAY_WEBGL also enables the GPU-raster prerequisites above.
-bool WebGLReplayRequested();
 
 // Whether this process is recorded or replayed with GpuRasterRequested().
 bool IsRecordingOrReplayingWithGpuRaster();

@@ -102,13 +102,13 @@ thread manager, memory manager, or checkpoint protocol has been justified.
 The synchronous dependency changes above are not implemented by the current
 service patch. Neither are shared-image/mailbox reconstruction, cross-context
 resource ordering, shader-location translation, or output-bucket size
-compatibility. The Blink WebGL restriction is bypassed only when
-`RECORD_REPLAY_WEBGL` is set. The same flag selects the command-buffer replay
-service and enables the GPU-raster prerequisites; it is read from the recorded
-environment during replay. To exercise context creation while recording:
+compatibility. Blink no longer blocks WebGL during recording. The command-buffer
+proxy selects the software service for recorded/replayed WebGL contexts, and
+GPU-raster prerequisites are enabled by default. No WebGL environment opt-in
+is required:
 
 ```sh
-RECORD_REPLAY_WEBGL=1 ./replay-chromium/chrome --headless https://chromis.space/species/Chromis
+./replay-chromium/chrome --headless https://chromis.space/species/Chromis
 ```
 
 This is an experimental recording/replay path, not a claim of working software
