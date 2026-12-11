@@ -1519,13 +1519,20 @@ class FetchLaterManager::DeferredLoader final
         timer_(ec->GetTaskRunner(FetchLaterManager::kTaskType),
                this,
                &DeferredLoader::TimerFired),
-        loader_(ec) {
+        loader_(ec),
+        record_replay_id_(recordreplay::NewIdMainThread("DeferredLoader")) {
     base::UmaHistogramBoolean("FetchLater.Renderer.Total", true);
     // `timer_` is started in `CreateLoader()` so that it won't end before a
     // request is created.
   }
 
   FetchLaterResult* fetch_later_result() { return fetch_later_result_.Get(); }
+
+  // Hashes the loader in `deferred_loaders_` while recording or replaying (see
+  // BaseMemberHashTraits). Its heap address differs on replay, and the order
+  // of that set is the order in which teardown sends the deferred requests,
+  // each over a message pipe of its own.
+  int RecordReplayId() const { return record_replay_id_; }
 
   // FetchLoaderBase overrides:
   void Dispose() override {
@@ -1738,6 +1745,8 @@ class FetchLaterManager::DeferredLoader final
 
   // Connects to FetchLaterLoader in browser.
   HeapMojoAssociatedRemote<mojom::blink::FetchLaterLoader> loader_;
+
+  const int record_replay_id_;
 };
 
 FetchManager::FetchManager(ExecutionContext* execution_context)
