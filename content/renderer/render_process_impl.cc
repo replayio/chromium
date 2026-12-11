@@ -207,10 +207,12 @@ RenderProcessImpl::RenderProcessImpl()
     v8::V8::SetFlagsFromString(kSABPerContextFlag, sizeof(kSABPerContextFlag));
   }
 
-  // The recorder doesn't install handlers for fatal signals and treats every
-  // SIGSEGV as a crash, so when recording/replaying V8 keeps emitting the
-  // WebAssembly bounds checks instead of relying on the trap handler.
+  // The recorder ignores the handlers installed for fatal signals, so when
+  // recording/replaying its driver offers faults to V8 instead.
   if (recordreplay::IsRecordingOrReplaying()) {
+    if (base::FeatureList::IsEnabled(features::kWebAssemblyTrapHandler)) {
+      recordreplay::EnableWebAssemblyTrapHandler();
+    }
     return;
   }
 
