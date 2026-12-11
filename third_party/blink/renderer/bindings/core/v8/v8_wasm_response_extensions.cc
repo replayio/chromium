@@ -220,13 +220,15 @@ class WasmCodeCachingCallback {
 // Sends what WasmCodeCachingCallback left in |slot| while recording, and
 // checks again later until V8 is done with the module. Whether there was a
 // module, and the module itself, are recorded, so the replay sends the same.
-// The recording browser keeps it in a code cache of its own (see
-// RecordReplayCodeCachePath in GeneratedCodeCacheContext), never in Cache
-// Storage.
+// The recording browser keeps it apart from ordinary sessions' modules (see
+// RecordReplayCodeCachePath in GeneratedCodeCacheContext and
+// CacheStorageCache::RecordReplayCreateSideDataBackend).
 void RecordReplaySendSerializedModule(
     scoped_refptr<RecordReplaySerializedModuleSlot> slot,
     String response_url,
     base::Time response_time,
+    mojo::SharedRemote<network::mojom::blink::CacheStorageSideDataWriter>
+        cache_storage_side_data_writer,
     scoped_refptr<base::SingleThreadTaskRunner> task_runner,
     WeakPersistent<ExecutionContext> execution_context) {
   const bool closed = recordreplay::RecordReplayValue(
@@ -242,14 +244,15 @@ void RecordReplaySendSerializedModule(
     CHECK_EQ(module->size(), size);
     recordreplay::RecordReplayBytes("RecordReplaySendSerializedModule",
                                     module->data(), size);
-    SendCachedData(response_url, response_time, {}, execution_context.Get(),
-                   std::move(*module));
+    SendCachedData(response_url, response_time, cache_storage_side_data_writer,
+                   execution_context.Get(), std::move(*module));
   }
   if (!closed) {
     task_runner->PostDelayedTask(
         FROM_HERE,
         blink::BindOnce(&RecordReplaySendSerializedModule, std::move(slot),
-                        response_url, response_time, task_runner,
+                        response_url, response_time,
+                        std::move(cache_storage_side_data_writer), task_runner,
                         execution_context),
         base::Seconds(2));
   }
@@ -728,6 +731,9 @@ void StreamFromResponseCallback(
           blink::BindOnce(
               &RecordReplaySendSerializedModule, std::move(slot), url,
               response->GetResponse()->InternalResponse()->ResponseTime(),
+              response->GetResponse()
+                  ->InternalResponse()
+                  ->CacheStorageSideDataWriter(),
               task_runner, WrapWeakPersistent(execution_context)),
           base::Seconds(2));
     }

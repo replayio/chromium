@@ -98,6 +98,10 @@ class CacheStorageCacheEntryHandler {
 
     disk_cache::ScopedEntryPtr& disk_cache_entry();
 
+    // Reads side data from |entry| instead, which is null if there is none
+    // (see CacheStorageCache::RecordReplayCreateSideDataBackend).
+    void RecordReplaySetSideDataEntry(disk_cache::ScopedEntryPtr entry);
+
    private:
     friend class base::RefCounted<DiskCacheBlobEntry>;
     ~DiskCacheBlobEntry();
@@ -105,6 +109,8 @@ class CacheStorageCacheEntryHandler {
     base::WeakPtr<CacheStorageCacheEntryHandler> entry_handler_;
     std::optional<CacheStorageCacheHandle> cache_handle_;
     disk_cache::ScopedEntryPtr disk_cache_entry_;
+    bool record_replay_side_data_ = false;
+    disk_cache::ScopedEntryPtr record_replay_side_data_entry_;
 
     SEQUENCE_CHECKER(sequence_checker_);
   };
