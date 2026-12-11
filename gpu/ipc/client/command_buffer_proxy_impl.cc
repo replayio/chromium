@@ -9,6 +9,7 @@
 
 #include "base/command_line.h"
 #include "base/record_replay.h"
+#include "base/record_replay_gpu_raster.h"
 #include "base/functional/bind.h"
 #include "base/functional/callback.h"
 #include "base/location.h"

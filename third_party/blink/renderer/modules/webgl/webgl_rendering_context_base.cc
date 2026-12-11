@@ -39,6 +39,7 @@
 #include "base/metrics/histogram_macros.h"
 #include "base/notimplemented.h"
 #include "base/numerics/checked_math.h"
+#include "base/record_replay_gpu_raster.h"
 #include "base/strings/stringprintf.h"
 #include "base/synchronization/lock.h"
 #include "base/task/single_thread_task_runner.h"
@@ -788,8 +789,9 @@ WebGLRenderingContextBase::CreateWebGraphicsContext3DProvider(
     return nullptr;
   }
 
-  // WebGL contexts are not currently supported when recording/replaying.
-  if (recordreplay::IsRecordingOrReplaying("no-webgl")) {
+  // Allow the experimental GPU recording/software replay path explicitly.
+  if (recordreplay::IsRecordingOrReplaying("no-webgl") &&
+      !recordreplay::WebGLReplayRequested()) {
     host->HostDispatchEvent(WebGLContextEvent::Create(
         event_type_names::kWebglcontextcreationerror,
         "disabled when recording/replaying"));
