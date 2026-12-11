@@ -257,6 +257,16 @@ int CacheStorageCacheEntryHandler::DiskCacheBlobEntry::Read(
   if (!disk_cache_entry_)
     return net::ERR_CACHE_READ_FAILURE;
 
+  if (record_replay_side_data_ &&
+      disk_cache_index == CacheStorageCache::INDEX_SIDE_DATA) {
+    if (!record_replay_side_data_entry_) {
+      return net::ERR_CACHE_READ_FAILURE;
+    }
+    return record_replay_side_data_entry_->ReadData(
+        disk_cache_index, offset, dst_buffer.get(), bytes_to_read,
+        std::move(callback));
+  }
+
   return disk_cache_entry_->ReadData(disk_cache_index, offset, dst_buffer.get(),
                                      bytes_to_read, std::move(callback));
 }
@@ -275,6 +285,12 @@ int64_t CacheStorageCacheEntryHandler::DiskCacheBlobEntry::GetSize(
       return disk_cache_entry_->GetDataSize(
           CacheStorageCache::INDEX_RESPONSE_BODY);
     case CacheStorageCache::INDEX_SIDE_DATA:
+      if (record_replay_side_data_) {
+        return record_replay_side_data_entry_
+                   ? record_replay_side_data_entry_->GetDataSize(
+                         CacheStorageCache::INDEX_SIDE_DATA)
+                   : 0;
+      }
       return disk_cache_entry_->GetDataSize(CacheStorageCache::INDEX_SIDE_DATA);
   }
   NOTREACHED();
@@ -285,12 +301,20 @@ void CacheStorageCacheEntryHandler::DiskCacheBlobEntry::Invalidate() {
   cache_handle_ = std::nullopt;
   entry_handler_ = nullptr;
   disk_cache_entry_ = nullptr;
+  record_replay_side_data_entry_ = nullptr;
 }
 
 disk_cache::ScopedEntryPtr&
 CacheStorageCacheEntryHandler::DiskCacheBlobEntry::disk_cache_entry() {
   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
   return disk_cache_entry_;
+}
+
+void CacheStorageCacheEntryHandler::DiskCacheBlobEntry::
+    RecordReplaySetSideDataEntry(disk_cache::ScopedEntryPtr entry) {
+  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+  record_replay_side_data_ = true;
+  record_replay_side_data_entry_ = std::move(entry);
 }
 
 CacheStorageCacheEntryHandler::DiskCacheBlobEntry::~DiskCacheBlobEntry() {

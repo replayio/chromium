@@ -17,18 +17,25 @@
 #include "base/compiler_specific.h"
 #include "base/containers/flat_map.h"
 #include "base/feature_list.h"
+#include "base/files/file_enumerator.h"
 #include "base/files/file_path.h"
+#include "base/files/file_util.h"
 #include "base/functional/bind.h"
 #include "base/functional/callback_helpers.h"
 #include "base/memory/ptr_util.h"
 #include "base/memory/raw_ptr.h"
 #include "base/metrics/histogram_functions.h"
 #include "base/numerics/checked_math.h"
+#include "base/record_replay.h"
+#include "base/record_replay_driver.h"
+#include "base/strings/strcat.h"
+#include "base/strings/string_number_conversions.h"
 #include "base/strings/string_split.h"
 #include "base/strings/string_util.h"
 #include "base/strings/stringprintf.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/sequenced_task_runner.h"
+#include "base/task/thread_pool.h"
 #include "base/time/time.h"
 #include "base/trace_event/trace_event.h"
 #include "base/trace_event/traced_value.h"
@@ -90,6 +97,15 @@ const size_t kMaxQueryCacheResultBytes =
 //   2: Uniform random 14,431K.
 //   3: FetchAPIResponse.padding and separate side data padding.
 const int32_t kCachePaddingAlgorithmVersion = 3;
+
+// The key of an entry's side data in a recording browser (see
+// CacheStorageCache::RecordReplayCreateSideDataBackend). It holds the response
+// time, so a response put in place of another never gets the other's side
+// data.
+std::string RecordReplaySideDataKey(const std::string& entry_key,
+                                    int64_t response_time) {
+  return base::StrCat({base::NumberToString(response_time), " ", entry_key});
+}
 
 // Maximum number of recursive QueryCacheOpenNextEntry() calls we permit
 // before forcing an asynchronous task.
@@ -629,6 +645,11 @@ struct CacheStorageCache::QueryCacheContext {
 
   // Iteration state
   std::unique_ptr<disk_cache::Backend::Iterator> backend_iterator;
+
+  // The recording browser's side data of the entry being read (see
+  // CacheStorageCache::QueryCacheDidReadMetadata).
+  bool record_replay_side_data_opened = false;
+  disk_cache::ScopedEntryPtr record_replay_side_data_entry;
 
   // Output of QueryCache
   std::unique_ptr<std::vector<QueryCacheResult>> matches;
@@ -1188,7 +1209,8 @@ CacheStorageCache::CacheStorageCache(
           CacheStorageCacheEntryHandler::CreateCacheEntryHandler(
               owner,
               std::move(blob_storage_context))),
-      memory_only_(path.empty()) {
+      memory_only_(path.empty()),
+      record_replay_side_data_(recordreplay::RecordsAllContent()) {
   CHECK(!bucket_locator_.storage_key.origin().opaque(),
         base::NotFatalUntil::M158);
   CHECK(quota_manager_proxy_.get(), base::NotFatalUntil::M158);
@@ -1391,6 +1413,26 @@ void CacheStorageCache::QueryCacheDidReadMetadata(
     return;
   }
 
+  if (record_replay_side_data_ && record_replay_side_data_backend_ &&
+      (query_cache_context->query_types & QUERY_CACHE_RESPONSES_WITH_BODIES) &&
+      !query_cache_context->record_replay_side_data_opened) {
+    std::string key = RecordReplaySideDataKey(
+        entry->GetKey(), metadata->response().response_time());
+    auto split_callback = base::SplitOnceCallback(base::BindOnce(
+        &CacheStorageCache::QueryCacheRecordReplayDidOpenSideData,
+        weak_ptr_factory_.GetWeakPtr(), std::move(query_cache_context),
+        std::move(entry), std::move(metadata)));
+    disk_cache::EntryResult result = record_replay_side_data_backend_->OpenEntry(
+        key, net::MEDIUM, std::move(split_callback.first));
+    if (result.net_error() != net::ERR_IO_PENDING) {
+      std::move(split_callback.second).Run(std::move(result));
+    }
+    return;
+  }
+  query_cache_context->record_replay_side_data_opened = false;
+  disk_cache::ScopedEntryPtr record_replay_side_data_entry =
+      std::move(query_cache_context->record_replay_side_data_entry);
+
   // If the entry was created before we started adding entry times, then
   // default to using the Response object's time for sorting purposes.
   int64_t entry_time = metadata->has_entry_time()
@@ -1432,6 +1474,10 @@ void CacheStorageCache::QueryCacheDidReadMetadata(
 
   auto blob_entry = cache_entry_handler_->CreateDiskCacheBlobEntry(
       CreateHandle(), std::move(entry));
+  if (record_replay_side_data_) {
+    blob_entry->RecordReplaySetSideDataEntry(
+        std::move(record_replay_side_data_entry));
+  }
 
   if (query_cache_context->query_types & QUERY_CACHE_ENTRIES)
     match->entry = std::move(blob_entry->disk_cache_entry());
@@ -1474,6 +1520,20 @@ void CacheStorageCache::QueryCacheDidReadMetadata(
   }
 
   QueryCacheOpenNextEntry(std::move(query_cache_context));
+}
+
+void CacheStorageCache::QueryCacheRecordReplayDidOpenSideData(
+    std::unique_ptr<QueryCacheContext> query_cache_context,
+    disk_cache::ScopedEntryPtr entry,
+    std::unique_ptr<proto::CacheMetadata> metadata,
+    disk_cache::EntryResult result) {
+  query_cache_context->record_replay_side_data_opened = true;
+  if (result.net_error() == net::OK) {
+    query_cache_context->record_replay_side_data_entry.reset(
+        result.ReleaseEntry());
+  }
+  QueryCacheDidReadMetadata(std::move(query_cache_context), std::move(entry),
+                            std::move(metadata));
 }
 
 void CacheStorageCache::QueryCacheUpgradePadding(
@@ -1773,6 +1833,14 @@ void CacheStorageCache::WriteSideDataDidReadMetaData(
                           CacheStorageError::kErrorNotFound);
     return;
   }
+  if (record_replay_side_data_) {
+    std::string key = RecordReplaySideDataKey(
+        entry->GetKey(), headers->response().response_time());
+    entry.get_deleter().WritingCompleted();  // Since we don't change the entry.
+    entry.reset();
+    WriteSideDataRecordReplay(std::move(callback), key, std::move(data));
+    return;
+  }
   // Get a temporary copy of the entry pointer before passing it in base::Bind.
   disk_cache::Entry* temp_entry_ptr = entry.get();
 
@@ -1794,6 +1862,49 @@ void CacheStorageCache::WriteSideDataDidReadMetaData(
 
   if (rv != net::ERR_IO_PENDING)
     std::move(split_callback.second).Run(rv);
+}
+
+void CacheStorageCache::WriteSideDataRecordReplay(base::OnceClosure callback,
+                                                  const std::string& key,
+                                                  mojo_base::BigBuffer data) {
+  if (!record_replay_side_data_backend_) {
+    std::move(callback).Run();
+    return;
+  }
+  auto buffer = base::MakeRefCounted<storage::BigIOBuffer>(std::move(data));
+  auto split_callback = base::SplitOnceCallback(base::BindOnce(
+      [](base::OnceClosure callback,
+         scoped_refptr<storage::BigIOBuffer> buffer,
+         disk_cache::EntryResult result) {
+        if (result.net_error() != net::OK) {
+          std::move(callback).Run();
+          return;
+        }
+        disk_cache::Entry* entry = result.ReleaseEntry();
+        const int length = buffer->size();
+        auto split_callback = base::SplitOnceCallback(base::BindOnce(
+            [](base::OnceClosure callback, disk_cache::ScopedEntryPtr entry,
+               scoped_refptr<storage::BigIOBuffer> buffer, int rv) {
+              if (rv != buffer->size()) {
+                entry->Doom();
+              }
+              std::move(callback).Run();
+            },
+            std::move(callback), disk_cache::ScopedEntryPtr(entry), buffer));
+        int rv = entry->WriteData(INDEX_SIDE_DATA, /*offset=*/0, buffer.get(),
+                                  length, std::move(split_callback.first),
+                                  /*truncate=*/true);
+        if (rv != net::ERR_IO_PENDING) {
+          std::move(split_callback.second).Run(rv);
+        }
+      },
+      std::move(callback), buffer));
+  disk_cache::EntryResult result =
+      record_replay_side_data_backend_->OpenOrCreateEntry(
+          key, net::MEDIUM, std::move(split_callback.first));
+  if (result.net_error() != net::ERR_IO_PENDING) {
+    std::move(split_callback.second).Run(std::move(result));
+  }
 }
 
 void CacheStorageCache::WriteSideDataDidWrite(
@@ -2627,6 +2738,7 @@ void CacheStorageCache::CloseImpl(base::OnceClosure callback) {
     return;
   }
   backend_.reset();
+  record_replay_side_data_backend_.reset();
   post_backend_closed_callback_ = std::move(callback);
 }
 
@@ -2691,7 +2803,64 @@ void CacheStorageCache::CreateBackendDidCreate(
   }
 
   backend_ = std::move(result.backend);
+  if (record_replay_side_data_) {
+    RecordReplayCreateSideDataBackend(std::move(callback));
+    return;
+  }
   std::move(callback).Run(CacheStorageError::kSuccess);
+}
+
+// A recording browser runs V8 with other flags than an ordinary one, so a wasm
+// module cached by one can't be loaded by the other. A response has room for
+// side data of one of them, and if both kept theirs there, each would replace
+// the other's. A recording browser keeps side data in a cache of its own
+// instead, which ordinary sessions never open, kept per build like its code
+// cache (see RecordReplayCodeCachePath in GeneratedCodeCacheContext). It lives
+// in the cache's directory, so it goes when the cache does, and evicts side
+// data of responses replaced since. It isn't counted in the cache's size.
+void CacheStorageCache::RecordReplayCreateSideDataBackend(
+    ErrorCallback callback) {
+  base::FilePath path;
+  if (!memory_only_) {
+    base::FilePath root = path_.AppendASCII("replay_recording");
+    path = root.AppendASCII(RECORD_REPLAY_BUILD_ID);
+    base::ThreadPool::PostTask(
+        FROM_HERE, {base::MayBlock(), base::TaskPriority::BEST_EFFORT},
+        base::BindOnce(
+            [](const base::FilePath& root, const base::FilePath& build_path) {
+              base::FileEnumerator builds(root, /*recursive=*/false,
+                                          base::FileEnumerator::DIRECTORIES);
+              for (base::FilePath build = builds.Next(); !build.empty();
+                   build = builds.Next()) {
+                if (build != build_path) {
+                  base::DeletePathRecursively(build);
+                }
+              }
+            },
+            root, path));
+  }
+
+  auto split_callback = base::SplitOnceCallback(base::BindOnce(
+      [](base::WeakPtr<CacheStorageCache> cache, ErrorCallback callback,
+         disk_cache::BackendResult result) {
+        if (!cache) {
+          return;
+        }
+        if (result.net_error == net::OK) {
+          cache->record_replay_side_data_backend_ = std::move(result.backend);
+        }
+        std::move(callback).Run(CacheStorageError::kSuccess);
+      },
+      weak_ptr_factory_.GetWeakPtr(), std::move(callback)));
+  disk_cache::BackendResult result = disk_cache::CreateCacheBackend(
+      memory_only_ ? net::MEMORY_CACHE : net::DISK_CACHE,
+      net::CACHE_BACKEND_SIMPLE, /*file_operations=*/nullptr, path,
+      /*max_bytes=*/0, disk_cache::ResetHandling::kResetOnError,
+      /*net_log=*/nullptr, /*cache_encryption_delegate=*/nullptr,
+      base::OnceClosure(), std::move(split_callback.first));
+  if (result.net_error != net::ERR_IO_PENDING) {
+    std::move(split_callback.second).Run(std::move(result));
+  }
 }
 
 void CacheStorageCache::InitBackend() {

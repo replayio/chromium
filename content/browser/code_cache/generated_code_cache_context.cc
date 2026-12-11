@@ -13,6 +13,7 @@
 #include "base/barrier_closure.h"
 #include "base/containers/span.h"
 #include "base/feature_list.h"
+#include "base/files/file_enumerator.h"
 #include "base/files/file_path.h"
 #include "base/files/file_util.h"
 #include "base/functional/bind.h"
@@ -23,6 +24,8 @@
 #include "base/memory/scoped_refptr.h"
 #include "base/metrics/histogram_macros.h"
 #include "base/numerics/safe_conversions.h"
+#include "base/record_replay.h"
+#include "base/record_replay_driver.h"
 #include "base/sequence_checker.h"
 #include "base/system/sys_info.h"
 #include "base/task/bind_post_task.h"
@@ -52,6 +55,36 @@
 #endif
 
 namespace content {
+
+namespace {
+
+// A recording browser runs V8 with other flags than an ordinary one, and V8
+// rejects code cached under other flags. If both used the same entries, each
+// would replace the other's, so a recording browser keeps a cache of its own,
+// which ordinary sessions of the profile never open. V8 can't tell builds
+// with the same V8 version and flags apart, though their code may differ, so
+// the cache is kept per build and those of other builds are deleted.
+base::FilePath RecordReplayCodeCachePath(const base::FilePath& path) {
+  base::FilePath root = path.AppendASCII("replay_recording");
+  base::FilePath build_path = root.AppendASCII(RECORD_REPLAY_BUILD_ID);
+  base::ThreadPool::PostTask(
+      FROM_HERE, {base::MayBlock(), base::TaskPriority::BEST_EFFORT},
+      base::BindOnce(
+          [](const base::FilePath& root, const base::FilePath& build_path) {
+            base::FileEnumerator builds(root, /*recursive=*/false,
+                                        base::FileEnumerator::DIRECTORIES);
+            for (base::FilePath build = builds.Next(); !build.empty();
+                 build = builds.Next()) {
+              if (build != build_path) {
+                base::DeletePathRecursively(build);
+              }
+            }
+          },
+          root, build_path));
+  return build_path;
+}
+
+}  // namespace
 
 #if !BUILDFLAG(IS_FUCHSIA)
 namespace {
@@ -146,6 +179,13 @@ void GeneratedCodeCacheContext::InitializeOnThread(const base::FilePath& path,
   base::FilePath persistent_cache_collection_path = path.AppendASCII("pc");
 #endif  // !BUILDFLAG(IS_FUCHSIA)
 
+  if (recordreplay::RecordsAllContent()) {
+    base::FilePath recording_path = RecordReplayCodeCachePath(path);
+    generated_js_code_cache_path = recording_path.AppendASCII("js");
+    webui_js_code_cache_path = recording_path.AppendASCII("webui_js");
+    generated_wasm_code_cache_path = recording_path.AppendASCII("wasm");
+  }
+
   const bool replace_by_persistent_cache =
       blink::features::IsPersistentCacheForCodeCacheEnabled();
   if (!replace_by_persistent_cache) {
@@ -193,9 +233,13 @@ void GeneratedCodeCacheContext::InitializeOnThread(const base::FilePath& path,
     if (blink::features::IsInlineScriptCacheEnabled()) {
       persistent_cache_collection_ = MakePersistentCacheCollection(
           max_bytes_js, path, persistent_cache_collection_path);
-    } else {
+    } else if (!recordreplay::RecordsAllContent()) {
       // Delete the PersistentCache files that won't be used to avoid wasting
       // space.
+      //
+      // A recording browser turns the PersistentCache off only for this run
+      // (see blink::features::IsPersistentCacheForCodeCacheEnabled), and the
+      // same profile's ordinary sessions keep using it, so its files stay.
       base::ThreadPool::CreateSequencedTaskRunner({base::MayBlock()})
           ->PostTask(
               FROM_HERE,

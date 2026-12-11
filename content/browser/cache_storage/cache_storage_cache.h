@@ -337,6 +337,11 @@ class CONTENT_EXPORT CacheStorageCache {
       std::unique_ptr<QueryCacheContext> query_cache_context,
       disk_cache::ScopedEntryPtr entry,
       std::unique_ptr<proto::CacheMetadata> metadata);
+  void QueryCacheRecordReplayDidOpenSideData(
+      std::unique_ptr<QueryCacheContext> query_cache_context,
+      disk_cache::ScopedEntryPtr entry,
+      std::unique_ptr<proto::CacheMetadata> metadata,
+      disk_cache::EntryResult result);
   static bool QueryCacheResultCompare(const QueryCacheResult& lhs,
                                       const QueryCacheResult& rhs);
   static size_t EstimatedResponseSizeWithoutBlob(
@@ -420,6 +425,9 @@ class CONTENT_EXPORT CacheStorageCache {
       mojo_base::BigBuffer data,
       ScopedWritableEntry entry,
       std::unique_ptr<proto::CacheMetadata> headers);
+  void WriteSideDataRecordReplay(base::OnceClosure callback,
+                                 const std::string& key,
+                                 mojo_base::BigBuffer data);
   void WriteSideDataDidWrite(
       base::OnceClosure callback,
       ScopedWritableEntry entry,
@@ -535,6 +543,7 @@ class CONTENT_EXPORT CacheStorageCache {
   virtual void CreateBackend(ErrorCallback callback);
   void CreateBackendDidCreate(ErrorCallback callback,
                               disk_cache::BackendResult result);
+  void RecordReplayCreateSideDataBackend(ErrorCallback callback);
 
   // Calculate the size and padding of the cache.
   void CalculateCacheSizePadding(SizePaddingCallback callback);
@@ -639,6 +648,13 @@ class CONTENT_EXPORT CacheStorageCache {
 
   // Whether or not to store data in disk or memory.
   const bool memory_only_;
+
+  // Whether side data is kept in |record_replay_side_data_backend_| instead of
+  // |backend_|'s entries, which a recording browser does (see
+  // RecordReplayCreateSideDataBackend). The backend is null if it failed to
+  // load, and then there is no side data.
+  const bool record_replay_side_data_;
+  std::unique_ptr<disk_cache::Backend> record_replay_side_data_backend_;
 
   // Active while waiting for the backend to finish its closing up, and contains
   // the callback passed to CloseImpl.
