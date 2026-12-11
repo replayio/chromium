@@ -256,7 +256,14 @@ bool RecordsAllContent() {
 
 bool GpuRasterRequested() {
   static const bool requested =
-      !RecordingDisabled() && !!getenv("RECORD_REPLAY_GPU_RASTER");
+      !RecordingDisabled() &&
+      (getenv("RECORD_REPLAY_GPU_RASTER") || WebGLReplayRequested());
+  return requested;
+}
+
+bool WebGLReplayRequested() {
+  static const bool requested =
+      !RecordingDisabled() && !!getenv("RECORD_REPLAY_WEBGL");
   return requested;
 }
 

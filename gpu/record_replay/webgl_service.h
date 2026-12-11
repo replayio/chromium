@@ -46,8 +46,7 @@ struct WebGLReplayRequest {
   raw_ptr<void> memory = nullptr;
 };
 
-// Experimental hooks remain behind the existing Blink WebGL restriction.
-bool WebGLReplayRequested();
+// Experimental hooks selected by WebGLReplayRequested() in base.
 void ReplayWebGL(const WebGLReplayRequest& request);
 
 // Executes without checking IsReplaying, also used by the software GL tests.

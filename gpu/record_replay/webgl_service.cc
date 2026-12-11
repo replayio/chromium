@@ -6,8 +6,6 @@
 // supplies replay-space allocation and snapshots; no native-loader ABI is used.
 #include "gpu/record_replay/webgl_service.h"
 
-#include <stdlib.h>
-
 #include <map>
 #include <memory>
 #include <string>
@@ -19,7 +17,6 @@
 #include "base/memory/ref_counted.h"
 #include "base/no_destructor.h"
 #include "base/record_replay.h"
-#include "base/record_replay_gpu_raster.h"
 #include "base/synchronization/lock.h"
 #include "base/time/time.h"
 #include "gpu/command_buffer/common/buffer.h"
@@ -322,11 +319,6 @@ class Service {
 }  // namespace
 
 namespace recordreplay {
-
-bool WebGLReplayRequested() {
-  static const bool requested = getenv("RECORD_REPLAY_WEBGL") != nullptr;
-  return requested && GpuRasterRequested();
-}
 
 void ReplayWebGL(const WebGLReplayRequest& request) {
   if (!IsReplaying()) {
