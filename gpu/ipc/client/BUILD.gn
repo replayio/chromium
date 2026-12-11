@@ -31,6 +31,7 @@ component("client") {
     "//gpu/command_buffer/client",
     "//gpu/command_buffer/common",
     "//gpu/config",
+    "//gpu/record_replay:webgl_service",
     "//mojo/public/cpp/bindings",
     "//mojo/public/cpp/system",
     "//ui/gfx:color_space",

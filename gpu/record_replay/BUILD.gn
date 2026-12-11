@@ -1,0 +1,46 @@
+# Copyright 2026 Record Replay Inc. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+import("//build/config/ui.gni")
+import("//testing/test.gni")
+
+source_set("webgl_service") {
+  sources = [
+    "webgl_service.cc",
+    "webgl_service.h",
+  ]
+  deps = [
+    "//base",
+    "//gpu/command_buffer/common",
+    "//gpu/command_buffer/common:gles2",
+    "//gpu/command_buffer/service",
+    "//gpu/command_buffer/service:gles2",
+    "//gpu/config",
+    "//ui/gfx/geometry",
+    "//ui/gl",
+    "//ui/gl/init",
+  ]
+  if (use_ozone) {
+    deps += [ "//ui/ozone" ]
+  }
+}
+
+test("webgl_service_unittests") {
+  sources = [
+    "//base/test/run_all_unittests.cc",
+    "webgl_service_unittest.cc",
+  ]
+  deps = [
+    ":webgl_service",
+    "//base",
+    "//base/test:test_support",
+    "//gpu/command_buffer/common",
+    "//gpu/command_buffer/common:gles2",
+    "//testing/gtest",
+  ]
+  configs += [ "//third_party/khronos:khronos_headers" ]
+  if (use_ozone) {
+    deps += [ "//ui/ozone" ]
+  }
+}

@@ -14,6 +14,7 @@
 #include "base/memory/raw_ptr.h"
 #include "base/memory/shared_memory_mapper.h"
 #include "base/observer_list.h"
+#include "base/record_replay_gpu_raster.h"
 #include "base/sequence_checker.h"
 #include "base/synchronization/lock.h"
 #include "base/task/sequenced_task_runner.h"
@@ -205,7 +206,13 @@ class ContextProviderCommandBuffer
   //
   // Please note these comments are likely not to stay perfectly up-to-date.
 
-  base::Lock context_lock_;
+  // [RecordReplay] With GPU raster, threads of a recorded renderer contend
+  // for this lock and try it (ContextCacheController, GpuImageDecodeCache),
+  // and what they write to the command buffer under it depends on the order,
+  // so it is ordered.
+  base::Lock context_lock_{recordreplay::GpuRasterRequested()
+                               ? "ContextProviderCommandBuffer.context_lock"
+                               : nullptr};
   // Points to the context_lock_ field of `this`.
   std::unique_ptr<gpu::CommandBufferProxyImpl> command_buffer_;
 

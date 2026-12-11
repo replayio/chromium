@@ -210,6 +210,21 @@ RecordReplayPrefetchingImageProvider::GetRasterContent(
   return ScopedResult();
 }
 
+bool RecordReplayRasterNote::NeedsRaster() const {
+  return false;
+}
+
+void RecordReplayRasterNote::RasterInto(void* memory, size_t stride) {}
+
+bool RecordReplayRasterNote::RasterIntoBitmap(ImageProvider* images,
+                                              SkBitmap* bitmap) {
+  return false;
+}
+
+const DisplayItemList* RecordReplayRasterNote::GpuDisplayItemList() const {
+  return nullptr;
+}
+
 namespace {
 
 struct RasterNotes {
@@ -217,6 +232,9 @@ struct RasterNotes {
   // it while it rasters a note, so a raster worker setting a note, or the
   // compositor thread forgetting one, waits for that raster. The raster shares
   // no ordered-lock state with recorded threads, so it never waits for them.
+  // A GPU tile's draw holds the lock of the GPU canvas notes around this one
+  // (cc/raster/record_replay_gpu_tiles.cc), so nothing holding this one may
+  // take that.
   base::Lock lock;
   std::map<gpu::Mailbox, std::unique_ptr<RecordReplayRasterNote>> notes
       GUARDED_BY(lock);
@@ -259,6 +277,27 @@ void RecordReplayRasterNoteInto(const gpu::Mailbox& mailbox,
   auto it = notes.notes.find(mailbox);
   if (it != notes.notes.end() && it->second->NeedsRaster()) {
     it->second->RasterInto(memory, stride);
+  }
+}
+
+bool RecordReplayRasterNoteIntoBitmap(const gpu::Mailbox& mailbox,
+                                      ImageProvider* images,
+                                      SkBitmap* bitmap) {
+  RasterNotes& notes = GetRasterNotes();
+  base::AutoLock lock(notes.lock);
+  auto it = notes.notes.find(mailbox);
+  return it != notes.notes.end() &&
+         it->second->RasterIntoBitmap(images, bitmap);
+}
+
+void RecordReplayForEachGpuDisplayItemList(
+    base::FunctionRef<void(const DisplayItemList&)> visit) {
+  RasterNotes& notes = GetRasterNotes();
+  base::AutoLock lock(notes.lock);
+  for (const auto& [mailbox, note] : notes.notes) {
+    if (const DisplayItemList* list = note->GpuDisplayItemList()) {
+      visit(*list);
+    }
   }
 }
 

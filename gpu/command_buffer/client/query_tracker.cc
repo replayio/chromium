@@ -16,6 +16,7 @@
 #include "base/atomicops.h"
 #include "base/containers/circular_deque.h"
 #include "base/numerics/safe_conversions.h"
+#include "base/record_replay.h"
 #include "gpu/command_buffer/client/gles2_cmd_helper.h"
 #include "gpu/command_buffer/client/gles2_implementation.h"
 #include "gpu/command_buffer/client/mapped_memory.h"
@@ -34,8 +35,10 @@ QuerySyncManager::Bucket::~Bucket() = default;
 void QuerySyncManager::Bucket::FreePendingSyncs() {
   std::erase_if(pending_syncs, [this](const PendingSync& pending) {
     QuerySync* sync = &this->syncs[pending.index];
-    if (base::subtle::Acquire_Load(&sync->process_count) ==
-        pending.submit_count) {
+    const bool completed = !!recordreplay::RecordReplayValueIfAllowed(
+        "QuerySyncManager::FreePendingSyncs completed",
+        base::subtle::Acquire_Load(&sync->process_count) == pending.submit_count);
+    if (completed) {
       this->in_use_query_syncs[pending.index] = false;
       return true;
     } else {
@@ -96,8 +99,10 @@ void QuerySyncManager::Free(const QuerySyncManager::QueryInfo& info) {
   DCHECK_NE(info.bucket->in_use_query_syncs.count(), 0u);
   unsigned short index_in_bucket = info.index();
   DCHECK(info.bucket->in_use_query_syncs[index_in_bucket]);
-  if (base::subtle::Acquire_Load(&info.sync->process_count) !=
-      info.submit_count) {
+  const bool completed = !!recordreplay::RecordReplayValueIfAllowed(
+      "QuerySyncManager::Free completed",
+      base::subtle::Acquire_Load(&info.sync->process_count) == info.submit_count);
+  if (!completed) {
     // When you delete a query you can't mark its memory as unused until it's
     // completed.
     info.bucket->pending_syncs.push_back(
@@ -201,8 +206,13 @@ void QueryTracker::Query::QueryCounter(QueryTrackerClient* client) {
 bool QueryTracker::Query::CheckResultsAvailable(CommandBufferHelper* helper,
                                                 bool flush_if_pending) {
   if (Pending()) {
-    bool processed_all = base::subtle::Acquire_Load(
-                             &info_.sync->process_count) == submit_count();
+    // The GPU process writes this memory independently of the recorded
+    // renderer. Preserve each observation, including unsuccessful polls, so
+    // replay makes the same flush and callback decisions. The same applies to
+    // the completion checks that decide when QuerySyncManager reuses a slot.
+    const bool processed_all = !!recordreplay::RecordReplayValueIfAllowed(
+        "QueryTracker::CheckResultsAvailable processed",
+        base::subtle::Acquire_Load(&info_.sync->process_count) == submit_count());
     // We check lost on the command buffer itself here instead of checking the
     // QueryTrackerClient because the QueryTrackerClient will not hear about
     // the loss until we exit out of this call stack (to avoid re-entrancy), and
@@ -226,6 +236,17 @@ bool QueryTracker::Query::CheckResultsAvailable(CommandBufferHelper* helper,
         case GL_TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN:
         case GL_TIMESTAMP_EXT:
           result_ = info_.sync->result;
+          // Query results are 64-bit even when uintptr_t is narrower. Capture
+          // the local copy, without changing shared memory or the behavior of
+          // excluded software rendering and diverged execution.
+          if (recordreplay::IsRecordingOrReplaying() &&
+              !recordreplay::AreEventsDisallowed() &&
+              !recordreplay::AreEventsPassedThrough() &&
+              !recordreplay::HasDivergedFromRecording()) {
+            recordreplay::RecordReplayBytes(
+                "QueryTracker::CheckResultsAvailable result", &result_,
+                sizeof(result_));
+          }
           break;
         default:
           NOTREACHED();
@@ -397,7 +418,9 @@ bool QueryTracker::SetDisjointSync(QueryTrackerClient* client) {
 
 bool QueryTracker::CheckAndResetDisjoint() {
   if (disjoint_count_sync_) {
-    const uint32_t disjoint_count = disjoint_count_sync_->GetDisjointCount();
+    const uint32_t disjoint_count = recordreplay::RecordReplayValueIfAllowed(
+        "QueryTracker::CheckAndResetDisjoint count",
+        disjoint_count_sync_->GetDisjointCount());
     if (local_disjoint_count_ != disjoint_count) {
       local_disjoint_count_ = disjoint_count;
       return true;

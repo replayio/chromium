@@ -9,6 +9,8 @@
 #include "base/compiler_specific.h"
 #include "base/functional/bind.h"
 #include "base/logging.h"
+#include "base/record_replay.h"
+#include "base/record_replay_gpu_raster.h"
 #include "base/strings/stringprintf.h"
 #include "base/trace_event/memory_dump_manager.h"
 #include "base/trace_event/trace_event.h"
@@ -286,6 +288,17 @@ bool ImplementationBase::WaitForCmd() {
   return helper_->Finish();
 }
 
+void ImplementationBase::RecordReplayResult(const char* label,
+                                           void* data,
+                                           size_t size) {
+  if (recordreplay::IsRecordingOrReplayingWithGpuRaster() &&
+      !recordreplay::AreEventsDisallowed() &&
+      !recordreplay::AreEventsPassedThrough() &&
+      !recordreplay::HasDivergedFromRecording()) {
+    recordreplay::RecordReplayBytes(label, data, size);
+  }
+}
+
 int32_t ImplementationBase::GetResultShmId() {
   return transfer_buffer_->GetShmId();
 }
@@ -313,6 +326,8 @@ bool ImplementationBase::GetBucketContents(uint32_t bucket_id,
     helper_->GetBucketStart(bucket_id, GetResultShmId(), result.offset(),
                             buffer.size(), buffer.shm_id(), buffer.offset());
     WaitForCmd();
+    RecordReplayResult("ImplementationBase::GetBucketContents size",
+                      &*result, sizeof(*result));
     size = *result;
   }
   data->resize(size);
@@ -332,6 +347,8 @@ bool ImplementationBase::GetBucketContents(uint32_t bucket_id,
         }
       }
       uint32_t size_to_copy = std::min(size, buffer.size());
+      RecordReplayResult("ImplementationBase::GetBucketContents data",
+                        buffer.address(), size_to_copy);
       // SAFETY: `size_to_copy` is bounded by both remaining destination bytes
       // (`size`) and available source bytes (`buffer.size()`), and `offset`
       // tracks bytes already copied into `data`.

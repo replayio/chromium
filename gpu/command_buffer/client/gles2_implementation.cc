@@ -747,6 +747,7 @@ GLenum GLES2Implementation::GetGLError() {
     return GL_NO_ERROR;
   }
   GLenum error = *result;
+  RecordReplayResult("GLES2Implementation::GetGLError", &error, sizeof(error));
   if (error == GL_NO_ERROR) {
     error = GetClientSideGLError();
   } else {
