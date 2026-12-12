@@ -24,7 +24,8 @@
 #define THIRD_PARTY_BLINK_RENDERER_CORE_SVG_SVG_RESOURCE_DOCUMENT_CONTENT_H_
 
 #include "third_party/blink/renderer/core/core_export.h"
-#include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_set.h"
+#include "third_party/blink/renderer/core/svg/svg_resource_document_observer.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_weak_set.h"
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
 #include "third_party/blink/renderer/platform/heap/member.h"
 #include "third_party/blink/renderer/platform/loader/fetch/resource_status.h"
@@ -41,7 +42,6 @@ class Document;
 class FetchParameters;
 class IsolatedSVGDocumentHost;
 class KURL;
-class SVGResourceDocumentObserver;
 
 struct SVGResourceTarget;
 
@@ -94,7 +94,10 @@ class CORE_EXPORT SVGResourceDocumentContent final
 
   const KURL& Url() const;
 
-  bool HasObservers() const { return !observers_.empty(); }
+  bool HasObservers() const {
+    observers_.RecordReplayDropReleased();
+    return !observers_.empty();
+  }
   void AddObserver(SVGResourceDocumentObserver*);
   void RemoveObserver(SVGResourceDocumentObserver*);
   void NotifyObservers();
@@ -114,7 +117,7 @@ class CORE_EXPORT SVGResourceDocumentContent final
 
   Member<IsolatedSVGDocumentHost> document_host_;
   Member<AgentGroupScheduler> agent_group_scheduler_;
-  HeapHashSet<WeakMember<SVGResourceDocumentObserver>> observers_;
+  RecordReplayWeakSet<SVGResourceDocumentObserver> observers_;
   scoped_refptr<base::SingleThreadTaskRunner> task_runner_;
   KURL url_;
   ResourceStatus status_ = ResourceStatus::kNotStarted;

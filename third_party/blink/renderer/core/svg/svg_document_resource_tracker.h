@@ -25,7 +25,7 @@
 
 #include "base/task/single_thread_task_runner.h"
 #include "third_party/blink/renderer/core/core_export.h"
-#include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_set.h"
+#include "third_party/blink/renderer/platform/heap/collection_support/heap_linked_hash_set.h"
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
 #include "third_party/blink/renderer/platform/heap/member.h"
 #include "third_party/blink/renderer/platform/wtf/text/wtf_string.h"
@@ -56,11 +56,17 @@ class CORE_EXPORT SVGDocumentResourceTracker final
  private:
   void DisposeUnobserved();
   void ProcessCustomWeakness(const LivenessBroker&);
+  void PostDisposeTask();
+  void RecordReplayTrackDispose();
 
-  HeapHashSet<Member<SVGDocumentResource>> tracked_resources_;
+  // Linked, so that resources are disposed of in the same order when replaying.
+  HeapLinkedHashSet<Member<SVGDocumentResource>> tracked_resources_;
   scoped_refptr<base::SingleThreadTaskRunner> dispose_task_runner_;
   bool dispose_task_pending_ = false;
   bool is_disposed_ = false;
+  // Posts the dispose task at the GC poll after the recording's GC found
+  // unobserved resources (see RecordReplayGCRelease).
+  int record_replay_release_id_ = 0;
   String cache_identifier_;
 };
 

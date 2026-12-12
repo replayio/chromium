@@ -25,6 +25,7 @@
 
 #include "third_party/blink/renderer/core/loader/resource/svg_document_resource.h"
 #include "third_party/blink/renderer/core/svg/svg_resource_document_content.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/loader/fetch/memory_cache.h"
 
 namespace blink {
@@ -38,8 +39,8 @@ SVGDocumentResourceTracker::SVGDocumentResourceTracker(
 void SVGDocumentResourceTracker::Dispose() {
   is_disposed_ = true;
 
-  HeapHashSet<Member<SVGDocumentResource>> to_dispose;
-  to_dispose.swap(tracked_resources_);
+  HeapLinkedHashSet<Member<SVGDocumentResource>> to_dispose;
+  to_dispose.Swap(tracked_resources_);
   for (const auto& resource : to_dispose) {
     resource->GetContent()->Dispose();
   }
@@ -56,7 +57,12 @@ void SVGDocumentResourceTracker::DisposeUnobserved() {
       MemoryCache::Get()->Remove(resource);
     }
   }
-  tracked_resources_.RemoveAll(to_remove);
+  for (const auto& resource : to_remove) {
+    tracked_resources_.erase(resource);
+  }
+  if (!tracked_resources_.empty()) {
+    RecordReplayTrackDispose();
+  }
 
   // Perform disposal from `to_remove` since Dispose() may cause additional
   // resources to be added (i.e mutate `tracked_resources_`).
@@ -81,9 +87,41 @@ void SVGDocumentResourceTracker::ProcessCustomWeakness(
   if (all_resources_are_observed) {
     return;
   }
+  // A task posted from inside a GC doesn't replay, and disposing of a document
+  // detaches its frame's task queues, which the scheduler checks after every
+  // task.
+  if (RecordReplayGCRelease::OnCollected(record_replay_release_id_)) {
+    dispose_task_pending_ = recordreplay::IsRecording();
+    return;
+  }
+  PostDisposeTask();
+}
+
+void SVGDocumentResourceTracker::PostDisposeTask() {
   dispose_task_pending_ = dispose_task_runner_->PostTask(
       FROM_HERE, BindOnce(&SVGDocumentResourceTracker::DisposeUnobserved,
                           WrapWeakPersistent(this)));
+}
+
+void SVGDocumentResourceTracker::RecordReplayTrackDispose() {
+  if (record_replay_release_id_ || !recordreplay::IsRecordingOrReplaying()) {
+    return;
+  }
+  // The tracker outlives the release, as its registry keeps it alive while it
+  // has resources.
+  record_replay_release_id_ = RecordReplayGCRelease::TrackWithoutKeepAlive(
+      v8::Isolate::TryGetCurrent(),
+      BindOnce(
+          [](SVGDocumentResourceTracker* tracker) {
+            if (!tracker) {
+              return;
+            }
+            tracker->record_replay_release_id_ = 0;
+            if (!tracker->is_disposed_) {
+              tracker->PostDisposeTask();
+            }
+          },
+          WrapWeakPersistent(this)));
 }
 
 void SVGDocumentResourceTracker::Trace(Visitor* visitor) const {
@@ -96,6 +134,10 @@ void SVGDocumentResourceTracker::Trace(Visitor* visitor) const {
 void SVGDocumentResourceTracker::AddResource(SVGDocumentResource* resource) {
   CHECK(!is_disposed_);
   tracked_resources_.insert(resource);
+  // The pending task tracks the next one.
+  if (!dispose_task_pending_) {
+    RecordReplayTrackDispose();
+  }
 }
 
 bool SVGDocumentResourceTracker::HasContentForTesting(
