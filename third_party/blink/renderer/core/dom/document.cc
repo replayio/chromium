@@ -86,7 +86,6 @@
 #include "third_party/blink/renderer/bindings/core/v8/capture_source_location.h"
 #include "third_party/blink/renderer/bindings/core/v8/frozen_array.h"
 #include "third_party/blink/renderer/bindings/core/v8/isolated_world_csp.h"
-#include "third_party/blink/renderer/bindings/core/v8/record_replay_interface.h"
 #include "third_party/blink/renderer/bindings/core/v8/script_controller.h"
 #include "third_party/blink/renderer/bindings/core/v8/script_promise_resolver.h"
 #include "third_party/blink/renderer/bindings/core/v8/script_value.h"
@@ -3432,10 +3431,6 @@ void Document::Shutdown() {
         ConnectedSubframeCount() == 0);
   if (!IsActive())
     return;
-
-  // Replay: seal the last live root document state. Precedes the scopers
-  // below, since command handling at the checkpoint can run script.
-  RecordReplayBeforeDocumentShutdown(*this);
 
   // An active Document must have an associated window.
   CHECK(dom_window_);
