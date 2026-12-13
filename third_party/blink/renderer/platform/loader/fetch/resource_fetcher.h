@@ -43,6 +43,7 @@
 #include "third_party/blink/public/mojom/fetch/fetch_api_request.mojom-blink-forward.h"
 #include "third_party/blink/public/mojom/service_worker/controller_service_worker_mode.mojom-blink-forward.h"
 #include "third_party/blink/public/mojom/timing/resource_timing.mojom-blink.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_weak_set.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_map.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_set.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_vector.h"
@@ -219,6 +220,7 @@ class PLATFORM_EXPORT ResourceFetcher
   // Note: This function is defined for devtools. Do not use this function in
   // non-inspector/non-tent-only contexts.
   const DocumentResourceMap& AllResources() const {
+    RecordReplayDropReleasedResources();
     return cached_resources_map_;
   }
 
@@ -680,7 +682,18 @@ class PLATFORM_EXPORT ResourceFetcher
   Member<BackForwardCacheLoaderHelper> back_forward_cache_loader_helper_;
 
   // Weak reference to all the fetched resources.
-  DocumentResourceMap cached_resources_map_;
+  mutable DocumentResourceMap cached_resources_map_;
+
+  // Drops the entries of collected resources from `cached_resources_map_` at
+  // the same lookups when recording and replaying. Lookups call
+  // RecordReplayDropReleasedResources() right before they read the map.
+  mutable RecordReplayWeakValues<Resource> record_replay_cached_resources_;
+  void RecordReplayDropReleasedResources() const {
+    record_replay_cached_resources_.RecordReplayDropReleased(
+        cached_resources_map_);
+  }
+  // For a resource about to be put in `cached_resources_map_`.
+  void RecordReplayTrackCachedResource(const String& url, Resource*);
 
   // When a resource is in the global memory cache but not in the
   // cached_resources_map_ and it is referenced (e.g. when the StyleEngine
