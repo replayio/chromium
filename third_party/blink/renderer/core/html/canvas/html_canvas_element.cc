@@ -1193,8 +1193,9 @@ bool HTMLCanvasElement::PaintsIntoCanvasBuffer() const {
 }
 
 void HTMLCanvasElement::NotifyListenersCanvasChanged() {
-  if (listeners_.empty())
+  if (listeners_.empty()) {
     return;
+  }
 
   if (!OriginClean()) {
     listeners_.clear();

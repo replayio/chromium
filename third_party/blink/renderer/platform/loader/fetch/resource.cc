@@ -944,8 +944,9 @@ void Resource::FinishPendingClients() {
   // synchronously. If there's no client waiting we should deschedule.
   bool scheduled = async_finish_pending_clients_task_.IsActive();
   const bool no_clients = clients_awaiting_callback_.empty();
-  if (scheduled && no_clients)
+  if (scheduled && no_clients) {
     async_finish_pending_clients_task_.Cancel();
+  }
 
   // Prevent the case when there are clients waiting but no callback scheduled.
   DCHECK(no_clients || scheduled);

@@ -985,8 +985,9 @@ void SVGElement::InvalidateStyleAttribute(
 
 void SVGElement::InvalidateInstances() {
   const ReplaySVGElementSet& set = InstancesForElement();
-  if (set.RecordReplayUnpolled().empty())
+  if (set.RecordReplayUnpolled().empty()) {
     return;
+  }
 
   // Mark all use elements referencing 'element' for rebuilding
   for (SVGElement* instance : set.RecordReplayLive()) {
@@ -1005,8 +1006,9 @@ void SVGElement::SetNeedsStyleRecalcForInstances(
     StyleChangeType change_type,
     const StyleChangeReasonForTracing& reason) {
   const ReplaySVGElementSet& set = InstancesForElement();
-  if (set.RecordReplayUnpolled().empty())
+  if (set.RecordReplayUnpolled().empty()) {
     return;
+  }
 
   for (SVGElement* instance : set.RecordReplayLive())
     instance->SetNeedsStyleRecalc(change_type, reason);
