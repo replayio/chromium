@@ -127,28 +127,56 @@ queues a captured GL handle for deletion at the existing deterministic poll,
 explicit deletion untracks it, and the callback checks the recorded context
 liveness and generation before deleting. This is not an end-to-end replay pass.
 
-## What remains unverified
+## Shared images and pixel validation
 
-Replay currently reports nonexistent shared-image mailboxes and incomplete
-framebuffers. The service's context-local `SharedImageManager` has no mirrored
-renderer shared-image creation path; this is a concrete remaining integration
-gap, not a requirement for a new backend rendering API. Cross-context resource
-ordering, shader-location translation, and output-bucket size compatibility
-also remain unverified. Blink no longer blocks WebGL during recording. The command-buffer
-proxy selects the software service for recorded/replayed WebGL contexts, and
-GPU-raster prerequisites are enabled by default. No WebGL environment opt-in
-is required:
+Shared-image allocations are outside the WebGL command ring. Replaying only
+that ring left the drawing buffer's mailboxes absent from the software service,
+so framebuffer clears, blits and readbacks operated on incomplete attachments.
+The proxy now mirrors ordinary shared-image creation, CPU upload data, and final
+reference destruction. The service uses one SharedImageManager and GL share
+group for its contexts, with an independent resource context for allocating and
+deleting textures without changing decoder GL state. Creation before the first
+WebGL context queues metadata and inputs; initialization materializes those
+images through Chromium's GLTextureImageBackingFactory. These calls run under
+the same pass-through scope and service lock as software command execution.
+They add no recorded GPU pixel payload and leave original renderer IPC intact.
 
-```sh
-./replay-chromium/chrome --headless https://chromis.space/species/Chromis
-```
+Chromium build #7188 (`eb288d02438e`, backend `118854381c68`) compiled and was
+published. Its WebGL 1/2 regression recording
+`cc1f3c72-1dd3-4645-8a45-8f7d7229a43a` checks actual pixels after framebuffer
+clears, CPU texture uploads, shader draws, drawing-buffer resize/reuse and
+WebGL-to-2D-canvas copies. It replays to the endpoint without assertion
+mismatches. Restoring a snapshot at checkpoint 2, with live GL resources,
+also passes the remaining pixel checks. A fresh `repaintGraphics` request
+shows the expected four blue canvases. The same regression on the previous
+build fails at the first pixel check, so reaching the endpoint alone is not
+the test's success criterion.
 
-This is an experimental path. Full replay and checkpoint restoration remain
-required before claiming working software replay.
+Fresh Chromis recording `868f20e0-d91d-46bf-a25a-5b4a6a248ee8` reaches its
+endpoint, and a fresh repaint at checkpoint 90 shows the fish. Restoring a
+snapshot from checkpoint 50 in a new linker process and repainting at checkpoint
+90 produces the identical JPEG. The previous
+missing-mailbox and incomplete-framebuffer errors are absent. This recording
+also exposes a separate, nonfatal display-lock assertion mismatch in
+AIPageContentAgent's content extraction after checkpoint 51. It is not a
+clean assertion run, and the WebGL changes do not address that mismatch.
 
-Validation still requires a successful end-to-end replay, including checkpoint
-restore with live textures/programs/JIT code and worker-thread WebGL contexts.
-The current checkout lacks configured output, generated build headers, and the
-ANGLE/SwiftShader source trees. Research used the exact pinned source files;
-it is not a substitute for those tests. No claim of a fully working WebGL replay
-implementation is made here.
+To exercise the pixel regression, serve `gpu/record_replay/testdata` over HTTP
+and record `shared_image_pixels.html` with the published browser, using
+`RECORD_ALL_CONTENT=1 RECORD_REPLAY_ENABLE_ASSERTS=1`. Its console must print
+`WEBGL_PIXEL_TEST_PASS`. Upload the recording and run it with the linker debug
+server, verifying the endpoint, absence of assertion mismatches, and a fresh
+`repaintGraphics` result. No WebGL feature opt-in is required.
+
+## Remaining coverage
+
+Validation so far uses a GPU-less Linux host: recording still uses Chromium's
+separate GPU process with its normal SwiftShader fallback; replay uses the
+in-process software service. Hardware-driver shader-interface differences,
+worker-thread WebGL, imported native GPU-memory buffers and cross-context
+producer/consumer ordering need additional coverage. The shared-image mirror
+currently covers ordinary allocations and CPU-data uploads, not native buffer
+imports or raster/video-generated image contents. Unsupported imports must not
+be mistaken for reconstructed output. The standalone service unit-test target
+has not been built by the Chrome CI build; the pixel tests above exercise the
+published browser and actual linker instead.

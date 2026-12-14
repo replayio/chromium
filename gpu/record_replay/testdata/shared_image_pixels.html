@@ -83,6 +83,18 @@ function test(kind) {
         checkPixel(gl, [0, 0, 255, 255], 'resized framebuffer');
       }
     }
+    // Exercise the WebGL-to-software-canvas presentation/readback path too.
+    for (const {canvas} of contexts) {
+      const copy = document.body.appendChild(document.createElement('canvas'));
+      copy.width = canvas.width;
+      copy.height = canvas.height;
+      const ctx = copy.getContext('2d');
+      ctx.drawImage(canvas, 0, 0);
+      const pixel = ctx.getImageData(8, 8, 1, 1).data;
+      if (pixel[0] !== 0 || pixel[1] !== 0 || pixel[2] !== 255 || pixel[3] !== 255) {
+        throw new Error(`2D canvas copy: got ${pixel}, expected blue`);
+      }
+    }
     document.getElementById('status').textContent = 'PASS: WebGL 1 and 2 pixels';
     console.log('WEBGL_PIXEL_TEST_PASS');
   } catch (error) {
