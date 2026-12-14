@@ -977,7 +977,7 @@ void SVGElement::NotifyResourceClients() const {
 void SVGElement::InvalidateStyleAttribute(
     bool only_changed_independent_properties) {
   Element::InvalidateStyleAttribute(only_changed_independent_properties);
-  if (!InstancesForElement().empty()) {
+  if (!InstancesForElement().RecordReplayUnpolled().empty()) {
     SynchronizeAttributeInShadowInstances(html_names::kStyleAttr,
                                           getAttribute(html_names::kStyleAttr));
   }
@@ -985,8 +985,9 @@ void SVGElement::InvalidateStyleAttribute(
 
 void SVGElement::InvalidateInstances() {
   const ReplaySVGElementSet& set = InstancesForElement();
-  if (set.empty())
+  if (set.RecordReplayUnpolled().empty()) {
     return;
+  }
 
   // Mark all use elements referencing 'element' for rebuilding
   for (SVGElement* instance : set.RecordReplayLive()) {
@@ -1005,8 +1006,9 @@ void SVGElement::SetNeedsStyleRecalcForInstances(
     StyleChangeType change_type,
     const StyleChangeReasonForTracing& reason) {
   const ReplaySVGElementSet& set = InstancesForElement();
-  if (set.empty())
+  if (set.RecordReplayUnpolled().empty()) {
     return;
+  }
 
   for (SVGElement* instance : set.RecordReplayLive())
     instance->SetNeedsStyleRecalc(change_type, reason);

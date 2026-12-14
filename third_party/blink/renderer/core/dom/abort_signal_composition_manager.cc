@@ -56,7 +56,8 @@ DependentSignalCompositionManager::DependentSignalCompositionManager(
     }
   }
 
-  if (source_signals_.empty()) {
+  // A poll can call back into this manager before construction finishes.
+  if (source_signals_.RecordReplayUnpolled().empty()) {
     Settle();
   }
 }
@@ -116,9 +117,7 @@ void DependentSignalCompositionManager::OnSourceSettled(
   // we only need to detect that the collection is empty on this path (if the
   // signal is being kept alive by the registry).
   source_signals_.erase(&source_manager.GetSignal());
-  // Replay: also drops the sources the recording's GC collected, whose
-  // releases can settle this.
-  source_signals_.RecordReplayDropReleased();
+  // Checking for remaining sources can settle this by running a release.
   if (source_signals_.empty() && !IsSettled()) {
     Settle();
   }
@@ -128,7 +127,6 @@ void DependentSignalCompositionManager::RecordReplaySourcesReleased() {
   if (IsSettled()) {
     return;
   }
-  source_signals_.RecordReplayDropReleased();
   if (source_signals_.empty()) {
     Settle();
   }

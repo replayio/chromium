@@ -191,12 +191,11 @@ class CORE_EXPORT IntersectionObserver final
   bool RootIsImplicit() const { return root_is_implicit_; }
 
   bool HasObservations() const {
-    observations_.RecordReplayDropReleased();
     return !observations_.empty();
   }
   bool AlwaysReportRootBounds() const { return always_report_root_bounds_; }
   bool NeedsOcclusionTracking() const {
-    return trackVisibility() && !observations_.empty();
+    return trackVisibility() && HasObservations();
   }
 
   bool ShouldExposeOccluderNodeId() const {
@@ -254,9 +253,9 @@ class CORE_EXPORT IntersectionObserver final
 
   // Drops the observations the recording's GC collected first, so that both
   // sides find the same ones.
-  const ObservationSet& Observations() {
+  const auto& Observations() {
     observations_.RecordReplayDropReleased();
-    return observations_;
+    return observations_.RecordReplayUnpolled();
   }
 
  private:

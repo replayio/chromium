@@ -104,9 +104,9 @@ class CORE_EXPORT ElementAnimations final
   WorkletAnimationSet& GetWorkletAnimations() { return worklet_animations_; }
 
   bool IsEmpty() const {
-    animations_.RecordReplayDropReleased();
+    const bool no_animations = animations_.empty();
     return effect_stack_.IsEmpty() && css_animations_.IsEmpty() &&
-           animations_.empty() && worklet_animations_.empty();
+           no_animations && worklet_animations_.empty();
   }
 
   CSSImageAnimations& CssImageAnimations() { return css_image_animations_; }

@@ -260,7 +260,7 @@ void RawResource::ResponseReceived(const ResourceResponse& response) {
 void RawResource::ResponseBodyReceived(
     ResponseBodyLoaderDrainableInterface& body_loader,
     scoped_refptr<base::SingleThreadTaskRunner> loader_task_runner) {
-  DCHECK_LE(Clients().size(), 1u);
+  DCHECK_LE(Clients().RecordReplayUnpolled().size(), 1u);
   RawResourceClient* client =
       ResourceClientWalker<RawResourceClient>(Clients()).Next();
   if (!client && GetResourceRequest().UseStreamOnResponse()) {
@@ -298,7 +298,7 @@ void RawResource::SetSerializedCachedMetadata(mojo_base::BigBuffer data) {
 
   ResourceClientWalker<RawResourceClient> w(Clients());
   // We rely on the fact that RawResource cannot have multiple clients.
-  CHECK_LE(Clients().size(), 1u);
+  CHECK_LE(Clients().RecordReplayUnpolled().size(), 1u);
   if (RawResourceClient* c = w.Next()) {
     c->CachedMetadataReceived(this, std::move(data));
   }

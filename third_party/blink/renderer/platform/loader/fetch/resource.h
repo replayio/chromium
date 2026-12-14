@@ -516,8 +516,10 @@ class PLATFORM_EXPORT Resource : public GarbageCollected<Resource>,
 
   virtual bool HasClientsOrObservers() const {
     RecordReplayDropReleasedClients();
-    return !clients_.empty() || !clients_awaiting_callback_.empty() ||
-           !finished_clients_.empty() || !finish_observers_.empty();
+    return !clients_.RecordReplayUnpolled().empty() ||
+           !clients_awaiting_callback_.RecordReplayUnpolled().empty() ||
+           !finished_clients_.RecordReplayUnpolled().empty() ||
+           !finish_observers_.RecordReplayUnpolled().empty();
   }
 
   // While recording or replaying, the GC collecting a client or observer
