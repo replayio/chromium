@@ -209,7 +209,7 @@ steps:
       # Every suite but tests/dependency-graph, which has its own step. A suite
       # added to the backend runs here only once it is listed.
       CHROMIUM_RECORDING_FILTER: >-
-        tests/breakpoints tests/console tests/dom tests/ember tests/evaluate tests/frame-steps tests/gc tests/generators tests/jit tests/media tests/mojo tests/network tests/point-stack tests/render tests/scopes tests/soft-stack-overflow tests/styles tests/v8tests/webassembly tests/webaudio tests/webrtc tests/workers
+        tests/breakpoints tests/console tests/dom tests/ember tests/evaluate tests/frame-steps tests/gc tests/generators tests/jit tests/media tests/mojo tests/network tests/point-stack tests/render tests/scopes tests/soft-stack-overflow tests/styles tests/v8 tests/webassembly tests/webaudio tests/webrtc tests/workers
     command: |
       set -euo pipefail
       WORKDIR=$$(mktemp -d "/tmp/chromium-recording-$${BUILDKITE_JOB_ID}.XXXXXX")
