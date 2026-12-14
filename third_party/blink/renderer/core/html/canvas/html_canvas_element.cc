@@ -1193,9 +1193,9 @@ bool HTMLCanvasElement::PaintsIntoCanvasBuffer() const {
 }
 
 void HTMLCanvasElement::NotifyListenersCanvasChanged() {
-  listeners_.RecordReplayDropReleased();
-  if (listeners_.size() == 0)
+  if (listeners_.empty()) {
     return;
+  }
 
   if (!OriginClean()) {
     listeners_.clear();

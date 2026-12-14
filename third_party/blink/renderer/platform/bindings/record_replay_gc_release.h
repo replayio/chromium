@@ -5,21 +5,46 @@
 #ifndef THIRD_PARTY_BLINK_RENDERER_PLATFORM_BINDINGS_RECORD_REPLAY_GC_RELEASE_H_
 #define THIRD_PARTY_BLINK_RENDERER_PLATFORM_BINDINGS_RECORD_REPLAY_GC_RELEASE_H_
 
+#include <array>
+#include <string_view>
+
 #include "base/functional/callback.h"
 #include "base/functional/function_ref.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/ref_counted.h"
 #include "base/record_replay.h"
+#include "base/synchronization/lock.h"
+#include "base/thread_annotations.h"
 #include "third_party/blink/renderer/platform/bindings/v8_per_isolate_data.h"
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
 #include "third_party/blink/renderer/platform/heap/persistent.h"
 #include "third_party/blink/renderer/platform/heap/prefinalizer.h"
 #include "third_party/blink/renderer/platform/platform_export.h"
 #include "third_party/blink/renderer/platform/wtf/functional.h"
+#include "third_party/blink/renderer/platform/wtf/thread_safe_ref_counted.h"
 #include "v8/include/replayio.h"
 #include "v8/include/v8-isolate.h"
 
 namespace blink {
+
+// A worker can pass a reference to another thread. Its last holder can
+// report collection there until the worker disconnects at isolate teardown.
+class PLATFORM_EXPORT RecordReplayWorkerGCNotifier final
+    : public ThreadSafeRefCounted<RecordReplayWorkerGCNotifier> {
+ public:
+  void OnCollected(int id);
+
+ private:
+  friend class RecordReplayGCRelease;
+  explicit RecordReplayWorkerGCNotifier(v8::Isolate* isolate)
+      : isolate_(isolate) {}
+  void Disconnect();
+
+  // Disconnect waits for any in-flight notification before V8 clears
+  // the releases. Only the recording sends notifications.
+  base::Lock lock_;
+  raw_ptr<v8::Isolate> isolate_ GUARDED_BY(lock_);
+};
 
 // Runs what the GC does when it collects an object at a point which replays,
 // when recording or replaying.
@@ -68,10 +93,16 @@ class PLATFORM_EXPORT RecordReplayGCRelease final
   // kept alive when replaying nor collected by the GC. Whatever destroys it
   // calls OnCollected() instead.
   static int TrackWithoutKeepAlive(v8::Isolate* isolate,
-                                   base::OnceClosure release) {
+                                   base::OnceClosure release,
+                                   const char* label = __builtin_FUNCTION()) {
     return TrackClosures(isolate, base::OnceClosure(), std::move(release),
-                         base::OnceClosure());
+                         base::OnceClosure(), label);
   }
+
+  // For a successful TrackWithoutKeepAlive() on a worker while recording.
+  // The notifier is shared by the worker's cross-thread objects.
+  static scoped_refptr<RecordReplayWorkerGCNotifier> GetWorkerNotifier(
+      v8::Isolate* isolate);
 
   // A release with state of its own instead of callbacks, for an owner which
   // tracks many objects. When replaying it keeps its object alive itself, until
@@ -94,9 +125,30 @@ class PLATFORM_EXPORT RecordReplayGCRelease final
     int id_ = 0;
   };
 
+  // Keep the type in one space-separated assert field. Extract it at
+  // compile time so tracking never formats or allocates a string.
+  template <typename T>
+  static const char* TypeLabel() {
+    static constexpr std::string_view signature = __PRETTY_FUNCTION__;
+    static constexpr auto label = [] {
+      constexpr std::string_view prefix = "[T = ";
+      static_assert(signature.contains(prefix) && signature.ends_with(']'));
+      constexpr size_t start = signature.find(prefix) + prefix.size();
+      constexpr auto name =
+          signature.substr(start, signature.size() - start - 1);
+      std::array<char, name.size() + 1> result{};
+      for (size_t i = 0; i < name.size(); ++i) {
+        result[i] = name[i] == ' ' ? '_' : name[i];
+      }
+      return result;
+    }();
+    return label.data();
+  }
+
   // Like Track(), for a Release.
   static int TrackRelease(v8::Isolate* isolate,
-                          std::unique_ptr<Release> release);
+                          std::unique_ptr<Release> release,
+                          const char* label);
 
   // Like Track(), for a release which also removes the object from a weak
   // collection when replaying: `unlink` runs before the poll runs any release,
@@ -180,15 +232,17 @@ class PLATFORM_EXPORT RecordReplayGCRelease final
       keep_alive = blink::BindOnce([](T*) {}, WrapPersistent(object));
     }
     return TrackClosures(isolate, std::move(unlink), std::move(release),
-                         std::move(keep_alive));
+                         std::move(keep_alive), TypeLabel<T>());
   }
 
   static int TrackClosures(v8::Isolate* isolate,
                            base::OnceClosure unlink,
                            base::OnceClosure release,
-                           base::OnceClosure keep_alive);
+                           base::OnceClosure keep_alive,
+                           const char* label);
 
   const raw_ptr<v8::Isolate> isolate_;
+  scoped_refptr<RecordReplayWorkerGCNotifier> worker_notifier_;
 };
 
 // Tracks an object whose class has no pre-finalizer or weak callback to call

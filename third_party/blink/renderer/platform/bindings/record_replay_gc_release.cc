@@ -58,7 +58,8 @@ RecordReplayGCRelease::RecordReplayGCRelease(v8::Isolate* isolate)
 
 // static
 int RecordReplayGCRelease::TrackRelease(v8::Isolate* isolate,
-                                        std::unique_ptr<Release> release) {
+                                        std::unique_ptr<Release> release,
+                                        const char* label) {
   if (!isolate) {
     return 0;
   }
@@ -67,8 +68,8 @@ int RecordReplayGCRelease::TrackRelease(v8::Isolate* isolate,
     return 0;
   }
   Release* tracked = release.get();
-  int id = v8::replayio::TrackReplayGCRelease(isolate, std::move(release),
-                                              "RecordReplayGCRelease");
+  int id =
+      v8::replayio::TrackReplayGCRelease(isolate, std::move(release), label);
   // V8 deleted the release when it returned no id.
   if (!id) {
     return 0;
@@ -86,10 +87,13 @@ int RecordReplayGCRelease::TrackRelease(v8::Isolate* isolate,
 int RecordReplayGCRelease::TrackClosures(v8::Isolate* isolate,
                                          base::OnceClosure unlink,
                                          base::OnceClosure release,
-                                         base::OnceClosure keep_alive) {
-  return TrackRelease(isolate, std::make_unique<ClosureRelease>(
-                                   std::move(unlink), std::move(release),
-                                   std::move(keep_alive)));
+                                         base::OnceClosure keep_alive,
+                                         const char* label) {
+  return TrackRelease(
+      isolate,
+      std::make_unique<ClosureRelease>(std::move(unlink), std::move(release),
+                                       std::move(keep_alive)),
+      label);
 }
 
 // static
@@ -152,7 +156,37 @@ bool RecordReplayGCRelease::InGC() {
       ThreadState::Current()->heap_handle());
 }
 
+// static
+scoped_refptr<RecordReplayWorkerGCNotifier>
+RecordReplayGCRelease::GetWorkerNotifier(v8::Isolate* isolate) {
+  auto* data = static_cast<RecordReplayGCRelease*>(
+      V8PerIsolateData::From(isolate)->GetUserData(kKey));
+  CHECK(data);
+  if (!data->worker_notifier_) {
+    data->worker_notifier_ =
+        base::AdoptRef(new RecordReplayWorkerGCNotifier(isolate));
+  }
+  return data->worker_notifier_;
+}
+
+void RecordReplayWorkerGCNotifier::OnCollected(int id) {
+  base::AutoLock locker(lock_);
+  if (isolate_) {
+    v8::replayio::NoteReplayGCReleaseCollected(isolate_, id);
+  }
+}
+
+void RecordReplayWorkerGCNotifier::Disconnect() {
+  base::AutoLock locker(lock_);
+  isolate_ = nullptr;
+}
+
 void RecordReplayGCRelease::WillBeDestroyed() {
+  if (worker_notifier_) {
+    // A contended lock can read the clock only on the recording side.
+    recordreplay::AutoPassThroughEvents pass_through;
+    worker_notifier_->Disconnect();
+  }
   v8::replayio::ClearReplayGCReleases(isolate_);
 }
 

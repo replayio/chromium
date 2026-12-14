@@ -79,6 +79,7 @@ using DataElementPtr = mojo::StructPtr<DataElement>;
 
 class BlobBytesProvider;
 class BlobDataHandle;
+class RecordReplayWorkerGCNotifier;
 
 class PLATFORM_EXPORT RawData : public ThreadSafeRefCounted<RawData> {
  public:
@@ -273,7 +274,8 @@ class PLATFORM_EXPORT BlobDataHandle
   mutable base::Lock blob_remote_lock_;
   String async_uuid_ GUARDED_BY(async_uuid_lock_);
   mutable base::Lock async_uuid_lock_;
-  raw_ptr<v8::Isolate> record_replay_isolate_ = nullptr;
+  raw_ptr<v8::Isolate> record_replay_main_isolate_ = nullptr;
+  scoped_refptr<RecordReplayWorkerGCNotifier> record_replay_worker_notifier_;
   int record_replay_release_id_ = 0;
 };
 

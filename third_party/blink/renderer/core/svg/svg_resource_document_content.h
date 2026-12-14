@@ -95,7 +95,6 @@ class CORE_EXPORT SVGResourceDocumentContent final
   const KURL& Url() const;
 
   bool HasObservers() const {
-    observers_.RecordReplayDropReleased();
     return !observers_.empty();
   }
   void AddObserver(SVGResourceDocumentObserver*);

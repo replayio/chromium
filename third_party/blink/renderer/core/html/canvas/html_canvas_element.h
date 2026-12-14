@@ -170,7 +170,6 @@ class CORE_EXPORT HTMLCanvasElement final
   void RemoveListener(CanvasDrawListener*);
   // Derived from OffscreenCanvasPlaceholder.
   bool HasCanvasCapture() const final {
-    listeners_.RecordReplayDropReleased();
     return !listeners_.empty();
   }
 

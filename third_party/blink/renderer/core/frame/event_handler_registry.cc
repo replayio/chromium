@@ -103,9 +103,9 @@ const EventTargetSet* EventHandlerRegistry::EventHandlerTargets(
 
 bool EventHandlerRegistry::HasEventHandlers(
     EventHandlerClass handler_class) const {
-  targets_[handler_class].RecordReplayDropReleased();
+  const bool has_handlers = !targets_[handler_class].empty();
   CheckConsistency(handler_class);
-  return targets_[handler_class].size();
+  return has_handlers;
 }
 
 void EventHandlerRegistry::UpdateEventHandlerTargets(
@@ -142,10 +142,9 @@ bool EventHandlerRegistry::UpdateEventHandlerInternal(
     if (recordreplay::IsRecordingOrReplaying()) {
       gc_forbidden.emplace(ThreadState::Current());
     }
-    targets_[handler_class].RecordReplayDropReleased();
     old_num_handlers = targets_[handler_class].size();
     UpdateEventHandlerTargets(op, handler_class, target);
-    new_num_handlers = targets_[handler_class].size();
+    new_num_handlers = targets_[handler_class].RecordReplayUnpolled().size();
   }
 
   bool handlers_changed = old_num_handlers != new_num_handlers;

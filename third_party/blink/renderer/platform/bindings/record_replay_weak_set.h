@@ -78,7 +78,8 @@ class RecordReplayWeakMembers final
     Forget(value);
     count_++;
     if (int id = RecordReplayGCRelease::TrackRelease(
-            isolate, std::make_unique<MemberRelease>(this, value))) {
+            isolate, std::make_unique<MemberRelease>(this, value),
+            RecordReplayGCRelease::TypeLabel<T>())) {
       ids_.insert(value, id);
     } else {
       strong_.insert(value, ++last_pin_);
@@ -362,14 +363,12 @@ class RecordReplayWeakMembers final
 
 // A weak set, HeapHashSet<WeakMember<T>> unless `Set` says otherwise, whose
 // members, while recording or replaying, leave it at the first
-// RecordReplayLive() or RecordReplayDropReleased() after the recording's GC
-// collected them, instead of whenever a GC does (see RecordReplayWeakMembers).
+// size(), empty(), RecordReplayLive() or RecordReplayDropReleased() after the
+// recording's GC collected them (see RecordReplayWeakMembers).
 // Without recording it is a plain weak set.
 //
-// Code which reads the members while recording or replaying drops the released
-// ones first, or the replay also finds members the recording's GC collected.
-// RecordReplayLive() visits them in the set's order for a linked set. Any
-// other set's order can differ between the sides, as a GC leaves empty slots
+// RecordReplayLive() visits members of a linked set in its order. Any other
+// set's order can differ between the sides, as a GC leaves empty slots
 // for what it collects while the replay erases them at the GC poll, which can
 // also shrink the table. Its copies go by the order in which the members were
 // inserted instead (see RecordReplayDropReleased()).
@@ -638,10 +637,22 @@ class RecordReplayWeakSet {
     RecordReplayDropReleased(copy);
   }
 
-  // For an owner which reads the set without calling back, such as its size.
-  // Like the GC's own clearing, this changes the set also through a const
-  // reference.
+  // Like the GC's own clearing, this changes the set through a const reference.
   void RecordReplayDropReleased() const { TakeReleased(); }
+
+  // Both reads can run release callbacks, including ones which mutate this set.
+  wtf_size_t size() const {
+    RecordReplayDropReleased();
+    return set_.size();
+  }
+  bool empty() const {
+    RecordReplayDropReleased();
+    return set_.empty();
+  }
+
+  // For reads which must share a poll, such as counting several sets after
+  // RecordReplayDropAllReleased(), or which must not run release callbacks.
+  const Set& RecordReplayUnpolled() const { return set_; }
 
   // While replaying, an iteration which doesn't drop the released members
   // first also finds members the recording's GC collected.
@@ -654,8 +665,6 @@ class RecordReplayWeakSet {
   // which weren't dropped yet.
   iterator find(T* value) { return set_.find(value); }
   bool Contains(T* value) const { return set_.Contains(value); }
-  wtf_size_t size() const { return set_.size(); }
-  bool empty() const { return set_.empty(); }
   const auto& Values() const { return set_.Values(); }
 
   void Trace(Visitor* visitor) const {

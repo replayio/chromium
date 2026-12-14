@@ -52,6 +52,7 @@
 #include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/blob/blob_bytes_provider.h"
 #include "third_party/blink/renderer/platform/instrumentation/tracing/trace_event.h"
+#include "third_party/blink/renderer/platform/scheduler/public/thread.h"
 #include "third_party/blink/renderer/platform/wtf/cross_thread_functional.h"
 #include "third_party/blink/renderer/platform/wtf/text/line_ending.h"
 #include "third_party/blink/renderer/platform/wtf/text/text_encoding.h"
@@ -321,10 +322,16 @@ scoped_refptr<BlobDataHandle> BlobDataHandle::Create(
 // handle then, held only by objects its GC has yet to finalize, which don't use
 // the pipe. Its value stays the same across the remote's Clone() and ReadAll().
 //
-// Only main thread handles: the destructor can run on any thread, and has to
-// reach an isolate which outlives the handle. A worker's handles keep leaking.
+// A handle can outlive the worker that made it. Its pipe may still be in
+// use elsewhere at worker teardown, so pipes left then stay open.
 void BlobDataHandle::RecordReplayTrackPipe() {
-  if (!recordreplay::IsRecordingOrReplaying() || !IsMainThread()) {
+  if (!recordreplay::IsRecordingOrReplaying("leak-references",
+                                            "BlobDataHandle")) {
+    return;
+  }
+  bool main_thread = IsMainThread();
+  v8::Isolate* isolate = v8::Isolate::TryGetCurrent();
+  if (!isolate || (!main_thread && !Thread::Current())) {
     return;
   }
   base::AutoLock locker(blob_remote_lock_);
@@ -332,10 +339,18 @@ void BlobDataHandle::RecordReplayTrackPipe() {
     return;
   }
   MojoHandle pipe = blob_remote_.internal_state()->pipe.get().value();
-  record_replay_isolate_ = v8::Isolate::TryGetCurrent();
-  record_replay_release_id_ = RecordReplayGCRelease::TrackWithoutKeepAlive(
-      record_replay_isolate_,
-      base::BindOnce([](MojoHandle pipe) { MojoClose(pipe); }, pipe));
+  int id = RecordReplayGCRelease::TrackWithoutKeepAlive(
+      isolate, base::BindOnce([](MojoHandle pipe) { MojoClose(pipe); }, pipe));
+  if (!id || !recordreplay::IsRecording()) {
+    return;
+  }
+  record_replay_release_id_ = id;
+  if (main_thread) {
+    record_replay_main_isolate_ = isolate;
+  } else {
+    record_replay_worker_notifier_ =
+        RecordReplayGCRelease::GetWorkerNotifier(isolate);
+  }
 }
 
 BlobDataHandle::BlobDataHandle()
@@ -420,8 +435,10 @@ BlobDataHandle::~BlobDataHandle() {
     recordreplay::AutoPassThroughEvents pass_through;
     base::AutoLock locker(blob_remote_lock_);
     std::ignore = blob_remote_.PassPipe().release();
-    if (record_replay_release_id_) {
-      v8::replayio::NoteReplayGCReleaseCollected(record_replay_isolate_,
+    if (record_replay_worker_notifier_) {
+      record_replay_worker_notifier_->OnCollected(record_replay_release_id_);
+    } else if (record_replay_main_isolate_) {
+      v8::replayio::NoteReplayGCReleaseCollected(record_replay_main_isolate_,
                                                  record_replay_release_id_);
     }
   }
