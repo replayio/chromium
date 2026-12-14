@@ -66,11 +66,23 @@ static void _cpu_check_features(void);
 // Do provide cpu_check_features() (with a no-op implementation) so that we
 // don't have to make all callers of it check for mac/arm.
 static pthread_once_t cpu_check_inited_once = PTHREAD_ONCE_INIT;
+
+// [RecordReplay] No-op fallbacks for the V8 driver entry points, for binaries
+// which use zlib without V8. See base/record_replay.cc.
+__attribute__((weak)) void V8RecordReplayBeginDisallowEventsWithLabel(
+    const char* label) {}
+__attribute__((weak)) void V8RecordReplayEndDisallowEvents(void) {}
 #endif
 void ZLIB_INTERNAL cpu_check_features(void)
 {
 #if !defined(ARMV8_OS_MACOS)
+    // [RecordReplay] pthread_once() calls are recorded, but the replay doesn't
+    // make the same ones here: V8 checksums the names of the histograms it
+    // creates when it installs optimized code, which happens at different
+    // points, and mac/arm recordings have none of these calls.
+    V8RecordReplayBeginDisallowEventsWithLabel("cpu_check_features");
     pthread_once(&cpu_check_inited_once, _cpu_check_features);
+    V8RecordReplayEndDisallowEvents();
 #endif
 }
 #elif defined(ARMV8_OS_WINDOWS) || defined(X86_WINDOWS)
