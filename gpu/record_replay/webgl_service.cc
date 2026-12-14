@@ -44,6 +44,16 @@
 #include "ui/ozone/public/ozone_platform.h"
 #endif
 
+#if BUILDFLAG(IS_LINUX)
+#include <dlfcn.h>
+#include <vulkan/vulkan_core.h>
+
+namespace angle {
+// Supplied by the pinned dependency patch applied by build.cjs.
+void EnableReplayMode(void* vulkan_get_instance_proc_addr);
+}
+#endif
+
 namespace {
 
 using recordreplay::WebGLReplayOperation;
@@ -302,6 +312,25 @@ class Service {
 
  private:
   bool InitializeGL() {
+#if BUILDFLAG(IS_LINUX)
+    // The package's replay-libraries.json loads this into replay space. Keep
+    // the same library handle for the service lifetime, including snapshots.
+    software_library_ = dlopen("libvk_swiftshader.so", RTLD_NOW | RTLD_LOCAL);
+    if (!software_library_) {
+      return false;
+    }
+    auto get_proc = reinterpret_cast<PFN_vkGetInstanceProcAddr>(
+        dlsym(software_library_, "vkGetInstanceProcAddr"));
+    if (!get_proc) {
+      return false;
+    }
+    auto enable_replay = get_proc(VK_NULL_HANDLE, "vkEnableReplayModeREPLAY");
+    if (!enable_replay) {
+      return false;
+    }
+    enable_replay();
+    angle::EnableReplayMode(reinterpret_cast<void*>(get_proc));
+#endif
 #if BUILDFLAG(IS_OZONE)
     // Renderer startup does not initialize the GPU-side Ozone platform.
     // The GL factory dereferences it even for offscreen SwiftShader contexts.
@@ -323,6 +352,9 @@ class Service {
     return display_ != nullptr;
   }
 
+#if BUILDFLAG(IS_LINUX)
+  void* software_library_ = nullptr;
+#endif
   raw_ptr<gl::GLDisplay> display_ = nullptr;
   std::map<uint64_t, std::unique_ptr<Context>> contexts_;
 };

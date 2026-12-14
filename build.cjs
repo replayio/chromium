@@ -50,6 +50,25 @@ function main() {
   embedDriver();
   checkBuildImage();
   checkRemoteExecution();
+  if (currentPlatform() == "linux") {
+    // Do not leave dependency changes in the shared checkout after this build,
+    // including failed or canceled jobs. Cleanup only reverses our exact patch.
+    process.on("exit", () => {
+      const result = spawnSync(
+        "python3", ["gpu/record_replay/patches/apply.py", "--revert"],
+        { stdio: "inherit" }
+      );
+      if (result.status !== 0) {
+        console.error("Could not restore software GL dependency patches");
+        process.exitCode = 1;
+      }
+    });
+    process.once("SIGTERM", () => process.exit(143));
+    process.once("SIGINT", () => process.exit(130));
+    spawnChecked("python3", ["gpu/record_replay/patches/apply.py"], {
+      stdio: "inherit",
+    });
+  }
   prepareOutDir();
   spawnChecked(tool("gn"), ["gen", outdir], { stdio: "inherit" });
   lintOutsideCI();

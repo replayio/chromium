@@ -4,7 +4,8 @@ The earlier document incorrectly required a new backend loader, dispatch ABI,
 service thread, mapping-lease API, and checkpoint reconstruction journal. Those
 requirements followed from choosing a separately loaded native module; they
 were not established backend deficiencies. That architecture has been removed.
-No backend change is proposed or established as necessary by this investigation.
+The tested backend changes are the existing `__xstat64` binding fix and loading
+the optional packaged target-library list through the existing binary loader.
 
 Research below uses backend commit
 `24a35f5f9c9edc7e40c6197d1da7e66a16720549`, Chromium's current checkout, and the
@@ -67,42 +68,36 @@ each call so they can migrate between those threads. The new backend-only symbol
 40-byte cross-runtime ABI, native shutdown protocol, and separate allocator/global
 bootstrap have been removed.
 
-This change does not make the dependency stack synchronous by itself. The exact
-remaining call sites are:
+The pinned patches in `gpu/record_replay/patches` now supply synchronous
+ANGLE jobs, disable its asynchronous Vulkan cleanup/reset, configure Marl with
+zero workers, and execute SwiftShader queue submissions on the caller. Queue
+submissions drain rendering before returning, including unfenced submissions.
+The service enables these paths before GL initialization. Recording's GPU
+process retains the dependency defaults.
 
-| Component | Existing code | Required replay-side integration |
-| --- | --- | --- |
-| ANGLE shader/job workers | `src/common/WorkerThread.cpp::WorkerThreadPool::Create` has `SingleThreadedWorkerPool`, a synchronous type, and a platform task delegate | Use synchronous execution for replay jobs; do not accidentally select `AsyncWorkerPool` |
-| ANGLE Vulkan cleanup | `vk_renderer.cpp` calls `mCleanUpThread.init()` unconditionally; `CommandQueue.cpp::CleanUpThread::init` creates `std::thread` | Avoid starting this thread in the replay configuration; perform its cleanup synchronously |
-| SwiftShader queue | `src/Vulkan/VkQueue.cpp::Queue` starts `queueThread`; `submit` enqueues a task and `taskLoop` binds Marl and consumes it | Run submission on the caller with the necessary scheduler binding and completion behavior, without that queue thread |
-| SwiftShader Marl workers | `src/System/SwiftConfig.cpp::getSchedulerConfiguration` maps configured thread count **zero** to an automatic CPU-based count | Explicitly construct Marl in its zero-worker mode for replay; `ThreadCount=0` in the ini file does not do that |
-| SwiftShader linkage | `src/Vulkan/BUILD.gn` already provides `swiftshader_libvulkan_static` | Include software code in the replay target and direct replay's Vulkan dispatch to it; preserve recording's hardware dispatch |
+SwiftShader remains a separate target binary. Static linking it into Chrome
+conflicts with Volk's Vulkan function-pointer symbols. The Linux package lists
+`libvk_swiftshader.so` in `replay-libraries.json`; the linker inserts it before
+the executable using its existing binary loading and binding machinery. This
+also keeps SwiftShader's internally bound dependency symbols separate from
+Chrome's versions. Its symbols are included in the build's symbol archive.
 
-Sources at the pinned revisions:
-[ANGLE worker pool](https://chromium.googlesource.com/angle/angle/+/25078a7740fdebf86b5396ec971aaebf418ce01d/src/common/WorkerThread.cpp),
-[ANGLE renderer](https://chromium.googlesource.com/angle/angle/+/25078a7740fdebf86b5396ec971aaebf418ce01d/src/libANGLE/renderer/vulkan/vk_renderer.cpp),
-[ANGLE cleanup thread](https://chromium.googlesource.com/angle/angle/+/25078a7740fdebf86b5396ec971aaebf418ce01d/src/libANGLE/renderer/vulkan/CommandQueue.cpp),
-[SwiftShader queue](https://swiftshader.googlesource.com/SwiftShader/+/0f87bb2d3742c2992fd1a7dcb2f051eebf79299c/src/Vulkan/VkQueue.cpp),
-[SwiftShader scheduler configuration](https://swiftshader.googlesource.com/SwiftShader/+/0f87bb2d3742c2992fd1a7dcb2f051eebf79299c/src/System/SwiftConfig.cpp),
-[SwiftShader static target](https://swiftshader.googlesource.com/SwiftShader/+/0f87bb2d3742c2992fd1a7dcb2f051eebf79299c/src/Vulkan/BUILD.gn).
+The service gets the software Vulkan dispatch from that target library and
+passes it to ANGLE. ANGLE bypasses the system Vulkan loader, layer discovery,
+and working-directory/environment changes. SwiftShader uses default
+configuration without reading a host INI file. No user opt-in is needed.
 
-For Vulkan loading, `vk_renderer.cpp::Renderer::initialize` already passes a
-`PFN_vkGetInstanceProcAddr` to `volkInitializeCustom` after dynamically obtaining
-it. Supplying the linked SwiftShader entry point specifically for replay is the
-concrete dispatch boundary to adapt. Simply changing `angle_shared_libvulkan`
-to false is not the whole change: ANGLE's `src/common/vulkan/BUILD.gn` still links
-the Vulkan loader in that configuration. Nor should a global build change turn
-recording's GPU process into a software renderer.
-
-These are build/renderer/dependency integration issues. No new backend loader,
-thread manager, memory manager, or checkpoint protocol has been justified.
+The package-loading path was tested with an isolated linker against recording
+`f1b3c562-4edf-470e-aa97-0ed960b28a89`: it passes the previous missing
+`vkGetInstanceProcAddr` failure. The subsequent filesystem calls motivated
+bypassing the system loader instead of adding filesystem bindings. Validation
+of the complete dependency changes requires a new browser build and replay.
 
 ## What remains unverified
 
-The synchronous dependency changes above are not implemented by the current
-service patch. Neither are shared-image/mailbox reconstruction, cross-context
-resource ordering, shader-location translation, or output-bucket size
-compatibility. Blink no longer blocks WebGL during recording. The command-buffer
+Shared-image/mailbox reconstruction, cross-context resource ordering,
+shader-location translation, and output-bucket size compatibility remain
+unverified. Blink no longer blocks WebGL during recording. The command-buffer
 proxy selects the software service for recorded/replayed WebGL contexts, and
 GPU-raster prerequisites are enabled by default. No WebGL environment opt-in
 is required:
@@ -111,11 +106,8 @@ is required:
 ./replay-chromium/chrome --headless https://chromis.space/species/Chromis
 ```
 
-This is an experimental recording/replay path, not a claim of working software
-replay. The
-service's thread-pool creation must be eliminated before it can safely run on
-the existing replay path; wrapping the current stack in pass-through alone is
-not a finished implementation.
+This is an experimental path. Full replay and checkpoint restoration remain
+required before claiming working software replay.
 
 Validation still requires an actual build and replay tests, including checkpoint
 restore with live textures/programs/JIT code and worker-thread WebGL contexts.

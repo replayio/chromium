@@ -147,6 +147,14 @@ function prepareLinuxBinaries(buildId) {
   fs.mkdirSync(releaseArtifactDir);
 
   copyBuildFiles(releaseArtifactDir);
+  // The linker loads these as target binaries, using its normal allocation,
+  // symbol binding and snapshot machinery. Keep SwiftShader separate from
+  // Chrome: its Vulkan functions collide with Volk's dispatch-table symbols.
+  assert(fs.existsSync(path.join(releaseArtifactDir, "libvk_swiftshader.so")));
+  fs.writeFileSync(
+    path.join(releaseArtifactDir, "replay-libraries.json"),
+    JSON.stringify(["libvk_swiftshader.so"]) + "\n"
+  );
 
   // Parallel build (requires xz), unlimited cores, w/ reasonable compression.
   spawnChecked(
@@ -567,7 +575,7 @@ async function buildChromiumSymbols(options) {
       );
       break;
     case Platform.linux:
-      libraries.push("chrome");
+      libraries.push("chrome", "libvk_swiftshader.so");
       break;
     case Platform.windows:
       libraries.push("chrome.dll", "chrome.exe");

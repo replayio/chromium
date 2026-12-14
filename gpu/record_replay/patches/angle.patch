@@ -1,0 +1,131 @@
+--- a/src/common/WorkerThread.h
++++ b/src/common/WorkerThread.h
+@@ -22,6 +22,10 @@
+ 
+ namespace angle
+ {
++
++// Set once before initializing replay-only GL. Recording leaves this null.
++void EnableReplayMode(void *vulkanGetInstanceProcAddr);
++void *GetReplayVulkanProcAddress();
+ 
+ class WorkerThreadPool;
+ 
+--- a/src/common/WorkerThread.cpp
++++ b/src/common/WorkerThread.cpp
+@@ -27,6 +27,22 @@
+ 
+ namespace angle
+ {
++
++namespace {
++void *gReplayVulkanProcAddress = nullptr;
++}
++
++void EnableReplayMode(void *vulkanGetInstanceProcAddr)
++{
++    ASSERT(vulkanGetInstanceProcAddr);
++    ASSERT(!gReplayVulkanProcAddress || gReplayVulkanProcAddress == vulkanGetInstanceProcAddr);
++    gReplayVulkanProcAddress = vulkanGetInstanceProcAddr;
++}
++
++void *GetReplayVulkanProcAddress()
++{
++    return gReplayVulkanProcAddress;
++}
+ 
+ WaitableEvent::WaitableEvent()  = default;
+ WaitableEvent::~WaitableEvent() = default;
+@@ -304,6 +320,10 @@
+                                                            size_t numThreads,
+                                                            PlatformMethods *platform)
+ {
++    if (GetReplayVulkanProcAddress())
++    {
++        return std::make_shared<SingleThreadedWorkerPool>();
++    }
+     // A Synchronous pool must have a threadcount of 0
+     ASSERT(type != ThreadPoolType::Synchronous || numThreads == 0);
+ 
+--- a/src/libANGLE/renderer/vulkan/vk_renderer.cpp
++++ b/src/libANGLE/renderer/vulkan/vk_renderer.cpp
+@@ -15,6 +15,7 @@
+ 
+ // Placing this first seems to solve an intellisense bug.
+ #include "libANGLE/angletypes.h"
++#include "common/WorkerThread.h"
+ #include "libANGLE/renderer/vulkan/vk_utils.h"
+ 
+ #include <EGL/eglext.h>
+@@ -2504,12 +2505,15 @@
+ #if defined(ANGLE_SHARED_LIBVULKAN)
+     {
+         ANGLE_SCOPED_DISABLE_MSAN();
+-        mLibVulkanLibrary = angle::vk::OpenLibVulkan();
+-        ANGLE_VK_CHECK(context, mLibVulkanLibrary, VK_ERROR_INITIALIZATION_FAILED);
+-
+-        PFN_vkGetInstanceProcAddr vulkanLoaderGetInstanceProcAddr =
+-            reinterpret_cast<PFN_vkGetInstanceProcAddr>(
++        auto vulkanLoaderGetInstanceProcAddr = reinterpret_cast<PFN_vkGetInstanceProcAddr>(
++            angle::GetReplayVulkanProcAddress());
++        if (!vulkanLoaderGetInstanceProcAddr)
++        {
++            mLibVulkanLibrary = angle::vk::OpenLibVulkan();
++            ANGLE_VK_CHECK(context, mLibVulkanLibrary, VK_ERROR_INITIALIZATION_FAILED);
++            vulkanLoaderGetInstanceProcAddr = reinterpret_cast<PFN_vkGetInstanceProcAddr>(
+                 angle::GetLibrarySymbol(mLibVulkanLibrary, "vkGetInstanceProcAddr"));
++        }
+ 
+         // Set all vk* function ptrs
+         VK_CALL(volkInitializeCustom, vulkanLoaderGetInstanceProcAddr);
+@@ -2535,11 +2539,22 @@
+                                          "debug.angle.enable_vulkan_api_dump_layer") == "1";
+ 
+     bool loadLayers = (useDebugLayers != UseDebugLayers::No) || enableApiDumpLayer;
+-    angle::vk::ScopedVkLoaderEnvironment scopedEnvironment(loadLayers, desiredICD);
+-    bool debugLayersLoaded  = scopedEnvironment.canEnableDebugLayers();
++    std::unique_ptr<angle::vk::ScopedVkLoaderEnvironment> scopedEnvironment;
++    bool debugLayersLoaded = false;
++    if (angle::GetReplayVulkanProcAddress())
++    {
++        // Dispatch directly to the packaged software ICD. There is no system
++        // Vulkan loader, layer discovery, or working-directory change in replay.
++        mEnabledICD = angle::vk::ICD::SwiftShader;
++    }
++    else
++    {
++        scopedEnvironment = std::make_unique<angle::vk::ScopedVkLoaderEnvironment>(loadLayers, desiredICD);
++        debugLayersLoaded = scopedEnvironment->canEnableDebugLayers();
++        mEnabledICD = scopedEnvironment->getEnabledICD();
++    }
+     mEnableValidationLayers = debugLayersLoaded;
+-    enableApiDumpLayer      = enableApiDumpLayer && debugLayersLoaded;
+-    mEnabledICD             = scopedEnvironment.getEnabledICD();
++    enableApiDumpLayer = enableApiDumpLayer && debugLayersLoaded;
+ 
+     // Gather global layer properties.
+     uint32_t instanceLayerCount = 0;
+@@ -4606,6 +4621,11 @@
+ 
+     // Initialize features and workarounds.
+     initFeatures(deviceExtensionNames, featureOverrides, useVulkanSwapchain, nativeWindowSystem);
++    if (angle::GetReplayVulkanProcAddress())
++    {
++        mFeatures.asyncGarbageCleanup.enabled = false;
++        mFeatures.asyncCommandBufferReset.enabled = false;
++    }
+     if (mGlobalOps->getFrontendApi() == GlobalOps::Api::OpenCL)
+     {
+         initOpenCLFeatures(deviceExtensionNames, featureOverrides);
+@@ -4959,7 +4979,10 @@
+     initDeviceExtensionEntryPoints();
+ 
+     ANGLE_TRY(mCommandQueue.init(context, queueFamily, enableProtectedContent, queueCount));
+-    ANGLE_TRY(mCleanUpThread.init());
++    if (!angle::GetReplayVulkanProcAddress())
++    {
++        ANGLE_TRY(mCleanUpThread.init());
++    }
+ 
+     if (mFeatures.forceMaxUniformBufferSize16KB.enabled)
+     {
