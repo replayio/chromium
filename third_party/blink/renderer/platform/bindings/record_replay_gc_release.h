@@ -233,11 +233,6 @@ class PLATFORM_EXPORT RecordReplayGCReleaseToken final
     return TrackPhase(isolate, object, std::move(unlink), std::move(release));
   }
 
-  void Untrack() {
-    RecordReplayGCRelease::Untrack(release_id_);
-    release_id_ = 0;
-  }
-
   // See RecordReplayGCRelease::DropKeepAlive().
   void DropKeepAlive() { RecordReplayGCRelease::DropKeepAlive(release_id_); }
 
