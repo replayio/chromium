@@ -104,17 +104,15 @@ bool RecordReplayGCRelease::OnCollected(int id) {
 }
 
 // static
-bool RecordReplayGCRelease::Untrack(int id) {
+void RecordReplayGCRelease::Untrack(int id) {
   v8::Isolate* isolate = v8::Isolate::TryGetCurrent();
-  if (!id || !isolate) {
-    return true;
+  if (id && isolate) {
+    v8::replayio::UntrackReplayGCRelease(isolate, id);
   }
-  v8::replayio::UntrackReplayGCRelease(isolate, id);
-  return CanUntrack();
 }
 
 // static
-bool RecordReplayGCRelease::CanUntrack() {
+bool RecordReplayGCRelease::CanUntrackImmediately() {
   // UntrackReplayGCRelease() removes the id only at a point which replays.
   return !recordreplay::AreEventsDisallowed() &&
          !recordreplay::AreEventsPassedThrough() &&

@@ -39,6 +39,11 @@ SVGDocumentResourceTracker::SVGDocumentResourceTracker(
 void SVGDocumentResourceTracker::Dispose() {
   is_disposed_ = true;
 
+  // The scheduler can die while the tracker is waiting for an unobserved
+  // resource. Retire its outstanding release without posting another task.
+  RecordReplayGCRelease::OnCollected(record_replay_release_id_);
+  record_replay_release_id_ = 0;
+
   HeapHashSet<Member<SVGDocumentResource>> to_dispose;
   to_dispose.swap(tracked_resources_);
   for (const auto& resource : to_dispose) {

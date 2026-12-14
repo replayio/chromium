@@ -119,7 +119,7 @@ class RecordReplayWeakMembers final
     if (it != ids_.end()) {
       int id = it->value;
       ids_.erase(it);
-      if (RecordReplayGCRelease::CanUntrack()) {
+      if (RecordReplayGCRelease::CanUntrackImmediately()) {
         RecordReplayGCRelease::Untrack(id);
         count_--;
       } else {
