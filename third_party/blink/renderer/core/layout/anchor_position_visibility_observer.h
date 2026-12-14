@@ -5,6 +5,7 @@
 #ifndef THIRD_PARTY_BLINK_RENDERER_CORE_LAYOUT_ANCHOR_POSITION_VISIBILITY_OBSERVER_H_
 #define THIRD_PARTY_BLINK_RENDERER_CORE_LAYOUT_ANCHOR_POSITION_VISIBILITY_OBSERVER_H_
 
+#include "third_party/blink/renderer/platform/bindings/record_replay_weak_set.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_set.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_vector.h"
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
@@ -47,7 +48,7 @@ class AnchorPositionVisibilityObserver final
   // Update visibility based on the visibility of chained anchor positioned
   // elements. See: AnchorPositionScrollData::DefaultAnchorHasChainedAnchor().
   static void UpdateForChainedAnchorVisibility(
-      const HeapHashSet<WeakMember<PostLayoutSnapshotClient>>&);
+      const RecordReplayWeakSet<PostLayoutSnapshotClient>&);
 
   void Trace(Visitor*) const;
 
