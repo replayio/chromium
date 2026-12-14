@@ -78,7 +78,8 @@ class RecordReplayWeakMembers final
     Forget(value);
     count_++;
     if (int id = RecordReplayGCRelease::TrackRelease(
-            isolate, std::make_unique<MemberRelease>(this, value))) {
+            isolate, std::make_unique<MemberRelease>(this, value),
+            RecordReplayGCRelease::TypeLabel<T>())) {
       ids_.insert(value, id);
     } else {
       strong_.insert(value, ++last_pin_);

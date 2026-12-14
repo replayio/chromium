@@ -58,7 +58,8 @@ RecordReplayGCRelease::RecordReplayGCRelease(v8::Isolate* isolate)
 
 // static
 int RecordReplayGCRelease::TrackRelease(v8::Isolate* isolate,
-                                        std::unique_ptr<Release> release) {
+                                        std::unique_ptr<Release> release,
+                                        const char* label) {
   if (!isolate) {
     return 0;
   }
@@ -67,8 +68,8 @@ int RecordReplayGCRelease::TrackRelease(v8::Isolate* isolate,
     return 0;
   }
   Release* tracked = release.get();
-  int id = v8::replayio::TrackReplayGCRelease(isolate, std::move(release),
-                                              "RecordReplayGCRelease");
+  int id =
+      v8::replayio::TrackReplayGCRelease(isolate, std::move(release), label);
   // V8 deleted the release when it returned no id.
   if (!id) {
     return 0;
@@ -86,10 +87,13 @@ int RecordReplayGCRelease::TrackRelease(v8::Isolate* isolate,
 int RecordReplayGCRelease::TrackClosures(v8::Isolate* isolate,
                                          base::OnceClosure unlink,
                                          base::OnceClosure release,
-                                         base::OnceClosure keep_alive) {
-  return TrackRelease(isolate, std::make_unique<ClosureRelease>(
-                                   std::move(unlink), std::move(release),
-                                   std::move(keep_alive)));
+                                         base::OnceClosure keep_alive,
+                                         const char* label) {
+  return TrackRelease(
+      isolate,
+      std::make_unique<ClosureRelease>(std::move(unlink), std::move(release),
+                                       std::move(keep_alive)),
+      label);
 }
 
 // static
