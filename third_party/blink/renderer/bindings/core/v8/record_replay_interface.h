@@ -71,9 +71,10 @@ void RecordReplayOnErrorEvent(ErrorEvent* error_event);
 // Note: JS can still execute, even after this happened.
 void RecordReplayClearContexts(const char* reason, LocalFrame* frame);
 
-// Called at the start of Document::Shutdown(): after unload and child detach,
-//   before teardown. For the alive root frame, takes the last checkpoint and
-//   marks scripts unalive.
+// Called when a document's loader detaches from the frame: after unload, child
+//   detach and the abort of its loads, before the loader and the document are
+//   torn down. For the alive root frame, takes the last checkpoint and marks
+//   scripts unalive.
 void RecordReplayBeforeDocumentShutdown(Document& document);
 
 // Notify record/replay about new inspectors that have been created.

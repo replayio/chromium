@@ -201,6 +201,7 @@
 #include "third_party/blink/renderer/platform/wtf/text/wtf_string.h"
 #include "third_party/blink/renderer/platform/wtf/vector.h"
 
+#include "third_party/blink/renderer/bindings/core/v8/record_replay_interface.h"
 #include "third_party/blink/renderer/bindings/core/v8/record_replay_network.h"
 
 namespace blink {
@@ -2115,6 +2116,12 @@ void DocumentLoader::DetachFromFrame(bool flush_microtask_queue) {
         ->GetAgent()
         .event_loop()
         ->PerformMicrotaskCheckpoint();
+  }
+  // [RecordReplay] Seal the last live root document state. A pause at the
+  // checkpoint can run script, and the still active document's fetches need
+  // this loader's frame. The microtasks above can have detached it.
+  if (frame_) {
+    RecordReplayBeforeDocumentShutdown(*frame_->GetDocument());
   }
   ScriptForbiddenScope forbid_scripts;
   // If that load cancellation triggered another detach, leave.
