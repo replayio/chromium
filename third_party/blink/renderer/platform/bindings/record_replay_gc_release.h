@@ -5,6 +5,9 @@
 #ifndef THIRD_PARTY_BLINK_RENDERER_PLATFORM_BINDINGS_RECORD_REPLAY_GC_RELEASE_H_
 #define THIRD_PARTY_BLINK_RENDERER_PLATFORM_BINDINGS_RECORD_REPLAY_GC_RELEASE_H_
 
+#include <array>
+#include <string_view>
+
 #include "base/functional/callback.h"
 #include "base/functional/function_ref.h"
 #include "base/memory/raw_ptr.h"
@@ -95,6 +98,26 @@ class PLATFORM_EXPORT RecordReplayGCRelease final
     int id_ = 0;
   };
 
+  // Keep the type in one space-separated assert field. Extract it at
+  // compile time so tracking never formats or allocates a string.
+  template <typename T>
+  static const char* TypeLabel() {
+    static constexpr std::string_view signature = __PRETTY_FUNCTION__;
+    static constexpr auto label = [] {
+      constexpr std::string_view prefix = "[T = ";
+      static_assert(signature.contains(prefix) && signature.ends_with(']'));
+      constexpr size_t start = signature.find(prefix) + prefix.size();
+      constexpr auto name =
+          signature.substr(start, signature.size() - start - 1);
+      std::array<char, name.size() + 1> result{};
+      for (size_t i = 0; i < name.size(); ++i) {
+        result[i] = name[i] == ' ' ? '_' : name[i];
+      }
+      return result;
+    }();
+    return label.data();
+  }
+
   // Like Track(), for a Release.
   static int TrackRelease(v8::Isolate* isolate,
                           std::unique_ptr<Release> release,
@@ -183,7 +206,7 @@ class PLATFORM_EXPORT RecordReplayGCRelease final
       keep_alive = blink::BindOnce([](T*) {}, WrapPersistent(object));
     }
     return TrackClosures(isolate, std::move(unlink), std::move(release),
-                         std::move(keep_alive), GetStringWithTypeName<T>());
+                         std::move(keep_alive), TypeLabel<T>());
   }
 
   static int TrackClosures(v8::Isolate* isolate,

@@ -22,7 +22,6 @@
 #include "third_party/blink/renderer/platform/heap/thread_state.h"
 #include "third_party/blink/renderer/platform/wtf/allocator/allocator.h"
 #include "third_party/blink/renderer/platform/wtf/functional.h"
-#include "third_party/blink/renderer/platform/wtf/type_traits.h"
 #include "v8/include/cppgc/heap-state.h"
 #include "v8/include/v8-isolate.h"
 
@@ -80,7 +79,7 @@ class RecordReplayWeakMembers final
     count_++;
     if (int id = RecordReplayGCRelease::TrackRelease(
             isolate, std::make_unique<MemberRelease>(this, value),
-            GetStringWithTypeName<T>())) {
+            RecordReplayGCRelease::TypeLabel<T>())) {
       ids_.insert(value, id);
     } else {
       strong_.insert(value, ++last_pin_);
