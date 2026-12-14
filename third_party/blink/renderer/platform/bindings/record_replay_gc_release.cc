@@ -89,11 +89,11 @@ int RecordReplayGCRelease::TrackClosures(v8::Isolate* isolate,
                                          base::OnceClosure release,
                                          base::OnceClosure keep_alive,
                                          const char* label) {
-  return TrackRelease(isolate,
-                      std::make_unique<ClosureRelease>(std::move(unlink),
-                                                       std::move(release),
-                                                       std::move(keep_alive)),
-                      label);
+  return TrackRelease(
+      isolate,
+      std::make_unique<ClosureRelease>(std::move(unlink), std::move(release),
+                                       std::move(keep_alive)),
+      label);
 }
 
 // static

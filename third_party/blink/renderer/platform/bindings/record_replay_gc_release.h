@@ -67,10 +67,9 @@ class PLATFORM_EXPORT RecordReplayGCRelease final
   // Like Track(), for something which isn't on Blink's heap, and so is neither
   // kept alive when replaying nor collected by the GC. Whatever destroys it
   // calls OnCollected() instead.
-  static int TrackWithoutKeepAlive(
-      v8::Isolate* isolate,
-      base::OnceClosure release,
-      const char* label = __builtin_FUNCTION()) {
+  static int TrackWithoutKeepAlive(v8::Isolate* isolate,
+                                   base::OnceClosure release,
+                                   const char* label = __builtin_FUNCTION()) {
     return TrackClosures(isolate, base::OnceClosure(), std::move(release),
                          base::OnceClosure(), label);
   }
