@@ -191,14 +191,13 @@ class PLATFORM_EXPORT RecordReplayGCRelease final
   // Returns whether the release runs at the GC poll instead.
   static bool OnCollected(int id);
 
-  // Drops the release of an object which no longer needs it. Returns false
-  // where V8 keeps the id until a GC poll names it, which then has to be noted
-  // as OnCollected() does.
-  static bool Untrack(int id);
+  // Cancels the release. V8 retires the id at the next poll if the
+  // recording cancels it where events are unavailable.
+  static void Untrack(int id);
 
-  // Whether Untrack() removes the id. Elsewhere V8 deletes only the release,
-  // so neither its unlink nor its release runs.
-  static bool CanUntrack();
+  // A weak collection can count a member out immediately only at a point
+  // which replays. Elsewhere it must leave the unlink to the next poll.
+  static bool CanUntrackImmediately();
 
   // Lets the replay's GC collect the object before its release runs, for a
   // release which no longer needs it alive. Unlike Untrack(), this keeps the
@@ -286,15 +285,6 @@ class PLATFORM_EXPORT RecordReplayGCReleaseToken final
                                            Callback unlink,
                                            Callback release) {
     return TrackPhase(isolate, object, std::move(unlink), std::move(release));
-  }
-
-  // Drops the release, and with it the replay's reference to the object, for
-  // an object which no longer needs it. Where events are unavailable V8 keeps
-  // the id, which the poll after the token's collection then forgets.
-  void Untrack() {
-    if (RecordReplayGCRelease::Untrack(release_id_)) {
-      release_id_ = 0;
-    }
   }
 
   // See RecordReplayGCRelease::DropKeepAlive().
