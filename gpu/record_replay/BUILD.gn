@@ -24,6 +24,20 @@ source_set("webgl_service") {
   if (use_ozone) {
     deps += [ "//ui/ozone" ]
   }
+  if (is_linux) {
+    deps += [ "//third_party/swiftshader/src/Vulkan:swiftshader_libvulkan_static" ]
+    all_dependent_configs = [ ":replay_vulkan_entry_point" ]
+  }
+}
+
+if (is_linux) {
+  config("replay_vulkan_entry_point") {
+    # ANGLE looks this up with dlsym. Replay resolves that lookup against the
+    # target binary's symbols instead of loading the GPU process's libraries.
+    # Root the entry point so archive extraction, LTO, and section GC retain the
+    # software implementation and its dispatch table without a direct C++ call.
+    ldflags = [ "-Wl,--undefined=vkGetInstanceProcAddr" ]
+  }
 }
 
 test("webgl_service_unittests") {
