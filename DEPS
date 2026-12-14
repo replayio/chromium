@@ -334,7 +334,7 @@ vars = {
   #
   # Note this revision should be updated with
   # third_party/boringssl/roll_boringssl.py, not roll-dep.
-  'boringssl_revision': 'c366ab49b0a58a4d92b1bfc66a31abbe76131a49',
+  'boringssl_revision': '78cfaac2b1299cd2e084a81bee5a9aa596112cb0',
   # Three lines of non-changing comments so that
   # the commit queue can handle CLs rolling Fuchsia sdk
   # and whatever else without interference from each other.
