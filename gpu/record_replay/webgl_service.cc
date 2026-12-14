@@ -9,6 +9,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "base/check.h"
 #include "base/containers/span.h"
@@ -23,6 +24,7 @@
 #include "gpu/command_buffer/common/buffer.h"
 #include "gpu/command_buffer/common/cmd_buffer_common.h"
 #include "gpu/command_buffer/common/context_creation_attribs.h"
+#include "gpu/command_buffer/common/shared_image_info.h"
 #include "gpu/command_buffer/service/command_buffer_service.h"
 #include "gpu/command_buffer/service/context_group.h"
 #include "gpu/command_buffer/service/decoder_client.h"
@@ -31,6 +33,8 @@
 #include "gpu/command_buffer/service/memory_tracking.h"
 #include "gpu/command_buffer/service/service_utils.h"
 #include "gpu/command_buffer/service/shared_image/shared_image_manager.h"
+#include "gpu/command_buffer/service/shared_image/gl_texture_image_backing_factory.h"
+#include "gpu/command_buffer/service/shared_image/shared_image_representation.h"
 #include "gpu/config/gpu_driver_bug_workarounds.h"
 #include "gpu/config/gpu_feature_info.h"
 #include "gpu/config/gpu_preferences.h"
@@ -92,6 +96,142 @@ class NullOutputter final : public gpu::gles2::Outputter {
                        const std::string&) override {}
 };
 
+// Mailboxes belong to the GPU channel, not an individual command buffer. Use
+// one manager/share group for all replay contexts, and a separate GL context for
+// allocation/deletion so these operations cannot change a decoder's GL state.
+class SharedImages {
+ public:
+  SharedImages() : manager_(/*thread_safe=*/true), tracker_(nullptr),
+                   share_group_(base::MakeRefCounted<gl::GLShareGroup>()) {}
+  ~SharedImages() { Reset(); }
+
+  bool Initialize(gl::GLDisplay* display, gpu::ContextType type,
+                  gpu::gles2::ContextGroup* group,
+                  const gpu::GpuPreferences& preferences) {
+    if (factory_) {
+      return true;
+    }
+    surface_ = gl::init::CreateOffscreenGLSurface(display, gfx::Size());
+    if (!surface_) {
+      return false;
+    }
+    context_ = gl::init::CreateGLContext(
+        share_group_.get(), surface_.get(),
+        gpu::gles2::GenerateGLContextAttribsForDecoder(
+            type, gl::GpuPreference::kDefault, group));
+    if (!context_ || !context_->MakeCurrent(surface_.get())) {
+      return false;
+    }
+    factory_ = std::make_unique<gpu::GLTextureImageBackingFactory>(
+        preferences, gpu::GpuDriverBugWorkarounds(), group->feature_info(),
+        nullptr);
+    bool success = true;
+    for (auto& [mailbox, image] : images_) {
+      success = Materialize(mailbox, image) && success;
+    }
+    gl::g_current_gl_context->glFinishFn();
+    context_->ReleaseCurrent(surface_.get());
+    return success;
+  }
+
+  WebGLReplayStatus Create(const WebGLReplayRequest& request) {
+    if (!request.mailbox || !request.image_info ||
+        (request.memory_size && !request.memory)) {
+      return WebGLReplayStatus::kInvalidRequest;
+    }
+    // Raster-only images are not consumed by the WebGL decoder.
+    if (!request.image_info->usage.HasAny(
+            gpu::SHARED_IMAGE_USAGE_GLES2_READ |
+            gpu::SHARED_IMAGE_USAGE_GLES2_WRITE)) {
+      return WebGLReplayStatus::kSuccess;
+    }
+    auto [it, inserted] = images_.try_emplace(*request.mailbox,
+                                            *request.image_info);
+    if (!inserted) {
+      return WebGLReplayStatus::kInvalidRequest;
+    }
+    if (request.memory_size) {
+      // SAFETY: caller provides the original CPU upload span for this call.
+      auto bytes = UNSAFE_BUFFERS(base::span(
+          static_cast<const uint8_t*>(request.memory.get()), request.memory_size));
+      it->second.pixels.assign(bytes.begin(), bytes.end());
+    }
+    if (!factory_) {
+      return WebGLReplayStatus::kSuccess;
+    }
+    if (!context_->MakeCurrent(surface_.get())) {
+      return WebGLReplayStatus::kContextLost;
+    }
+    bool success = Materialize(it->first, it->second);
+    gl::g_current_gl_context->glFinishFn();
+    context_->ReleaseCurrent(surface_.get());
+    return success ? WebGLReplayStatus::kSuccess
+                   : WebGLReplayStatus::kUnsupported;
+  }
+
+  WebGLReplayStatus Destroy(const gpu::Mailbox* mailbox) {
+    if (!mailbox) {
+      return WebGLReplayStatus::kInvalidRequest;
+    }
+    if (factory_ && !context_->MakeCurrent(surface_.get())) {
+      return WebGLReplayStatus::kContextLost;
+    }
+    images_.erase(*mailbox);
+    if (factory_) {
+      context_->ReleaseCurrent(surface_.get());
+    }
+    return WebGLReplayStatus::kSuccess;
+  }
+
+  void Reset() {
+    if (context_) {
+      CHECK(context_->MakeCurrent(surface_.get()));
+    }
+    images_.clear();
+    factory_.reset();
+    if (context_) {
+      context_->ReleaseCurrent(surface_.get());
+    }
+    context_.reset();
+    surface_.reset();
+  }
+
+  gpu::SharedImageManager* manager() { return &manager_; }
+  scoped_refptr<gl::GLShareGroup> share_group() { return share_group_; }
+
+ private:
+  struct Image {
+    explicit Image(const gpu::SharedImageInfo& value) : info(value) {}
+    gpu::SharedImageInfo info;
+    std::vector<uint8_t> pixels;
+    std::unique_ptr<gpu::SharedImageRepresentationFactoryRef> reference;
+  };
+
+  bool Materialize(const gpu::Mailbox& mailbox, Image& image) {
+    if (!factory_->IsSupported(image.info.usage, image.info.format,
+                              image.info.size, false, gfx::EMPTY_BUFFER,
+                              GrContextType::kGL, image.pixels)) {
+      return false;
+    }
+    auto backing = factory_->CreateSharedImage(mailbox, image.info, false,
+                                               image.pixels);
+    if (!backing) {
+      return false;
+    }
+    image.reference = manager_.Register(std::move(backing), &tracker_);
+    image.pixels.clear();
+    return image.reference != nullptr;
+  }
+
+  gpu::SharedImageManager manager_;
+  gpu::MemoryTypeTracker tracker_;
+  scoped_refptr<gl::GLShareGroup> share_group_;
+  scoped_refptr<gl::GLSurface> surface_;
+  scoped_refptr<gl::GLContext> context_;
+  std::unique_ptr<gpu::GLTextureImageBackingFactory> factory_;
+  std::map<gpu::Mailbox, Image> images_;
+};
+
 class Context final : public gpu::CommandBufferServiceClient,
                       public gpu::DecoderClient {
   // Different requests can originate on different existing renderer threads.
@@ -108,8 +248,9 @@ class Context final : public gpu::CommandBufferServiceClient,
   };
 
  public:
-  explicit Context(bool passthrough)
-      : preferences_(Preferences(passthrough)),
+  Context(bool passthrough, SharedImages& images)
+      : images_(images),
+        preferences_(Preferences(passthrough)),
         translator_cache_(preferences_),
         command_buffer_(this, nullptr) {}
 
@@ -129,8 +270,8 @@ class Context final : public gpu::CommandBufferServiceClient,
         gpu::GpuDriverBugWorkarounds(), gpu::GpuFeatureInfo());
     group_ = base::MakeRefCounted<gpu::gles2::ContextGroup>(
         preferences_, nullptr, &translator_cache_, &completeness_cache_,
-        feature_info, nullptr, gpu::GpuFeatureInfo(), &shared_image_manager_);
-    share_group_ = base::MakeRefCounted<gl::GLShareGroup>();
+        feature_info, nullptr, gpu::GpuFeatureInfo(), images_->manager());
+    share_group_ = images_->share_group();
     surface_ = gl::init::CreateOffscreenGLSurface(display, gfx::Size());
     if (!surface_) {
       return false;
@@ -147,6 +288,10 @@ class Context final : public gpu::CommandBufferServiceClient,
         this, &command_buffer_, &outputter_, group_.get());
     return decoder_->Initialize(surface_, context_, true, type, true) ==
            gpu::ContextResult::kSuccess;
+  }
+
+  bool InitializeSharedImages(gpu::ContextType type, gl::GLDisplay* display) {
+    return images_->Initialize(display, type, group_.get(), preferences_);
   }
 
   WebGLReplayStatus Dispatch(const WebGLReplayRequest& request) {
@@ -254,10 +399,10 @@ class Context final : public gpu::CommandBufferServiceClient,
   void ScheduleGrContextCleanup() override {}
   void HandleReturnData(base::span<const uint8_t>) override {}
 
+  raw_ref<SharedImages> images_;
   gpu::GpuPreferences preferences_;
   gpu::gles2::ShaderTranslatorCache translator_cache_;
   gpu::gles2::FramebufferCompletenessCache completeness_cache_;
-  gpu::SharedImageManager shared_image_manager_;
   NullOutputter outputter_;
   scoped_refptr<gpu::gles2::ContextGroup> group_;
   scoped_refptr<gl::GLShareGroup> share_group_;
@@ -272,6 +417,7 @@ class Service {
  public:
   ~Service() {
     contexts_.clear();
+    images_.Reset();
     if (display_) {
       gl::init::ShutdownGL(display_, /*due_to_fallback=*/false);
     }
@@ -280,7 +426,14 @@ class Service {
   WebGLReplayStatus Dispatch(const WebGLReplayRequest& request) {
     if (request.operation == WebGLReplayOperation::kResetServiceForTesting) {
       contexts_.clear();
+      images_.Reset();
       return WebGLReplayStatus::kSuccess;
+    }
+    if (request.operation == WebGLReplayOperation::kCreateSharedImage) {
+      return images_.Create(request);
+    }
+    if (request.operation == WebGLReplayOperation::kDestroySharedImage) {
+      return images_.Destroy(request.mailbox);
     }
     if (request.operation == WebGLReplayOperation::kCreateContext) {
       if (!request.context_id || contexts_.contains(request.context_id) ||
@@ -291,8 +444,10 @@ class Service {
       if (!display_ && !InitializeGL()) {
         return WebGLReplayStatus::kUnavailable;
       }
-      auto context = std::make_unique<Context>(request.argument != 0);
+      auto context = std::make_unique<Context>(request.argument != 0, images_);
       if (!context->Initialize(
+              static_cast<gpu::ContextType>(request.context_type), display_) ||
+          !context->InitializeSharedImages(
               static_cast<gpu::ContextType>(request.context_type), display_)) {
         return WebGLReplayStatus::kContextLost;
       }
@@ -356,6 +511,7 @@ class Service {
   raw_ptr<void> software_library_ = nullptr;
 #endif
   raw_ptr<gl::GLDisplay> display_ = nullptr;
+  SharedImages images_;
   std::map<uint64_t, std::unique_ptr<Context>> contexts_;
 };
 

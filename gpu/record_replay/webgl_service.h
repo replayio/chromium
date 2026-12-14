@@ -9,6 +9,11 @@
 
 #include "base/memory/raw_ptr.h"
 
+namespace gpu {
+struct Mailbox;
+struct SharedImageInfo;
+}  // namespace gpu
+
 namespace recordreplay {
 
 // Ordinary Chromium calls. The service executes in replay-managed target code
@@ -22,6 +27,8 @@ enum class WebGLReplayOperation : uint32_t {
   kFlush = 5,
   // Test cleanup, not a backend checkpoint operation.
   kResetServiceForTesting = 6,
+  kCreateSharedImage = 7,
+  kDestroySharedImage = 8,
 };
 
 enum class WebGLReplayStatus : uint32_t {
@@ -44,6 +51,9 @@ struct WebGLReplayRequest {
   // Borrowed renderer mapping. Submitted work must finish before this call
   // returns; unregister/context destruction must release retained references.
   raw_ptr<void> memory = nullptr;
+  // Borrowed only for this dispatch; creation copies metadata and upload data.
+  raw_ptr<const gpu::Mailbox> mailbox = nullptr;
+  raw_ptr<const gpu::SharedImageInfo> image_info = nullptr;
 };
 
 // Reconstructs WebGL output during replay; recording uses the GPU process.
