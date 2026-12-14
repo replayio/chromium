@@ -178,13 +178,16 @@ class PLATFORM_EXPORT ImageFrameGenerator final
   // an emoji) in a tile's raster, which runs with recorded events disallowed
   // and is all that uses the generator.
   mutable base::Lock has_alpha_lock_{
-      recordreplay::OrderedLockName("ImageFrameGenerator.has_alpha_lock_")};
+      recordreplay::AreEventsDisallowed()
+          ? nullptr
+          : "ImageFrameGenerator.has_alpha_lock_"};
   Vector<bool> has_alpha_ GUARDED_BY(has_alpha_lock_);
 
   struct ClientLock {
     int ref_count = 0;
-    base::Lock lock{
-        recordreplay::OrderedLockName("ImageFrameGenerator::ClientLock")};
+    base::Lock lock{recordreplay::AreEventsDisallowed()
+                        ? nullptr
+                        : "ImageFrameGenerator::ClientLock"};
   };
 
   mutable base::Lock generator_lock_;
