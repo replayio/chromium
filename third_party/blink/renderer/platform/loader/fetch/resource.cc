@@ -427,7 +427,6 @@ void Resource::ClearData() {
 
 void Resource::TriggerNotificationForFinishObservers(
     base::SingleThreadTaskRunner* task_runner) {
-  finish_observers_.RecordReplayDropReleased();
   if (finish_observers_.empty())
     return;
 
@@ -710,14 +709,15 @@ String Resource::ReasonNotDeletable() const {
   StringBuilder builder;
   if (HasClientsOrObservers()) {
     builder.Append("hasClients(");
-    builder.AppendNumber(clients_.size());
-    if (!clients_awaiting_callback_.empty()) {
+    builder.AppendNumber(clients_.RecordReplayUnpolled().size());
+    if (auto awaiting =
+            clients_awaiting_callback_.RecordReplayUnpolled().size()) {
       builder.Append(", AwaitingCallback=");
-      builder.AppendNumber(clients_awaiting_callback_.size());
+      builder.AppendNumber(awaiting);
     }
-    if (!finished_clients_.empty()) {
+    if (auto finished = finished_clients_.RecordReplayUnpolled().size()) {
       builder.Append(", Finished=");
-      builder.AppendNumber(finished_clients_.size());
+      builder.AppendNumber(finished);
     }
     builder.Append(')');
   }
@@ -820,7 +820,6 @@ void Resource::RemoveClient(ResourceClient* client) {
     return;
   }
 
-  clients_awaiting_callback_.RecordReplayDropReleased();
   if (clients_awaiting_callback_.empty() &&
       async_finish_pending_clients_task_.IsActive()) {
     async_finish_pending_clients_task_.Cancel();
@@ -944,12 +943,12 @@ void Resource::FinishPendingClients() {
   // It is still possible for the above loop to finish a new client
   // synchronously. If there's no client waiting we should deschedule.
   bool scheduled = async_finish_pending_clients_task_.IsActive();
-  clients_awaiting_callback_.RecordReplayDropReleased();
-  if (scheduled && clients_awaiting_callback_.empty())
+  const bool no_clients = clients_awaiting_callback_.empty();
+  if (scheduled && no_clients)
     async_finish_pending_clients_task_.Cancel();
 
   // Prevent the case when there are clients waiting but no callback scheduled.
-  DCHECK(clients_awaiting_callback_.empty() || scheduled);
+  DCHECK(no_clients || scheduled);
 }
 
 Resource::MatchStatus Resource::CanReuse(const FetchParameters& params) const {

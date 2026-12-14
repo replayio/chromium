@@ -219,11 +219,13 @@ class CORE_EXPORT ImageResourceContent final
   bool ShouldUpdateImageImmediately() const;
   bool HasObservers() const {
     RecordReplayDropReleasedObservers();
-    return !observers_.empty() || !finished_observers_.empty();
+    return !observers_.RecordReplayUnpolled().empty() ||
+           !finished_observers_.RecordReplayUnpolled().empty();
   }
   wtf_size_t NumberOfObservers() const {
     RecordReplayDropReleasedObservers();
-    return observers_.size() + finished_observers_.size();
+    return observers_.RecordReplayUnpolled().size() +
+           finished_observers_.RecordReplayUnpolled().size();
   }
   bool CanBeSpeculativelyDecoded() const;
   ImageDecoder::CompressionFormat GetCompressionFormat() const;

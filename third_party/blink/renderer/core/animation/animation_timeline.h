@@ -117,7 +117,6 @@ class CORE_EXPORT AnimationTimeline : public ScriptWrappable {
 
   virtual bool NeedsAnimationTimingUpdate();
   virtual bool HasAnimations() const {
-    animations_.RecordReplayDropReleased();
     return !animations_.empty();
   }
   virtual bool HasOutdatedAnimation() const {

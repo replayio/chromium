@@ -653,7 +653,7 @@ bool CanThrottleTarget(const SVGElement& target) {
     return false;
   }
   // Don't throttle if the target has use instances.
-  if (!target.InstancesForElement().empty()) {
+  if (!target.InstancesForElement().RecordReplayUnpolled().empty()) {
     return false;
   }
   // Don't throttle if the target is a non-rendered element that affects
