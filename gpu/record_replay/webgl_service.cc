@@ -353,7 +353,7 @@ class Service {
   }
 
 #if BUILDFLAG(IS_LINUX)
-  void* software_library_ = nullptr;
+  raw_ptr<void> software_library_ = nullptr;
 #endif
   raw_ptr<gl::GLDisplay> display_ = nullptr;
   std::map<uint64_t, std::unique_ptr<Context>> contexts_;
