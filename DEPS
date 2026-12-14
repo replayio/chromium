@@ -332,7 +332,7 @@ vars = {
   # Three lines of non-changing comments so that
   # the commit queue can handle CLs rolling Skia
   # and whatever else without interference from each other.
-  'skia_revision': '28597a5a5093ad984848b5fadc6f532b11dd96b6',
+  'skia_revision': '4987600aa181e0f71c0b9ceee2423637fe8366d5',
   # Three lines of non-changing comments so that
   # the commit queue can handle CLs rolling V8
   # and whatever else without interference from each other.
@@ -3280,7 +3280,7 @@ deps = {
     Var('chromium_git') + '/webpagereplay.git' + '@' + Var('webpagereplay_revision'),
 
   'src/third_party/webrtc':
-    'https://github.com/replayio/chromium-webrtc.git' + '@' + '83364c3f697600e90560367d5fb90292dab43e09',
+    'https://github.com/replayio/chromium-webrtc.git' + '@' + '3ef62ca4c027990b3e879c137233c9801601a8e9',
 
   # Wuffs' canonical repository is at github.com/google/wuffs, but we use
   # Skia's mirror of Wuffs, the same as in upstream Skia's DEPS file.

@@ -89,15 +89,12 @@ void MatchResult::BeginAddingAuthorRulesForTreeScope(
   tree_scopes_.push_back(&tree_scope);
   // Replay's Chromium 108 asserts this in FinishAddingAuthorRulesForTreeScope,
   // which pushed the scope there.
-  REPLAY_ASSERT(
-      "[RUN-2424-3053] MatchResult::FinishAddingAuthorRulesForTreeScope %u",
-      (unsigned)tree_scopes_.size());
+  REPLAY_ASSERT("MatchResult::FinishAddingAuthorRulesForTreeScope %u",
+                (unsigned)tree_scopes_.size());
 }
 
 void MatchResult::Reset() {
-  REPLAY_ASSERT("[RUN-2424-3053] MatchResult::Reset %u",
-    (unsigned)current_tree_order_
-  );
+  REPLAY_ASSERT("MatchResult::Reset %u", (unsigned)current_tree_order_);
 
   matched_properties_.clear();
   matched_properties_hashes_.clear();

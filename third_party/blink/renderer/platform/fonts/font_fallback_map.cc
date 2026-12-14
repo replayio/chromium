@@ -20,11 +20,13 @@ FontFallbackList* FontFallbackMap::Get(
     const FontDescription& font_description) {
   auto add_result =
       fallback_list_for_description_.insert(font_description, nullptr);
-  recordreplay::Assert("[RUN-3109-3229] FontFallbackMap::Get %d %d %d %u",
-                       !add_result.is_new_entry,
-                       !add_result.is_new_entry ? add_result.stored_value->value->RecordReplayId() : -1,
-                       !add_result.is_new_entry ? add_result.stored_value->value->IsValid() : -1,
-                       font_description.GetHash());
+  recordreplay::Assert(
+      "FontFallbackMap::Get %d %d %d %u", !add_result.is_new_entry,
+      !add_result.is_new_entry
+          ? add_result.stored_value->value->RecordReplayId()
+          : -1,
+      !add_result.is_new_entry ? add_result.stored_value->value->IsValid() : -1,
+      font_description.GetHash());
   if (add_result.is_new_entry) {
     add_result.stored_value->value =
         MakeGarbageCollected<FontFallbackList>(font_selector_);
@@ -60,7 +62,7 @@ void FontFallbackMap::InvalidateAll() {
     return;
   }
 
-  recordreplay::Assert("[RUN-3109-3229] FontFallbackMap::InvalidateAll");
+  recordreplay::Assert("FontFallbackMap::InvalidateAll");
 
   for (auto& entry : fallback_list_for_description_)
     entry.value->MarkInvalid();
@@ -84,8 +86,8 @@ void FontFallbackMap::InvalidateInternal(Predicate predicate) {
     for (auto& entry : invalidated) {
       ss << entry.GetHash() << ",";
     }
-    recordreplay::Assert(
-      "[RUN-3109-3229] FontFallbackMap::InvalidateInternal %s", ss.str().c_str());
+    recordreplay::Assert("FontFallbackMap::InvalidateInternal %s",
+                         ss.str().c_str());
   }
 
   fallback_list_for_description_.RemoveAll(invalidated);

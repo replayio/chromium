@@ -443,7 +443,7 @@ std::optional<WakeUp> ThreadControllerWithMessagePumpImpl::DoWorkImpl(
        (batch_duration.is_zero() &&
         num_tasks_executed < main_thread_only().work_batch_size);
        ++num_tasks_executed) {
-    recordreplay::Assert("[RUN-1124] ThreadControllerWithMessagePumpImpl::DoWorkImpl #5");
+    recordreplay::Assert("ThreadControllerWithMessagePumpImpl::DoWorkImpl.5");
 
     LazyNow lazy_now_select_task(recent_time, time_source_);
     // Include SelectNextTask() in the scope of the work item. This ensures
@@ -468,10 +468,11 @@ std::optional<WakeUp> ThreadControllerWithMessagePumpImpl::DoWorkImpl(
             : TimeTicks(),
         lazy_now_task_selected);
 
-    recordreplay::Assert("[RUN-1124] ThreadControllerWithMessagePumpImpl::DoWorkImpl #6 %d %d %d",
-                         selected_task ? selected_task->task.RecordReplayId() : 0,
-                         selected_task ? selected_task->task.IsCanceled() : -1,
-                         selected_task ? (int)selected_task->task_queue_name : -1);
+    recordreplay::Assert(
+        "ThreadControllerWithMessagePumpImpl::DoWorkImpl.6 %d %d %d",
+        selected_task ? selected_task->task.RecordReplayId() : 0,
+        selected_task ? selected_task->task.IsCanceled() : -1,
+        selected_task ? (int)selected_task->task_queue_name : -1);
 
     if (!selected_task) {
       OnEndWorkItemImpl(lazy_now_task_selected, run_depth);
@@ -541,7 +542,7 @@ std::optional<WakeUp> ThreadControllerWithMessagePumpImpl::DoWorkImpl(
 
     // When Quit() is called we must stop running the batch because the
     // caller expects per-task granularity.
-    recordreplay::Assert("[RUN-1124] ThreadControllerWithMessagePumpImpl::DoWorkImpl #7 %d",
+    recordreplay::Assert("ThreadControllerWithMessagePumpImpl::DoWorkImpl.7 %d",
                          main_thread_only().quit_pending);
 
     if (main_thread_only().quit_pending) {
@@ -549,7 +550,7 @@ std::optional<WakeUp> ThreadControllerWithMessagePumpImpl::DoWorkImpl(
     }
   }
 
-  recordreplay::Assert("[RUN-1124] ThreadControllerWithMessagePumpImpl::DoWorkImpl #8 %d",
+  recordreplay::Assert("ThreadControllerWithMessagePumpImpl::DoWorkImpl.8 %d",
                        main_thread_only().quit_pending);
 
   if (main_thread_only().quit_pending) {
@@ -603,11 +604,9 @@ void ThreadControllerWithMessagePumpImpl::DoIdleWork() {
   TRACE_EVENT0("sequence_manager", "SequenceManager::DoIdleWork");
 
 #if BUILDFLAG(IS_WIN)
-  recordreplay::Assert(
-      "[RUN-1916-2636] ThreadControllerWithMessagePumpImpl::Run A");
+  recordreplay::Assert("ThreadControllerWithMessagePumpImpl::Run.A");
   if (!power_monitor_.IsProcessInPowerSuspendState()) {
-    recordreplay::Assert(
-        "[RUN-1916-2636] ThreadControllerWithMessagePumpImpl::Run B");
+    recordreplay::Assert("ThreadControllerWithMessagePumpImpl::Run.B");
     // Avoid calling Time::ActivateHighResolutionTimer() between
     // suspend/resume as the system hangs if we do (crbug.com/1074028).
     // OnResume() will generate a task on this thread per the
@@ -618,9 +617,9 @@ void ThreadControllerWithMessagePumpImpl::DoIdleWork() {
     const bool need_high_res_mode =
         main_thread_only().task_source->NextWakeUpNeedsHighRes();
 
-    recordreplay::Assert(
-        "[RUN-1916-2636] ThreadControllerWithMessagePumpImpl::Run C %d %d",
-        main_thread_only().in_high_res_mode, need_high_res_mode);
+    recordreplay::Assert("ThreadControllerWithMessagePumpImpl::Run.C %d %d",
+                         main_thread_only().in_high_res_mode,
+                         need_high_res_mode);
 
     if (main_thread_only().in_high_res_mode != need_high_res_mode) {
       // On Windows we activate the high resolution timer so that the wait

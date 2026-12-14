@@ -334,7 +334,7 @@ MojoResult Connector::AcceptAndGetResult(Message* message) {
   const bool record_replay_ordered_error =
       lock_ && recordreplay::IsRecordingOrReplaying();
   recordreplay::Assert(
-      "[RUN-1209-1800] Connector::Accept A %d %d %d", !!lock_, !!task_runner_,
+      "Connector::Accept.A %d %d %d", !!lock_, !!task_runner_,
       !record_replay_ordered_error && TS_UNCHECKED_READ(error_));
   if (!lock_ && task_runner_) {
     DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
@@ -350,9 +350,8 @@ MojoResult Connector::AcceptAndGetResult(Message* message) {
     return MOJO_RESULT_UNKNOWN;
   }
 
-  recordreplay::Assert("[RUN-1209-1800] Connector::Accept B %d %d %d",
-                       message_pipe_.is_valid(), drop_writes_,
-                       message->is_serialized());
+  recordreplay::Assert("Connector::Accept.B %d %d %d", message_pipe_.is_valid(),
+                       drop_writes_, message->is_serialized());
   if (!message_pipe_.is_valid() || drop_writes_) {
     return MOJO_RESULT_OK;
   }
@@ -593,12 +592,13 @@ bool Connector::DispatchMessage(ScopedMessageHandle handle) {
   // Whether there is a receiver or not can vary when replaying due to different
   // MessagePort GC behavior. For now we hack around this by only notifying the
   // receiver if it was present while recording.
-  bool recorded_has_receiver =
-    recordreplay::RecordReplayValue("Connector::DispatchMessage has_receiver", !!incoming_receiver_);
+  bool recorded_has_receiver = recordreplay::RecordReplayValue(
+      "Connector::DispatchMessage.has_receiver", !!incoming_receiver_);
 
   bool receiver_result = false;
   if (recorded_has_receiver) {
-    recordreplay::Assert("Connector::DispatchMessage has_receiver %d", !!incoming_receiver_);
+    recordreplay::Assert("Connector::DispatchMessage has_receiver=%d",
+                         !!incoming_receiver_);
     receiver_result = incoming_receiver_ && incoming_receiver_->Accept(&message);
   }
 
@@ -702,7 +702,7 @@ void Connector::CancelWait() {
 }
 
 void Connector::HandleError(bool force_pipe_reset, bool force_async_handler) {
-  recordreplay::Assert("[RUN-1209-1900] Connector::HandleError A %d", !!paused_);
+  recordreplay::Assert("Connector::HandleError.A %d", !!paused_);
   if (error_ || !message_pipe_.is_valid()) {
     return;
   }
@@ -733,7 +733,7 @@ void Connector::HandleError(bool force_pipe_reset, bool force_async_handler) {
       WaitToReadMore();
     }
   } else {
-    recordreplay::Assert("[RUN-1209-1900] Connector::HandleError B");
+    recordreplay::Assert("Connector::HandleError.B");
     // When recording/replaying, set error_ under the lock, which orders it
     // with Accept() on other threads.
     if (lock_ && recordreplay::IsRecordingOrReplaying()) {

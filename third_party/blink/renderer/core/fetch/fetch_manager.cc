@@ -1406,7 +1406,7 @@ void FetchManager::Loader::Failed(
     response_resolver_.Clear();
   }
 
-  recordreplay::Assert("[TT-187-819] Loader::Failed B");
+  recordreplay::Assert("Loader::Failed.B");
   NotifyFinished();
 }
 

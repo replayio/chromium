@@ -93,26 +93,26 @@ void MessagePumpDefault::Run(Delegate* delegate) {
 #endif
 
 #if BUILDFLAG(IS_WIN)
-    recordreplay::Assert("[RUN-2214] MessagePumpDefault::Run #1");
+    recordreplay::Assert("MessagePumpDefault::Run.1");
 #endif
 
     Delegate::NextWorkInfo next_work_info = delegate->DoWork();
     bool has_more_immediate_work = next_work_info.is_immediate();
 
 #if BUILDFLAG(IS_WIN)
-    recordreplay::Assert("[RUN-2214] MessagePumpDefault::Run #2");
+    recordreplay::Assert("MessagePumpDefault::Run.2");
 #endif
 
     if (!keep_running_) {
 #if BUILDFLAG(IS_WIN)
-      recordreplay::Assert("[RUN-2214] MessagePumpDefault::Run #3");
+      recordreplay::Assert("MessagePumpDefault::Run.3");
 #endif
       break;
     }
 
     if (has_more_immediate_work) {
 #if BUILDFLAG(IS_WIN)
-      recordreplay::Assert("[RUN-2214] MessagePumpDefault::Run #4");
+      recordreplay::Assert("MessagePumpDefault::Run.4");
 #endif
       continue;
     }
@@ -120,13 +120,13 @@ void MessagePumpDefault::Run(Delegate* delegate) {
     delegate->DoIdleWork();
     if (!keep_running_) {
 #if BUILDFLAG(IS_WIN)
-      recordreplay::Assert("[RUN-2214] MessagePumpDefault::Run #5");
+      recordreplay::Assert("MessagePumpDefault::Run.5");
 #endif
       break;
     }
 
 #if BUILDFLAG(IS_WIN)
-    recordreplay::Assert("[RUN-2214] MessagePumpDefault::Run #7");
+    recordreplay::Assert("MessagePumpDefault::Run.7");
 #endif
 
     base::TimeTicks before;

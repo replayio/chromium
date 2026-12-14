@@ -176,7 +176,7 @@ PageSchedulerImpl::PageSchedulerImpl(
   // Pointer registration is needed for sorting in MainThreadSchedulerImpl.
   recordreplay::RegisterPointer("PageSchedulerImpl", this);
 
-  REPLAY_ASSERT("[TT-1367-1386] PageSchedulerImpl::PageSchedulerImpl %d", !!delegate_);
+  REPLAY_ASSERT("PageSchedulerImpl::PageSchedulerImpl %d", !!delegate_);
 
   do_throttle_cpu_time_callback_.Reset(base::BindRepeating(
       &PageSchedulerImpl::DoThrottleCPUTime, base::Unretained(this)));
@@ -210,7 +210,7 @@ PageSchedulerImpl::~PageSchedulerImpl() {
 
 void
 PageSchedulerImpl::BreakLinkages() {
-  REPLAY_ASSERT("[TT-1367-1386] PageSchedulerImpl::BreakLinkages %d", !!delegate_);
+  REPLAY_ASSERT("PageSchedulerImpl::BreakLinkages %d", !!delegate_);
   delegate_ = nullptr;
 }
 

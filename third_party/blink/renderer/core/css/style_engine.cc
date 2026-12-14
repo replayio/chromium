@@ -1245,8 +1245,8 @@ CSSStyleSheet* StyleEngine::CreateSheet(
   // Divergence is between a call to ParseString and a call to
   // CreateInline with cached contents within this method. Assert the values
   // that introduce the codepath divergence.
-  recordreplay::Assert("[RUN-1065-1390] StyleEngine::CreateSheet %d %lu",
-                       !!cached, FastHash(text.RawByteSpan()));
+  recordreplay::Assert("StyleEngine::CreateSheet %d %lu", !!cached,
+                       FastHash(text.RawByteSpan()));
 
   if (cached) {
     cached->SetRenderBlocking(render_blocking_behavior);
@@ -4322,9 +4322,8 @@ void StyleEngine::UpdateStyleAndLayoutTree() {
 
   UpdateViewportStyle();
 
-  recordreplay::Assert("[RUN-1436-1437] Element::RecalcStyle A %d %d",
-                       !!GetDocument().documentElement(),
-                       NeedsStyleRecalc());
+  recordreplay::Assert("StyleEngine::RecalcStyle.A %d %d",
+                       !!GetDocument().documentElement(), NeedsStyleRecalc());
 
   if (GetDocument().documentElement()) {
     UpdateViewportSize();
@@ -4334,7 +4333,7 @@ void StyleEngine::UpdateStyleAndLayoutTree() {
       SCOPED_BLINK_UMA_HISTOGRAM_TIMER_HIGHRES("Style.RecalcTime");
       Element* viewport_defining = GetDocument().ViewportDefiningElement();
       RecalcStyle();
-      recordreplay::Assert("[RUN-1436-1437] Element::RecalcStyle B");
+      recordreplay::Assert("StyleEngine::RecalcStyle.B");
       if (viewport_defining != GetDocument().ViewportDefiningElement()) {
         ViewportDefiningElementDidChange();
       }

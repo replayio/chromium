@@ -580,8 +580,8 @@ void XMLHttpRequest::DispatchReadyStateChangeEvent() {
   if (!GetExecutionContext())
     return;
 
-  recordreplay::Assert(
-      "[RUN-1126] XMLHttpRequest::DispatchReadyStateChangeEvent %d %d", state_, async_);
+  recordreplay::Assert("XMLHttpRequest::DispatchReadyStateChangeEvent %d %d",
+                       state_, async_);
 
   absl::optional<recordreplay::AutoDependencyExecution> execute;
   if (recordreplay::DependencyGraphEnabled()) {

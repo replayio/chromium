@@ -202,11 +202,11 @@ int DOMTimer::setTimeout(ScriptState* script_state,
                          int timeout,
                          const HeapVector<ScriptValue>& arguments) {
   // https://linear.app/replay/issue/RUN-885
-  recordreplay::Assert("WindowOrWorkerGlobalScope::setTimeout #1");
+  recordreplay::Assert("WindowOrWorkerGlobalScope::setTimeout.1");
 
   if (!IsAllowed(script_state, context, false, g_empty_string)) {
     // https://linear.app/replay/issue/RUN-885
-    recordreplay::Assert("WindowOrWorkerGlobalScope::setTimeout #1.1");
+    recordreplay::Assert("WindowOrWorkerGlobalScope::setTimeout.1.1");
     return 0;
   }
   auto* action = MakeGarbageCollected<ScheduledAction>(script_state, context,
@@ -240,18 +240,18 @@ int DOMTimer::setTimeout(ScriptState* script_state,
   }
 
   // https://linear.app/replay/issue/RUN-885
-  recordreplay::Assert("WindowOrWorkerGlobalScope::setTimeout #2");
+  recordreplay::Assert("WindowOrWorkerGlobalScope::setTimeout.2");
 
   if (!IsAllowed(script_state, context, true, handler)) {
     // https://linear.app/replay/issue/RUN-885
-    recordreplay::Assert("WindowOrWorkerGlobalScope::setTimeout #2.1");
+    recordreplay::Assert("WindowOrWorkerGlobalScope::setTimeout.2.1");
     return 0;
   }
   // Don't allow setting timeouts to run empty functions.  Was historically a
   // performance issue.
   if (handler.empty()) {
     // https://linear.app/replay/issue/RUN-885
-    recordreplay::Assert("WindowOrWorkerGlobalScope::setTimeout #2.2");
+    recordreplay::Assert("WindowOrWorkerGlobalScope::setTimeout.2.2");
     return 0;
   }
   auto* action =

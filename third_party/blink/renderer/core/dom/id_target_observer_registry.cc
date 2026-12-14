@@ -73,14 +73,16 @@ void IdTargetObserverRegistry::NotifyObserversInternal(const AtomicString& id) {
   HeapVector<Member<IdTargetObserver>> copy(*notifying_observers_in_set_);
   for (const auto& observer : copy) {
     recordreplay::Assert(
-        "[RUN-2313] IdTargetObserverRegistry::NotifyObserversInternal %d %d",
-        notifying_observers_in_set_->Contains(observer), observer->RecordReplayId());
+        "IdTargetObserverRegistry::NotifyObserversInternal.A %d %d",
+        notifying_observers_in_set_->Contains(observer),
+        observer->RecordReplayId());
   }
 
   for (const auto& observer : copy) {
     recordreplay::Assert(
-        "[RUN-2313] IdTargetObserverRegistry::NotifyObserversInternal %d %d",
-        notifying_observers_in_set_->Contains(observer), observer->RecordReplayId());
+        "IdTargetObserverRegistry::NotifyObserversInternal.B %d %d",
+        notifying_observers_in_set_->Contains(observer),
+        observer->RecordReplayId());
     if (notifying_observers_in_set_->Contains(observer))
       observer->IdTargetChanged();
   }

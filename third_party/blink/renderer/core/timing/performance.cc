@@ -1360,7 +1360,7 @@ DOMHighResTimeStamp Performance::MonotonicTimeToDOMHighResTimeStamp(
 }
 
 DOMHighResTimeStamp Performance::now() const {
-  recordreplay::Assert("[RUN-2860-2933] Performance::now");
+  recordreplay::Assert("Performance::now");
   return MonotonicTimeToDOMHighResTimeStamp(base::TimeTicks::Now());
 }
 

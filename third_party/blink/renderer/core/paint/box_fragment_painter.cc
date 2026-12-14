@@ -647,7 +647,7 @@ void BoxFragmentPainter::PaintFragment(const PhysicalBoxFragment& fragment,
   // fragment-id equivalent), so the fragment-id arg was dropped from this
   // diagnostic; only the node RecordReplayId remains.
   recordreplay::Assert(
-      "[RUN-1975-2008] NgBoxFragmentPainter::PaintFragment A %d",
+      "NgBoxFragmentPainter::PaintFragment.A %d",
       fragment.GetNode() ? fragment.GetNode()->RecordReplayId() : -1);
   if (fragment.CanTraverse()) {
     BoxFragmentPainter(fragment).Paint(paint_info);
@@ -1882,8 +1882,9 @@ void BoxFragmentPainter::PaintInlineItems(const PaintInfo& paint_info,
     const FragmentItem* item = cursor->CurrentItem();
     DCHECK(item);
     recordreplay::Assert(
-        "[RUN-1975-2008] NGBoxFragmentPainter::PaintInlineItems A %llu %d %d",
-        (uint64_t)item->FragmentId(), (int)item->Type(), item->GetNode() ? item->GetNode()->RecordReplayId() : -1);
+        "NGBoxFragmentPainter::PaintInlineItems.A %llu %d %d",
+        (uint64_t)item->FragmentId(), (int)item->Type(),
+        item->GetNode() ? item->GetNode()->RecordReplayId() : -1);
     CHECK(!item->IsLayoutObjectDestroyedOrMoved());
     switch (item->Type()) {
       case FragmentItem::kText:
@@ -1911,8 +1912,7 @@ void BoxFragmentPainter::PaintInlineItems(const PaintInfo& paint_info,
         NOTREACHED();
     }
   }
-  recordreplay::Assert(
-      "[RUN-1975-2008] NGBoxFragmentPainter::PaintInlineItems C");
+  recordreplay::Assert("NGBoxFragmentPainter::PaintInlineItems.C");
 }
 
 // Paint a line box. This function records hit test data of the line box in

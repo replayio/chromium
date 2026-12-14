@@ -540,7 +540,7 @@ std::string ResourceBundle::LoadLocaleResources(const std::string& pref_locale,
   }
 
   auto data_pack = std::make_unique<DataPack>(k100Percent);
-  recordreplay::Assert("LoadLocaleResources loading app_locale=%s path=%s",
+  recordreplay::Assert("LoadLocaleResources.loading app_locale=%s path=%s",
                        app_locale.c_str(),
                        locale_file_path.AsUTF8Unsafe().c_str());
   if (auto result = data_pack->LoadFromPathWithError(locale_file_path);
@@ -1079,17 +1079,19 @@ void ResourceBundle::InitSharedInstance(Delegate* delegate) {
       }
     }
     recordreplay::Assert(
-        "InitSharedInstance supported_scale_factors raw size=%zu data[0]=%d "
+        "InitSharedInstance.supported_scale_factors.raw size=%zu data[0]=%d "
         "data[1]=%d k200PercentLoop=%d",
         supported_scale_factors.size(),
-        supported_scale_factors.size() > 0 ? static_cast<int>(UNSAFE_TODO(data[0]))
-                                            : -1,
-        supported_scale_factors.size() > 1 ? static_cast<int>(UNSAFE_TODO(data[1]))
-                                            : -1,
+        supported_scale_factors.size() > 0
+            ? static_cast<int>(UNSAFE_TODO(data[0]))
+            : -1,
+        supported_scale_factors.size() > 1
+            ? static_cast<int>(UNSAFE_TODO(data[1]))
+            : -1,
         has_k200);
   }
   recordreplay::Assert(
-      "InitSharedInstance supported_scale_factors combined size=%zu [0]=%d "
+      "InitSharedInstance.supported_scale_factors.combined size=%zu [0]=%d "
       "[1]=%d k200Percent=%d",
       supported_scale_factors.size(),
       supported_scale_factors.size() > 0
@@ -1100,7 +1102,7 @@ void ResourceBundle::InitSharedInstance(Delegate* delegate) {
           : -1,
       std::ranges::contains(supported_scale_factors, k200Percent));
   recordreplay::Assert(
-      "InitSharedInstance supported_scale_factors elems size=%zu [0]=%d [1]=%d",
+      "InitSharedInstance.supported_scale_factors.elems size=%zu [0]=%d [1]=%d",
       supported_scale_factors.size(),
       supported_scale_factors.size() > 0
           ? static_cast<int>(supported_scale_factors[0])
@@ -1109,7 +1111,7 @@ void ResourceBundle::InitSharedInstance(Delegate* delegate) {
           ? static_cast<int>(supported_scale_factors[1])
           : -1);
   recordreplay::Assert(
-      "InitSharedInstance supported_scale_factors size=%zu k200Percent=%d",
+      "InitSharedInstance.supported_scale_factors size=%zu k200Percent=%d",
       supported_scale_factors.size(),
       std::ranges::contains(supported_scale_factors, k200Percent));
   ui::SetSupportedResourceScaleFactors(supported_scale_factors);
@@ -1136,14 +1138,14 @@ void ResourceBundle::LoadChromeResources() {
   // Always load the 1x data pack first as the 2x data pack contains both 1x and
   // 2x images. The 1x data pack only has 1x images, thus passes in an accurate
   // scale factor to gfx::ImageSkia::AddRepresentation.
-  recordreplay::Assert("LoadChromeResources k100Percent=%d",
+  recordreplay::Assert("LoadChromeResources.k100Percent %d",
                        IsScaleFactorSupported(k100Percent));
   if (IsScaleFactorSupported(k100Percent)) {
     AddDataPackFromPath(GetResourcesPakFilePath("chrome_100_percent.pak"),
                         k100Percent);
   }
 
-  recordreplay::Assert("LoadChromeResources k200Percent=%d",
+  recordreplay::Assert("LoadChromeResources.k200Percent %d",
                        IsScaleFactorSupported(k200Percent));
   if (IsScaleFactorSupported(k200Percent)) {
     AddOptionalDataPackFromPath(

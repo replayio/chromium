@@ -174,8 +174,8 @@ bool ClientDiscardableSharedMemoryManager::DiscardableMemoryImpl::Lock() {
   DCHECK(!is_locked());
 
   recordreplay::Assert(
-    "[RUN-3056-3057] ClientDiscardableSharedMemoryManager::DiscardableMemoryImpl::Lock %d",
-    span_ ? recordreplay::PointerId(span_->shared_memory()) : -1);
+      "ClientDiscardableSharedMemoryManager::DiscardableMemoryImpl::Lock %d",
+      span_ ? recordreplay::PointerId(span_->shared_memory()) : -1);
   if (span_ && manager_->LockSpan(span_.get()))
     last_locked_ = base::TimeTicks();
 
@@ -200,16 +200,14 @@ ClientDiscardableSharedMemoryManager::DiscardableMemoryImpl::Purge(
   DCHECK(span_);
 
   recordreplay::Assert(
-    "[TT-1252-1255] ClientDiscardableSharedMemoryManager::DiscardableMemoryImpl::Purge %d %d %d %d",
-    span_ ? span_->RecordReplayId() : -1,
-    is_locked(),
-    last_locked_ > min_ticks,
-    span_ ? 
-      (span_->shared_memory() ? 
-        recordreplay::PointerId(span_->shared_memory()) :
-        -1
-      )
-     : -2);
+      "ClientDiscardableSharedMemoryManager::DiscardableMemoryImpl::Purge %d "
+      "%d %d %d",
+      span_ ? span_->RecordReplayId() : -1, is_locked(),
+      last_locked_ > min_ticks,
+      span_ ? (span_->shared_memory()
+                   ? recordreplay::PointerId(span_->shared_memory())
+                   : -1)
+            : -2);
 
   if (is_locked())
     return nullptr;
@@ -386,8 +384,7 @@ ClientDiscardableSharedMemoryManager::AllocateLockedDiscardableMemory(
         heap_->SearchFreeLists(pages, slack);
 
     recordreplay::Assert(
-        "[RUN-3056-3057] "
-        "ClientDiscardableSharedMemoryManager::AllocateLockedDiscardableMemory "
+        "ClientDiscardableSharedMemoryManager::AllocateLockedDiscardableMemory."
         "A %d %zu %zu",
         free_span ? recordreplay::PointerId(free_span->shared_memory()) : -1,
         pages, slack);
@@ -570,8 +567,8 @@ void ClientDiscardableSharedMemoryManager::PurgeUnlockedMemory(
     auto now = base::TimeTicks::Now();
 
     recordreplay::Assert(
-      "[RUN-3056-3057] ClientDiscardableSharedMemoryManager::PurgeUnlockedMemory A %zu",
-      allocated_memory_.size());
+        "ClientDiscardableSharedMemoryManager::PurgeUnlockedMemory.A %zu",
+        allocated_memory_.size());
     // Iterate this way in order to avoid invalidating the iterator while
     // removing elements from |allocated_memory_| as we iterate over it.
     for (auto it = allocated_memory_.begin(); it != allocated_memory_.end();
@@ -592,9 +589,9 @@ void ClientDiscardableSharedMemoryManager::PurgeUnlockedMemory(
       }
     }
   }
-  
+
   recordreplay::Assert(
-    "[RUN-3056-3057] ClientDiscardableSharedMemoryManager::PurgeUnlockedMemory B");
+      "ClientDiscardableSharedMemoryManager::PurgeUnlockedMemory.B");
 
   ReleaseFreeMemory();
 }
@@ -775,8 +772,8 @@ void ClientDiscardableSharedMemoryManager::MemoryUsageChanged(
     size_t new_bytes_total,
     size_t new_bytes_free) const {
   recordreplay::Assert(
-    "[RUN-3056-3057] ClientDiscardableSharedMemoryManager::MemoryUsageChanged %zu",
-    new_bytes_total);
+      "ClientDiscardableSharedMemoryManager::MemoryUsageChanged %zu",
+      new_bytes_total);
   static crash_reporter::CrashKeyString<24> discardable_memory_allocated(
       "discardable-memory-allocated");
   discardable_memory_allocated.Set(base::NumberToString(new_bytes_total));

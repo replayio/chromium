@@ -457,7 +457,7 @@ class PLATFORM_EXPORT ResourceRequestHead {
   const String& GetDevToolsId() const { return devtools_id_; }
   void SetDevToolsId(const String devtools_id) {
     devtools_id_ = devtools_id;
-    recordreplay::Assert("[RUN-1725-1903] ResourceRequest::SetDevToolsId %s",
+    recordreplay::Assert("ResourceRequest::SetDevToolsId %s",
                          devtools_id.Ascii().c_str());
   }
 
@@ -513,8 +513,7 @@ class PLATFORM_EXPORT ResourceRequestHead {
 
   void SetInspectorId(uint64_t inspector_id) {
     inspector_id_ = inspector_id;
-    recordreplay::Assert("[RUN-1725-1923] ResourceRequest::SetInspectorId %llu",
-                         inspector_id);
+    recordreplay::Assert("ResourceRequest::SetInspectorId %llu", inspector_id);
   }
   uint64_t InspectorId() const { return inspector_id_; }
 

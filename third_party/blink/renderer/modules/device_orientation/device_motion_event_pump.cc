@@ -135,8 +135,8 @@ DeviceMotionData* DeviceMotionEventPump::GetDataFromSharedMemory() {
   bool has_accelerometer_reading =
       accelerometer_->GetReading(&accelerometer_reading);
   recordreplay::Assert(
-      "DeviceMotionEventPump::GetDataFromSharedMemory accelerometer %d "
-      "ts_zero %d",
+      "DeviceMotionEventPump::GetDataFromSharedMemory.accelerometer %d "
+      "ts_zero=%d",
       has_accelerometer_reading,
       has_accelerometer_reading && accelerometer_reading.timestamp() == 0.0);
   if (has_accelerometer_reading) {
@@ -156,8 +156,8 @@ DeviceMotionData* DeviceMotionEventPump::GetDataFromSharedMemory() {
       linear_acceleration_sensor_->GetReading(
           &linear_acceleration_sensor_reading);
   recordreplay::Assert(
-      "DeviceMotionEventPump::GetDataFromSharedMemory linear_acceleration %d "
-      "ts_zero %d",
+      "DeviceMotionEventPump::GetDataFromSharedMemory.linear_acceleration %d "
+      "ts_zero=%d",
       has_linear_acceleration_reading,
       has_linear_acceleration_reading &&
           linear_acceleration_sensor_reading.timestamp() == 0.0);
@@ -176,7 +176,7 @@ DeviceMotionData* DeviceMotionEventPump::GetDataFromSharedMemory() {
   device::SensorReading gyroscope_reading;
   bool has_gyroscope_reading = gyroscope_->GetReading(&gyroscope_reading);
   recordreplay::Assert(
-      "DeviceMotionEventPump::GetDataFromSharedMemory gyroscope %d ts_zero %d",
+      "DeviceMotionEventPump::GetDataFromSharedMemory.gyroscope %d ts_zero=%d",
       has_gyroscope_reading,
       has_gyroscope_reading && gyroscope_reading.timestamp() == 0.0);
   if (has_gyroscope_reading) {
