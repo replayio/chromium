@@ -15,10 +15,6 @@
 #include "testing/gtest/include/gtest/gtest.h"
 #include "third_party/khronos/GLES2/gl2.h"
 
-#if BUILDFLAG(IS_OZONE)
-#include "ui/ozone/public/ozone_platform.h"
-#endif
-
 namespace {
 
 using recordreplay::WebGLReplayOperation;
@@ -29,14 +25,10 @@ class WebGLReplayServiceTest : public testing::Test {
  protected:
   void SetUp() override {
 #if BUILDFLAG(IS_OZONE)
-    // The standalone test has no renderer startup to initialize Ozone.
-    static const bool initialized = [] {
-      base::CommandLine::ForCurrentProcess()->AppendSwitchASCII(
-          "ozone-platform", "headless");
-      ui::OzonePlatform::InitializeForGPU(ui::OzonePlatform::InitParams());
-      return true;
-    }();
-    ASSERT_TRUE(initialized);
+    // Leave Ozone uninitialized, as it is in a recorded renderer. The service
+    // must initialize its own GPU-side platform before using the GL factory.
+    base::CommandLine::ForCurrentProcess()->AppendSwitchASCII(
+        "ozone-platform", "headless");
 #endif
   }
 

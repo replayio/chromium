@@ -19,6 +19,7 @@
 #include "base/record_replay.h"
 #include "base/synchronization/lock.h"
 #include "base/time/time.h"
+#include "build/build_config.h"
 #include "gpu/command_buffer/common/buffer.h"
 #include "gpu/command_buffer/common/cmd_buffer_common.h"
 #include "gpu/command_buffer/common/context_creation_attribs.h"
@@ -38,6 +39,10 @@
 #include "ui/gl/gl_share_group.h"
 #include "ui/gl/gl_surface.h"
 #include "ui/gl/init/gl_factory.h"
+
+#if BUILDFLAG(IS_OZONE)
+#include "ui/ozone/public/ozone_platform.h"
+#endif
 
 namespace {
 
@@ -297,6 +302,12 @@ class Service {
 
  private:
   bool InitializeGL() {
+#if BUILDFLAG(IS_OZONE)
+    // Renderer startup does not initialize the GPU-side Ozone platform.
+    // The GL factory dereferences it even for offscreen SwiftShader contexts.
+    // ReplayWebGL holds the service lock and passes through events here.
+    ui::OzonePlatform::InitializeForGPU(ui::OzonePlatform::InitParams());
+#endif
     const gl::GLImplementationParts implementation(
         gl::ANGLEImplementation::kSwiftShader);
     if (gl::GetGLImplementation() == gl::kGLImplementationNone &&
