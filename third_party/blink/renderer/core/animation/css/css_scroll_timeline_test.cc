@@ -28,7 +28,7 @@ class CSSScrollTimelineTest : public PageTestBase {
     return GetDocument().GetDocumentAnimations();
   }
 
-  const HeapHashSet<WeakMember<PostLayoutSnapshotClient>>&
+  const RecordReplayWeakSet<PostLayoutSnapshotClient>&
   GetPostLayoutSnapshotClientsForTesting() {
     return GetFrame().GetPostLayoutSnapshotClientsForTesting();
   }

@@ -86,6 +86,7 @@
 #include "third_party/blink/renderer/core/frame/widget_creation_observer.h"
 #include "third_party/blink/renderer/core/loader/back_forward_cache_loader_helper_impl.h"
 #include "third_party/blink/renderer/core/loader/frame_loader.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_weak_set.h"
 #include "third_party/blink/renderer/platform/graphics/touch_action.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_map.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_set.h"
@@ -951,7 +952,7 @@ class CORE_EXPORT LocalFrame final
 
   void ClearPostLayoutSnapshotClients();
 
-  const HeapHashSet<WeakMember<PostLayoutSnapshotClient>>&
+  const RecordReplayWeakSet<PostLayoutSnapshotClient>&
   GetPostLayoutSnapshotClientsForTesting() {
     return post_layout_snapshot_clients_;
   }
@@ -1228,8 +1229,9 @@ class CORE_EXPORT LocalFrame final
 
   // PostLayoutSnapshotClients owned by elements in this frame. The clients must
   // be registered at the actual elements as the references here are weak.
-  HeapHashSet<WeakMember<PostLayoutSnapshotClient>>
-      post_layout_snapshot_clients_;
+  // Updating the clients interacts with the recording, so while recording or
+  // replaying, loops over them use RecordReplayLive() or CopyClients().
+  RecordReplayWeakSet<PostLayoutSnapshotClient> post_layout_snapshot_clients_;
 
   bool is_window_controls_overlay_visible_ = false;
   // |layout_zoom_factor_| is asynchronously set sometimes (most prominently
