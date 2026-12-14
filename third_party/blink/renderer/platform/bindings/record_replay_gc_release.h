@@ -67,10 +67,12 @@ class PLATFORM_EXPORT RecordReplayGCRelease final
   // Like Track(), for something which isn't on Blink's heap, and so is neither
   // kept alive when replaying nor collected by the GC. Whatever destroys it
   // calls OnCollected() instead.
-  static int TrackWithoutKeepAlive(v8::Isolate* isolate,
-                                   base::OnceClosure release) {
+  static int TrackWithoutKeepAlive(
+      v8::Isolate* isolate,
+      base::OnceClosure release,
+      const char* label = __builtin_FUNCTION()) {
     return TrackClosures(isolate, base::OnceClosure(), std::move(release),
-                         base::OnceClosure());
+                         base::OnceClosure(), label);
   }
 
   // A release with state of its own instead of callbacks, for an owner which
@@ -96,7 +98,8 @@ class PLATFORM_EXPORT RecordReplayGCRelease final
 
   // Like Track(), for a Release.
   static int TrackRelease(v8::Isolate* isolate,
-                          std::unique_ptr<Release> release);
+                          std::unique_ptr<Release> release,
+                          const char* label);
 
   // Like Track(), for a release which also removes the object from a weak
   // collection when replaying: `unlink` runs before the poll runs any release,
@@ -181,13 +184,14 @@ class PLATFORM_EXPORT RecordReplayGCRelease final
       keep_alive = blink::BindOnce([](T*) {}, WrapPersistent(object));
     }
     return TrackClosures(isolate, std::move(unlink), std::move(release),
-                         std::move(keep_alive));
+                         std::move(keep_alive), GetStringWithTypeName<T>());
   }
 
   static int TrackClosures(v8::Isolate* isolate,
                            base::OnceClosure unlink,
                            base::OnceClosure release,
-                           base::OnceClosure keep_alive);
+                           base::OnceClosure keep_alive,
+                           const char* label);
 
   const raw_ptr<v8::Isolate> isolate_;
 };
