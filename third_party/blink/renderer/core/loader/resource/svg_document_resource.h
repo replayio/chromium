@@ -36,6 +36,11 @@ class SVGDocumentResource final : public TextResource {
 
   SVGResourceDocumentContent* GetContent() const { return content_.Get(); }
 
+  // Hashes the resource in SVGDocumentResourceTracker's set while recording or
+  // replaying (see BaseMemberHashTraits), as that set's order is the order in
+  // which documents are disposed of.
+  int RecordReplayId() const { return record_replay_id_; }
+
   void Trace(Visitor*) const override;
 
  private:
@@ -44,6 +49,7 @@ class SVGDocumentResource final : public TextResource {
   bool UpdateContent();
 
   Member<SVGResourceDocumentContent> content_;
+  const int record_replay_id_;
 };
 
 template <>

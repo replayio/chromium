@@ -25,6 +25,7 @@
 
 #include "third_party/blink/renderer/core/loader/resource/svg_document_resource.h"
 #include "third_party/blink/renderer/core/svg/svg_resource_document_content.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/loader/fetch/memory_cache.h"
 
 namespace blink {
@@ -81,9 +82,40 @@ void SVGDocumentResourceTracker::ProcessCustomWeakness(
   if (all_resources_are_observed) {
     return;
   }
+  // A task posted from inside a GC doesn't replay.
+  if (RecordReplayGCRelease::OnCollected(record_replay_release_id_)) {
+    dispose_task_pending_ = true;
+    return;
+  }
+  PostDisposeTask();
+}
+
+void SVGDocumentResourceTracker::PostDisposeTask() {
   dispose_task_pending_ = dispose_task_runner_->PostTask(
       FROM_HERE, BindOnce(&SVGDocumentResourceTracker::DisposeUnobserved,
                           WrapWeakPersistent(this)));
+}
+
+// Posts the dispose task at the GC poll after the recording's GC found
+// unobserved resources, and tracks the next one.
+void SVGDocumentResourceTracker::RecordReplayTrackDispose() {
+  if (!recordreplay::IsRecordingOrReplaying()) {
+    return;
+  }
+  record_replay_release_id_ = RecordReplayGCRelease::TrackWithoutKeepAlive(
+      v8::Isolate::TryGetCurrent(),
+      BindOnce(
+          [](SVGDocumentResourceTracker* tracker) {
+            // A GC disposes of the tracker when its scheduler dies, which the
+            // replay keeps alive for longer.
+            tracker = RecordReplayGCRelease::RecordedAliveIfKept(
+                tracker && !tracker->is_disposed_ ? tracker : nullptr);
+            if (tracker) {
+              tracker->PostDisposeTask();
+              tracker->RecordReplayTrackDispose();
+            }
+          },
+          WrapWeakPersistent(this)));
 }
 
 void SVGDocumentResourceTracker::Trace(Visitor* visitor) const {
@@ -96,6 +128,9 @@ void SVGDocumentResourceTracker::Trace(Visitor* visitor) const {
 void SVGDocumentResourceTracker::AddResource(SVGDocumentResource* resource) {
   CHECK(!is_disposed_);
   tracked_resources_.insert(resource);
+  if (!record_replay_release_id_) {
+    RecordReplayTrackDispose();
+  }
 }
 
 bool SVGDocumentResourceTracker::HasContentForTesting(

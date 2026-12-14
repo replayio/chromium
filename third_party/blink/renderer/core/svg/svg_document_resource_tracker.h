@@ -56,11 +56,14 @@ class CORE_EXPORT SVGDocumentResourceTracker final
  private:
   void DisposeUnobserved();
   void ProcessCustomWeakness(const LivenessBroker&);
+  void PostDisposeTask();
+  void RecordReplayTrackDispose();
 
   HeapHashSet<Member<SVGDocumentResource>> tracked_resources_;
   scoped_refptr<base::SingleThreadTaskRunner> dispose_task_runner_;
   bool dispose_task_pending_ = false;
   bool is_disposed_ = false;
+  int record_replay_release_id_ = 0;
   String cache_identifier_;
 };
 
