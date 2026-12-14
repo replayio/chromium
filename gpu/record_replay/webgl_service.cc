@@ -210,7 +210,7 @@ class SharedImages {
   bool Materialize(const gpu::Mailbox& mailbox, Image& image) {
     if (!factory_->IsSupported(image.info.usage, image.info.format,
                               image.info.size, false, gfx::EMPTY_BUFFER,
-                              GrContextType::kGL, image.pixels)) {
+                              gpu::GrContextType::kGL, image.pixels)) {
       return false;
     }
     auto backing = factory_->CreateSharedImage(mailbox, image.info, false,
