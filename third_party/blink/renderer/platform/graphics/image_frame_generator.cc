@@ -90,8 +90,9 @@ ImageFrameGenerator::ImageFrameGenerator(const SkISize& full_size,
       aux_image_(aux_image),
       is_multi_frame_(is_multi_frame),
       supported_sizes_(std::move(supported_sizes)),
-      generator_lock_(recordreplay::OrderedLockName(
-          "ImageFrameGenerator.generator_lock_")) {
+      generator_lock_(recordreplay::AreEventsDisallowed()
+                          ? nullptr
+                          : "ImageFrameGenerator.generator_lock_") {
 #if DCHECK_IS_ON()
   // Verify that sizes are in an increasing order, since
   // GetSupportedDecodeSize() depends on it.

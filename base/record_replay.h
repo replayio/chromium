@@ -220,12 +220,6 @@ void EndDisallowEvents();
 // divergent.
 bool AreEventsDisallowed(const char* why = nullptr);
 
-// The name to give a base::Lock made now, for it to be ordered: none while
-// events are disallowed, as what's made then isn't part of the recording.
-inline const char* OrderedLockName(const char* name) {
-  return AreEventsDisallowed() ? nullptr : name;
-}
-
 void EnterReplayCode();
 void ExitReplayCode();
 
