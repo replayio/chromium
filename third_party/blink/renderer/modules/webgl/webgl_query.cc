@@ -26,7 +26,7 @@ WebGLQuery::WebGLQuery(WebGLContextObjectSupport* ctx)
 
   GLuint query;
   ctx->ContextGL()->GenQueriesEXT(1, &query);
-  SetObject(query);
+  SetObject(query, ObjectType::kQuery);
 }
 
 WebGLQuery::~WebGLQuery() = default;

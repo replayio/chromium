@@ -33,7 +33,7 @@ namespace blink {
 WebGLShader::WebGLShader(WebGLContextObjectSupport* ctx, GLenum type)
     : WebGLObject(ctx), type_(type), source_("") {
   if (!ctx->IsLost()) {
-    SetObject(ctx->ContextGL()->CreateShader(type));
+    SetObject(ctx->ContextGL()->CreateShader(type), ObjectType::kShader);
   }
 }
 

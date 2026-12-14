@@ -22,7 +22,7 @@ WebGLSync::WebGLSync(WebGLContextObjectSupport* ctx,
 
   task_runner_ = ctx->GetContextTaskRunner();
 
-  SetObject(object);
+  SetObject(object, ObjectType::kQuery);
   ScheduleAllowCacheUpdate();
 }
 

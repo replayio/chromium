@@ -40,7 +40,7 @@ WebGLRenderbuffer::WebGLRenderbuffer(WebGLContextObjectSupport* ctx)
   if (!ctx->IsLost()) {
     GLuint rbo;
     ctx->ContextGL()->GenRenderbuffers(1, &rbo);
-    SetObject(rbo);
+    SetObject(rbo, ObjectType::kRenderbuffer);
   }
 }
 

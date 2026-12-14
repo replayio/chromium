@@ -26,7 +26,7 @@ WebGLTimerQueryEXT::WebGLTimerQueryEXT(WebGLContextObjectSupport* ctx)
 
   GLuint query = 0;
   ctx->ContextGL()->GenQueriesEXT(1, &query);
-  SetObject(query);
+  SetObject(query, ObjectType::kQuery);
 }
 
 WebGLTimerQueryEXT::~WebGLTimerQueryEXT() = default;

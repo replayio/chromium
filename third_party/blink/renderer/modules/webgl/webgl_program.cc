@@ -41,7 +41,7 @@ WebGLProgram::WebGLProgram(WebGLContextObjectSupport* ctx)
       required_transform_feedback_buffer_count_(0),
       required_transform_feedback_buffer_count_after_next_link_(0) {
   if (!ctx->IsLost()) {
-    SetObject(ctx->ContextGL()->CreateProgram());
+    SetObject(ctx->ContextGL()->CreateProgram(), ObjectType::kProgram);
   }
 }
 

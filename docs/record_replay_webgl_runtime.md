@@ -4,8 +4,9 @@ The earlier document incorrectly required a new backend loader, dispatch ABI,
 service thread, mapping-lease API, and checkpoint reconstruction journal. Those
 requirements followed from choosing a separately loaded native module; they
 were not established backend deficiencies. That architecture has been removed.
-The tested backend changes are the existing `__xstat64` binding fix and loading
-the optional packaged target-library list through the existing binary loader.
+The backend changes are the `__xstat64` binding, loading the optional packaged
+target-library list through the existing binary loader, undefined weak-symbol
+resolution for those libraries, and honoring Linux dynamic TLS offsets.
 
 Research below uses backend commit
 `24a35f5f9c9edc7e40c6197d1da7e66a16720549`, Chromium's current checkout, and the
@@ -87,17 +88,53 @@ passes it to ANGLE. ANGLE bypasses the system Vulkan loader, layer discovery,
 and working-directory/environment changes. SwiftShader uses default
 configuration without reading a host INI file. No user opt-in is needed.
 
-The package-loading path was tested with an isolated linker against recording
-`f1b3c562-4edf-470e-aa97-0ed960b28a89`: it passes the previous missing
-`vkGetInstanceProcAddr` failure. The subsequent filesystem calls motivated
-bypassing the system loader instead of adding filesystem bindings. Validation
-of the complete dependency changes requires a new browser build and replay.
+## Failures reproduced and fixed
+
+The package-loading path passes the previous missing `vkGetInstanceProcAddr`
+failure. ANGLE's subsequent filesystem calls motivated bypassing the system
+loader instead of adding filesystem bindings.
+
+Recording `ba01d8cc-030f-4446-8249-21678f8dd515` exposed two linker defects after
+the software Vulkan path began executing:
+
+- SwiftShader's undefined weak TLS initializer for
+  `rr::Variable::unmaterializedVariables` was bound to a fatal stub. Linux
+  normally resolves this optional reference to null. Packaged replay-only
+  libraries now use actual definitions or null for undefined weak references;
+  the executable retains its recorded missing-symbol behavior.
+- `BuildTLVAddressStub` ignored the offset in a Linux `tls_index` descriptor.
+  SwiftShader wrote its Reactor state through a general-dynamic descriptor
+  whose offset is 24, then read it through a local-dynamic access at base + 24.
+  Returning only the base wrote a different slot and caused a null dereference
+  in `rr::Variable::Variable`. The stub now adds the descriptor's offset.
+
+Backend build #5745 (`118854381c68`) passed. Replaying the same recording with
+that linker passed both failures and reached checkpoint 34 / progress
+177259240 before a renderer command-progress mismatch.
+
+Chromium build #7182 (`75ce74c9dc10`) also passed and produced recording
+`41707e32-132f-4c79-9699-b2b1d66c7a2a` on the GPU-less debug host, using the
+normal separate GPU process. It includes recording of the 12-byte `ReadPixels`
+control result, not the pixel payload. Replay reaches checkpoint 60 of 88,
+then fails before consuming that result. A gdb run stopped at the progress
+check: the requested get offset is 6089, while both the IPC reply and cached
+state report 6092. Command-allocation assertions in build #7184 identified the
+cause: Oilpan pre-finalization emitted `DeleteBuffersImmediate` during
+`Heap::HandleGCRequest`, with recording events disabled. Collection timing
+differs in replay, so the next ordinary command found a three-entry ring
+offset difference. WebGL objects now use `RecordReplayGCRelease`: collection
+queues a captured GL handle for deletion at the existing deterministic poll,
+explicit deletion untracks it, and the callback checks the recorded context
+liveness and generation before deleting. This is not an end-to-end replay pass.
 
 ## What remains unverified
 
-Shared-image/mailbox reconstruction, cross-context resource ordering,
-shader-location translation, and output-bucket size compatibility remain
-unverified. Blink no longer blocks WebGL during recording. The command-buffer
+Replay currently reports nonexistent shared-image mailboxes and incomplete
+framebuffers. The service's context-local `SharedImageManager` has no mirrored
+renderer shared-image creation path; this is a concrete remaining integration
+gap, not a requirement for a new backend rendering API. Cross-context resource
+ordering, shader-location translation, and output-bucket size compatibility
+also remain unverified. Blink no longer blocks WebGL during recording. The command-buffer
 proxy selects the software service for recorded/replayed WebGL contexts, and
 GPU-raster prerequisites are enabled by default. No WebGL environment opt-in
 is required:
@@ -109,7 +146,7 @@ is required:
 This is an experimental path. Full replay and checkpoint restoration remain
 required before claiming working software replay.
 
-Validation still requires an actual build and replay tests, including checkpoint
+Validation still requires a successful end-to-end replay, including checkpoint
 restore with live textures/programs/JIT code and worker-thread WebGL contexts.
 The current checkout lacks configured output, generated build headers, and the
 ANGLE/SwiftShader source trees. Research used the exact pinned source files;

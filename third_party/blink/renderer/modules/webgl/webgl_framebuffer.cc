@@ -217,7 +217,7 @@ WebGLFramebuffer::WebGLFramebuffer(WebGLContextObjectSupport* ctx, bool opaque)
   if (!ctx->IsLost()) {
     GLuint fbo;
     ctx->ContextGL()->GenFramebuffers(1, &fbo);
-    SetObject(fbo);
+    SetObject(fbo, ObjectType::kFramebuffer);
   }
 }
 
