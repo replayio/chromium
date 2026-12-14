@@ -10,16 +10,38 @@
 #include "base/memory/raw_ptr.h"
 #include "base/memory/ref_counted.h"
 #include "base/record_replay.h"
+#include "base/synchronization/lock.h"
+#include "base/thread_annotations.h"
 #include "third_party/blink/renderer/platform/bindings/v8_per_isolate_data.h"
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
 #include "third_party/blink/renderer/platform/heap/persistent.h"
 #include "third_party/blink/renderer/platform/heap/prefinalizer.h"
 #include "third_party/blink/renderer/platform/platform_export.h"
 #include "third_party/blink/renderer/platform/wtf/functional.h"
+#include "third_party/blink/renderer/platform/wtf/thread_safe_ref_counted.h"
 #include "v8/include/replayio.h"
 #include "v8/include/v8-isolate.h"
 
 namespace blink {
+
+// A worker can pass a reference to another thread. Its last holder can
+// report collection there until the worker disconnects at isolate teardown.
+class PLATFORM_EXPORT RecordReplayWorkerGCNotifier final
+    : public ThreadSafeRefCounted<RecordReplayWorkerGCNotifier> {
+ public:
+  void OnCollected(int id);
+
+ private:
+  friend class RecordReplayGCRelease;
+  explicit RecordReplayWorkerGCNotifier(v8::Isolate* isolate)
+      : isolate_(isolate) {}
+  void Disconnect();
+
+  // Disconnect waits for any in-flight notification before V8 clears
+  // the releases. Only the recording sends notifications.
+  base::Lock lock_;
+  raw_ptr<v8::Isolate> isolate_ GUARDED_BY(lock_);
+};
 
 // Runs what the GC does when it collects an object at a point which replays,
 // when recording or replaying.
@@ -72,6 +94,11 @@ class PLATFORM_EXPORT RecordReplayGCRelease final
     return TrackClosures(isolate, base::OnceClosure(), std::move(release),
                          base::OnceClosure());
   }
+
+  // For a successful TrackWithoutKeepAlive() on a worker while recording.
+  // The notifier is shared by the worker's cross-thread objects.
+  static scoped_refptr<RecordReplayWorkerGCNotifier> GetWorkerNotifier(
+      v8::Isolate* isolate);
 
   // A release with state of its own instead of callbacks, for an owner which
   // tracks many objects. When replaying it keeps its object alive itself, until
@@ -190,6 +217,7 @@ class PLATFORM_EXPORT RecordReplayGCRelease final
                            base::OnceClosure keep_alive);
 
   const raw_ptr<v8::Isolate> isolate_;
+  scoped_refptr<RecordReplayWorkerGCNotifier> worker_notifier_;
 };
 
 // Tracks an object whose class has no pre-finalizer or weak callback to call

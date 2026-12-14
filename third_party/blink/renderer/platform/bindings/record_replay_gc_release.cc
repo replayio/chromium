@@ -154,7 +154,37 @@ bool RecordReplayGCRelease::InGC() {
       ThreadState::Current()->heap_handle());
 }
 
+// static
+scoped_refptr<RecordReplayWorkerGCNotifier>
+RecordReplayGCRelease::GetWorkerNotifier(v8::Isolate* isolate) {
+  auto* data = static_cast<RecordReplayGCRelease*>(
+      V8PerIsolateData::From(isolate)->GetUserData(kKey));
+  CHECK(data);
+  if (!data->worker_notifier_) {
+    data->worker_notifier_ =
+        base::AdoptRef(new RecordReplayWorkerGCNotifier(isolate));
+  }
+  return data->worker_notifier_;
+}
+
+void RecordReplayWorkerGCNotifier::OnCollected(int id) {
+  base::AutoLock locker(lock_);
+  if (isolate_) {
+    v8::replayio::NoteReplayGCReleaseCollected(isolate_, id);
+  }
+}
+
+void RecordReplayWorkerGCNotifier::Disconnect() {
+  base::AutoLock locker(lock_);
+  isolate_ = nullptr;
+}
+
 void RecordReplayGCRelease::WillBeDestroyed() {
+  if (worker_notifier_) {
+    // A contended lock can read the clock only on the recording side.
+    recordreplay::AutoPassThroughEvents pass_through;
+    worker_notifier_->Disconnect();
+  }
   v8::replayio::ClearReplayGCReleases(isolate_);
 }
 
