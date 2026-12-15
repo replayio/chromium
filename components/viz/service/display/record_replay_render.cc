@@ -411,6 +411,16 @@ void FinishSubmittedCompositorFrame() {
   SubmittedFrameRefs().filters.clear();
 }
 
+bool ResourceHasBottomLeftOrigin(viz::ResourceId resource_id) {
+  CHECK(gCurrentResources);
+  for (const auto& resource : *gCurrentResources) {
+    if (resource.id == resource_id) {
+      return resource.GetOrigin() == kBottomLeft_GrSurfaceOrigin;
+    }
+  }
+  return false;
+}
+
 bool PopulateSkBitmapWithResource(SkBitmap* sk_bitmap, viz::ResourceId resource_id) {
   CHECK(gCurrentResources);
 

@@ -61,6 +61,10 @@ void FinishSubmittedCompositorFrame();
 // The pixels are those of the software shared image the resource carries.
 bool PopulateSkBitmapWithResource(SkBitmap* sk_bitmap, viz::ResourceId resource_id);
 
+// The origin of a texture in the submitted frame, when there is no display
+// resource provider. Pixel mappings retain the shared image's row order.
+bool ResourceHasBottomLeftOrigin(viz::ResourceId resource_id);
+
 // Called on the compositor thread when painting to the software output device has finished.
 void OnPaintFinished(const SkPixmap& pixmap);
 

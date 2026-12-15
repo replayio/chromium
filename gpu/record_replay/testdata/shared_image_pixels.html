@@ -83,6 +83,22 @@ function test(kind) {
         checkPixel(gl, [0, 0, 255, 255], 'resized framebuffer');
       }
     }
+    // Asymmetric output catches a compositor-origin error that uniform colors
+    // cannot: all four displayed canvases must be red on top and blue below.
+    for (const {gl, canvas} of contexts) {
+      gl.enable(gl.SCISSOR_TEST);
+      gl.scissor(0, 8, canvas.width, 8);
+      gl.clearColor(1, 0, 0, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.disable(gl.SCISSOR_TEST);
+      const pixel = new Uint8Array(4);
+      for (const [y, expected] of [[2, [0, 0, 255, 255]], [13, [255, 0, 0, 255]]]) {
+        gl.readPixels(8, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+        if (expected.some((v, i) => Math.abs(v - pixel[i]) > 1)) {
+          throw new Error(`WebGL row ${y}: got ${pixel}, expected ${expected}`);
+        }
+      }
+    }
     // Exercise the WebGL-to-software-canvas presentation/readback path too.
     for (const {canvas} of contexts) {
       const copy = document.body.appendChild(document.createElement('canvas'));
@@ -90,12 +106,14 @@ function test(kind) {
       copy.height = canvas.height;
       const ctx = copy.getContext('2d');
       ctx.drawImage(canvas, 0, 0);
-      const pixel = ctx.getImageData(8, 8, 1, 1).data;
-      if (pixel[0] !== 0 || pixel[1] !== 0 || pixel[2] !== 255 || pixel[3] !== 255) {
-        throw new Error(`2D canvas copy: got ${pixel}, expected blue`);
+      for (const [y, expected] of [[2, [255, 0, 0, 255]], [13, [0, 0, 255, 255]]]) {
+        const pixel = ctx.getImageData(8, y, 1, 1).data;
+        if (expected.some((v, i) => Math.abs(v - pixel[i]) > 1)) {
+          throw new Error(`2D row ${y}: got ${pixel}, expected ${expected}`);
+        }
       }
     }
-    document.getElementById('status').textContent = 'PASS: WebGL 1 and 2 pixels';
+    document.getElementById('status').textContent = 'PASS: WebGL 1 and 2 pixels — red TOP, blue BOTTOM';
     console.log('WEBGL_PIXEL_TEST_PASS');
   } catch (error) {
     document.getElementById('status').textContent = `FAIL: ${error.message}`;
