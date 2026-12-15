@@ -30,6 +30,7 @@
 #include "base/metrics/histogram_functions.h"
 #include "base/metrics/histogram_macros.h"
 #include "base/numerics/safe_conversions.h"
+#include "base/record_replay.h"
 #include "media/base/audio_glitch_info.h"
 #include "third_party/blink/public/platform/platform.h"
 #include "third_party/blink/renderer/bindings/core/v8/script_promise_resolver.h"
@@ -765,6 +766,10 @@ void OfflineAudioContext::DetachPendingResolvers() {
   DCHECK(IsMainThread());
 
   {
+    // The collector runs this prefinalizer, where the lock can't be ordered.
+    // A context is only collected once nothing renders it, so no other thread
+    // wants the lock then, and it is taken passed through.
+    recordreplay::AutoPassThroughEventsIfDisallowed pass_through;
     base::AutoLock locker(suspend_frames_lock_);
     scheduled_suspend_frames_.clear();
   }
