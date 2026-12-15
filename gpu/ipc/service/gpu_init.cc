@@ -12,6 +12,7 @@
 #include "base/android/android_info.h"
 #include "base/base_paths.h"
 #include "base/command_line.h"
+#include "base/record_replay_gpu_raster.h"
 #include "base/debug/dump_without_crashing.h"
 #include "base/feature_list.h"
 #include "base/files/file_path.h"
@@ -1346,7 +1347,11 @@ void GpuInitLegacy::SaveHardwareGpuInfoAndGpuFeatureInfo() {
 }
 
 void GpuInitLegacy::AdjustInfoToSwiftShader() {
-  gpu_feature_info_ = ComputeGpuFeatureInfoForSoftwareGL();
+  // [RecordReplay] A run that records renderers with GPU raster on a host
+  // without a GPU composites on SwiftShader, as Chromium's own tests can.
+  if (!recordreplay::GpuRasterRequested()) {
+    gpu_feature_info_ = ComputeGpuFeatureInfoForSoftwareGL();
+  }
   CollectContextGraphicsInfo(&gpu_info_);
 }
 

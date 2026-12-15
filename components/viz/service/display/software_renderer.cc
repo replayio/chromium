@@ -38,6 +38,7 @@
 #include "components/viz/service/display/output_surface.h"
 #include "components/viz/service/display/output_surface_frame.h"
 #include "components/viz/service/display/renderer_utils.h"
+#include "components/viz/service/display/record_replay_render.h"
 #include "components/viz/service/display/software_output_device.h"
 #include "skia/ext/image_operations.h"
 #include "skia/ext/legacy_display_globals.h"
@@ -550,12 +551,12 @@ void SoftwareRenderer::DrawTextureQuad(const TextureDrawQuad* quad) {
   SkRect sk_uv_rect = gfx::RectFToSkRect(visible_uv_rect);
   SkRect quad_rect = gfx::RectToSkRect(quad->visible_rect);
 
-  // [RecordReplay] A recorded process draws its frames with no resource
-  // provider.
-  const bool y_flipped =
-      resource_provider() &&
-      resource_provider()->GetOrigin(quad->resource_id) ==
-          kBottomLeft_GrSurfaceOrigin;
+  // [RecordReplay] Without a resource provider, use the submitted frame's
+  // resource metadata. WebGL readback images still have bottom-left origin.
+  const bool y_flipped = resource_provider()
+      ? resource_provider()->GetOrigin(quad->resource_id) ==
+            kBottomLeft_GrSurfaceOrigin
+      : recordreplay::ResourceHasBottomLeftOrigin(quad->resource_id);
   if (y_flipped) {
     current_canvas_->translate(0, quad->rect.height());
     current_canvas_->scale(1, -1);

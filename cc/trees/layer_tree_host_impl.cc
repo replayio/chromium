@@ -75,6 +75,7 @@
 #include "cc/paint/display_item_list.h"
 #include "cc/paint/paint_worklet_job.h"
 #include "cc/paint/paint_worklet_layer_painter.h"
+#include "cc/paint/record_replay_gpu_pixels.h"
 #include "cc/raster/gpu_raster_buffer_provider.h"
 #include "cc/raster/one_copy_raster_buffer_provider.h"
 #include "cc/raster/raster_buffer_provider.h"
@@ -5549,6 +5550,16 @@ void LayerTreeHostImpl::CreateUIResource(UIResourceId uid,
   // it, to free the memory allocated in this method above.
   gpu::SyncToken sync_token = client_shared_image->creation_sync_token();
 
+  // [RecordReplay] A replay has no GPU process holding the uploaded pixels.
+  if (layer_tree_frame_sink_->context_provider() &&
+      bitmap.GetFormat() == UIResourceBitmap::RGBA8) {
+    RecordReplayNoteGpuPixels(
+        client_shared_image->mailbox(),
+        SkPixmap(SkImageInfo::MakeN32Premul(gfx::SizeToSkISize(source_size)),
+                 bitmap.GetPixels().data(), bitmap.row_bytes()),
+        upload_size);
+  }
+
   viz::TransferableResource transferable = viz::TransferableResource::Make(
       client_shared_image, viz::TransferableResource::ResourceSource::kUI,
       sync_token);
@@ -5613,6 +5624,7 @@ void LayerTreeHostImpl::DeleteUIResource(UIResourceId uid) {
 void LayerTreeHostImpl::DeleteUIResourceBacking(
     UIResourceData data,
     const gpu::SyncToken& sync_token) {
+  RecordReplayForgetGpuPixels(data.shared_image->mailbox());
   data.shared_image->UpdateDestructionSyncToken(sync_token);
 }
 

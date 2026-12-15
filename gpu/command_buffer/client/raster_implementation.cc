@@ -21,6 +21,7 @@
 #include "base/atomic_sequence_num.h"
 #include "base/atomicops.h"
 #include "base/bits.h"
+#include "base/record_replay.h"
 #include "base/check.h"
 #include "base/compiler_specific.h"
 #include "base/feature_list.h"
@@ -803,7 +804,10 @@ GLenum RasterImplementation::GetGLError() {
   *result = GL_NO_ERROR;
   helper_->GetError(GetResultShmId(), result.offset());
   WaitForCmd();
-  GLenum error = *result;
+  // [RecordReplay] Results the GPU process writes to shared memory are
+  // recorded, as a replay has no GPU process.
+  GLenum error = recordreplay::RecordReplayValueIfAllowed(
+      "RasterImplementation::GetGLError", *result);
   if (error == GL_NO_ERROR) {
     error = GetClientSideGLError();
   } else {
@@ -1437,6 +1441,25 @@ void RasterImplementation::EndRasterCHROMIUM() {
   skottie_serialization_history_.RequestInactiveAnimationsPurge();
 }
 
+// [RecordReplay] The GPU process writes a readback's result and pixels to
+// memory shared with this process, and a replay has no GPU process: what was
+// read is recorded, pixels too when the readback succeeded, so a page reading
+// a canvas back gets the same values when replaying.
+static bool RecordReplayReadbackResult(
+    const cmds::ReadbackARGBImagePixelsINTERNALImmediate::Result* result,
+    base::span<uint8_t> shared_memory,
+    size_t pixels_offset,
+    size_t pixels_size) {
+  bool success = recordreplay::RecordReplayValueIfAllowed(
+      "RasterImplementation readback result", !!*result);
+  if (success && recordreplay::IsRecordingOrReplaying()) {
+    base::span<uint8_t> pixels = shared_memory.subspan(pixels_offset, pixels_size);
+    recordreplay::RecordReplayBytes("RasterImplementation readback pixels",
+                                    pixels.data(), pixels.size());
+  }
+  return success;
+}
+
 bool RasterImplementation::ReadbackImagePixelsINTERNAL(
     const gpu::Mailbox& source_mailbox,
     const gfx::Size& source_size,
@@ -1556,7 +1579,9 @@ bool RasterImplementation::ReadbackImagePixelsINTERNAL(
   } else {
     WaitForCmd();
 
-    if (!*readback_result) {
+    if (!RecordReplayReadbackResult(readback_result,
+                                    scoped_shared_memory->as_byte_span(),
+                                    pixels_offset, shm_size)) {
       return false;
     }
     base::span<uint8_t> src =
@@ -1588,9 +1613,11 @@ void RasterImplementation::OnAsyncARGBReadbackDone(
     auto* result =
         static_cast<cmds::ReadbackARGBImagePixelsINTERNALImmediate::Result*>(
             request->shared_memory->address());
-    if (*result) {
-      size_t shm_row_bytes = request->shm_info.minRowBytes();
-      size_t shm_size = request->shm_info.computeByteSize(shm_row_bytes);
+    size_t shm_row_bytes = request->shm_info.minRowBytes();
+    size_t shm_size = request->shm_info.computeByteSize(shm_row_bytes);
+    if (RecordReplayReadbackResult(result,
+                                   request->shared_memory->as_byte_span(),
+                                   request->pixels_offset, shm_size)) {
       auto src = request->shared_memory->as_byte_span().subspan(
           request->pixels_offset, shm_size);
       RelaxedAtomicWriteMemcpyImageRowsSkippingPadding(

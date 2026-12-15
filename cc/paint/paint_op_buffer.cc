@@ -5,11 +5,14 @@
 #include "cc/paint/paint_op_buffer.h"
 
 #include <algorithm>
+#include <optional>
 #include <utility>
 
 #include "base/compiler_specific.h"
 #include "base/containers/span.h"
 #include "base/notreached.h"
+#include "base/record_replay.h"
+#include "base/record_replay_gpu_raster.h"
 #include "base/types/optional_util.h"
 #include "cc/paint/display_item_list.h"
 #include "cc/paint/paint_flags.h"
@@ -283,7 +286,13 @@ void PaintOpBuffer::Append(
 }
 
 PaintOpBuffer::~PaintOpBuffer() {
-  recordreplay::AutoDisallowEvents disallow("~PaintOpBuffer");
+  // [RecordReplay] With GPU raster, an op can hold the last reference to an
+  // accelerated canvas's snapshot, whose release talks to the GPU process
+  // through ordered locks, so its events have to be recorded.
+  std::optional<recordreplay::AutoDisallowEvents> disallow;
+  if (!recordreplay::IsRecordingOrReplayingWithGpuRaster()) {
+    disallow.emplace("~PaintOpBuffer");
+  }
   DestroyOps();
 }
 

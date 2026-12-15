@@ -101,8 +101,21 @@ class WebGLObject : public ScriptWrappable {
  protected:
   explicit WebGLObject(WebGLContextObjectSupport*);
 
+  enum class ObjectType {
+    kBuffer,
+    kTexture,
+    kRenderbuffer,
+    kFramebuffer,
+    kShader,
+    kProgram,
+    kQuery,
+    kSampler,
+    kTransformFeedback,
+    kVertexArray,
+  };
+
   // Must be called only once to set the GL object this JS wrapper wraps.
-  void SetObject(GLuint object);
+  void SetObject(GLuint object, ObjectType type);
   // Used to remove the handle when an unowned object becomes unavailable.
   void ResetUnownedObject();
   // DeleteObjectImpl is called exactly once to delete the OpenGL resource.
@@ -119,6 +132,14 @@ class WebGLObject : public ScriptWrappable {
   bool DestructionInProgress() const;
 
  private:
+  static void ReleaseAtGCPoll(WebGLObject* object,
+                              WebGLContextObjectSupport* context,
+                              GLuint handle,
+                              uint64_t generation,
+                              ObjectType type);
+  void UntrackGCRelease();
+
+  int gc_release_id_ = 0;
   Member<WebGLContextObjectSupport> context_;
 
   GLuint object_ = 0;

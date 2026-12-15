@@ -15,6 +15,7 @@
 
 #include "../../base/record_replay_driver.cc"
 #include "base/record_replay.h"
+#include "base/record_replay_gpu_raster.h"
 
 #if BUILDFLAG(IS_WIN)
 
@@ -311,7 +312,11 @@ static bool RecordReplayShouldRecord(int* pargc, const char*** pargv) {
 
   // Append required switches, see below.
   command_line->AppendSwitch("no-sandbox");
-  command_line->AppendSwitch("disable-gpu");
+  if (recordreplay::GpuRasterRequested()) {
+    command_line->AppendSwitch("enable-gpu-rasterization");
+  } else {
+    command_line->AppendSwitch("disable-gpu");
+  }
 
 #else // !BUILDFLAG(IS_WIN)
 
@@ -352,13 +357,23 @@ static bool RecordReplayShouldRecord(int* pargc, const char*** pargv) {
 
   // If there is no type, this is the main process. Add a couple command line
   // arguments which are required to record/replay.
-  const char** nargv = new const char*[*pargc + 4];
+  const char** nargv = new const char*[*pargc + 6];
   memcpy(nargv, *pargv, *pargc * sizeof(char*));
   *pargv = nargv;
 
   // Recording processes currently need the sandbox disabled in order to
   // write out recording IDs to the specified path name.
   (*pargv)[*pargc] = strdup("--no-sandbox");
+
+  // Keep normal hardware/backend selection when recording GPU work. Software
+  // GL is selected independently by the replay service, not by this launcher.
+  if (recordreplay::GpuRasterRequested()) {
+    int added = 1;
+    (*pargv)[*pargc + added++] = strdup("--enable-gpu-rasterization");
+    (*pargv)[*pargc + added] = nullptr;
+    *pargc += added;
+    return false;
+  }
 
   // Recording/replaying currently requires software rendering.
   (*pargv)[*pargc + 1] = strdup("--disable-gpu");

@@ -6,6 +6,7 @@
 
 #include "base/atomicops.h"
 #include "base/logging.h"
+#include "base/record_replay.h"
 #include "gpu/command_buffer/common/buffer.h"
 
 namespace gpu {
@@ -81,6 +82,13 @@ ClientDiscardableHandle& ClientDiscardableHandle::operator=(
     ClientDiscardableHandle&& other) = default;
 
 bool ClientDiscardableHandle::Lock() {
+  // [RecordReplay] The GPU process deletes the handle in memory it shares with
+  // this one, in its own time: whether the lock succeeded is recorded.
+  return recordreplay::RecordReplayValueIfAllowed("ClientDiscardableHandle::Lock",
+                                                  LockInternal());
+}
+
+bool ClientDiscardableHandle::LockInternal() {
   while (true) {
     base::subtle::Atomic32 current_value =
         base::subtle::NoBarrier_Load(AsAtomic());
@@ -102,7 +110,10 @@ bool ClientDiscardableHandle::Lock() {
 }
 
 bool ClientDiscardableHandle::CanBeReUsed() const {
-  return kHandleDeleted == base::subtle::Acquire_Load(AsAtomic());
+  // [RecordReplay] As in Lock().
+  return recordreplay::RecordReplayValueIfAllowed(
+      "ClientDiscardableHandle::CanBeReUsed",
+      kHandleDeleted == base::subtle::Acquire_Load(AsAtomic()));
 }
 
 ServiceDiscardableHandle::ServiceDiscardableHandle()

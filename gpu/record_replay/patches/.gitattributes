@@ -1,0 +1,2 @@
+# Unified diff context lines preserve upstream whitespace, including tabs.
+*.patch -whitespace

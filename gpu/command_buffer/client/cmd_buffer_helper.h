@@ -15,6 +15,7 @@
 #include "base/compiler_specific.h"
 #include "base/functional/function_ref.h"
 #include "base/memory/raw_ptr.h"
+#include "base/record_replay.h"
 #include "base/memory/scoped_refptr.h"
 #include "base/time/time.h"
 #include "base/trace_event/memory_dump_provider.h"
@@ -131,6 +132,9 @@ class GPU_COMMAND_BUFFER_CLIENT_EXPORT CommandBufferHelper {
   // Called prior to each command being issued. Waits for a certain amount of
   // space to be available. Returns address of space.
   void* GetSpace(int32_t entries) {
+    // Catch command-stream divergence where it starts, before a recorded GPU
+    // progress reply is compared against a different renderer ring offset.
+    recordreplay::Assert("CommandBufferHelper::GetSpace %d %d", entries, put_);
 #if defined(CMD_HELPER_PERIODIC_FLUSH_CHECK)
     // Allow this command buffer to be pre-empted by another if a "reasonable"
     // amount of work has been done. On highend machines, this reduces the

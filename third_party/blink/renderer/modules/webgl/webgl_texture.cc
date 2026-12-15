@@ -35,7 +35,7 @@ WebGLTexture::WebGLTexture(WebGLContextObjectSupport* ctx)
   if (!ctx->IsLost()) {
     GLuint texture;
     ctx->ContextGL()->GenTextures(1, &texture);
-    SetObject(texture);
+    SetObject(texture, ObjectType::kTexture);
   }
 }
 
@@ -43,7 +43,7 @@ WebGLTexture::WebGLTexture(WebGLContextObjectSupport* ctx,
                            GLuint texture,
                            GLenum target)
     : WebGLObject(ctx), target_(target) {
-  SetObject(texture);
+  SetObject(texture, ObjectType::kTexture);
 }
 
 WebGLTexture::~WebGLTexture() = default;

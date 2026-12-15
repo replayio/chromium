@@ -13,7 +13,7 @@ WebGLSampler::WebGLSampler(WebGLContextObjectSupport* ctx) : WebGLObject(ctx) {
   if (!ctx->IsLost()) {
     GLuint sampler;
     ctx->ContextGL()->GenSamplers(1, &sampler);
-    SetObject(sampler);
+    SetObject(sampler, ObjectType::kSampler);
   }
 }
 

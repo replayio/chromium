@@ -8,12 +8,17 @@
 #include <memory>
 #include <vector>
 
+#include "base/functional/function_ref.h"
 #include "base/memory/raw_ptr.h"
 #include "cc/paint/image_provider.h"
 #include "cc/paint/paint_export.h"
 #include "gpu/command_buffer/common/mailbox.h"
 
+class SkBitmap;
+
 namespace cc {
+
+class DisplayItemList;
 
 // Event-free raster (the "event-free-raster" feature). A recorded renderer
 // rasters its tiles in software on a raster worker, and the pixels only ever
@@ -37,6 +42,9 @@ namespace cc {
 // for all the notes that draw it, and keeps the copy until the first tile
 // raster after its last note was rastered, replaced or destroyed. Images inside
 // paint worklet records aren't prefetched, so neither mode draws them.
+//
+// GPU raster keeps the same notes in both modes. During replay, their pixels
+// are reconstructed in software instead of being read from the GPU process.
 CC_PAINT_EXPORT bool RecordReplayEventFreeRaster();
 
 // The decoded images and paint worklet records a raster asks for, taken from
@@ -89,9 +97,11 @@ class CC_PAINT_EXPORT RecordReplayRasterNote {
   // Destroyed with recorded events allowed.
   virtual ~RecordReplayRasterNote() = default;
   // Whether the tile's memory still lacks the note's pixels.
-  virtual bool NeedsRaster() const = 0;
+  virtual bool NeedsRaster() const;
   // Called with recorded events disallowed.
-  virtual void RasterInto(void* memory, size_t stride) = 0;
+  virtual void RasterInto(void* memory, size_t stride);
+  virtual bool RasterIntoBitmap(ImageProvider* images, SkBitmap* bitmap);
+  virtual const DisplayItemList* GpuDisplayItemList() const;
 };
 
 // Notes are keyed by the tile's shared image. Notes are destroyed with
@@ -108,6 +118,14 @@ CC_PAINT_EXPORT void RecordReplayForgetRasterNote(const gpu::Mailbox& mailbox);
 CC_PAINT_EXPORT void RecordReplayRasterNoteInto(const gpu::Mailbox& mailbox,
                                                 void* memory,
                                                 size_t stride);
+CC_PAINT_EXPORT bool RecordReplayRasterNoteIntoBitmap(
+    const gpu::Mailbox& mailbox,
+    ImageProvider* images,
+    SkBitmap* bitmap);
+// Visits display lists with the registry lock held. The visitor must not take
+// a lock used by rasterization.
+CC_PAINT_EXPORT void RecordReplayForEachGpuDisplayItemList(
+    base::FunctionRef<void(const DisplayItemList&)> visit);
 
 }  // namespace cc
 

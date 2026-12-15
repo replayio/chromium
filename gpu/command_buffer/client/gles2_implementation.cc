@@ -747,6 +747,7 @@ GLenum GLES2Implementation::GetGLError() {
     return GL_NO_ERROR;
   }
   GLenum error = *result;
+  RecordReplayResult("GLES2Implementation::GetGLError", &error, sizeof(error));
   if (error == GL_NO_ERROR) {
     error = GetClientSideGLError();
   } else {
@@ -4782,6 +4783,11 @@ void GLES2Implementation::ReadPixels(GLint xoffset,
     if (!WaitForCmd()) {
       break;
     }
+    // The status and dimensions control subsequent command submission and
+    // copying. Preserve these observations even if software GL reports a
+    // different result; the separate pixel payload is reconstructed in replay.
+    RecordReplayResult("GLES2Implementation::ReadPixels result", &*result,
+                       sizeof(*result));
     // If it was not marked as successful exit.
     if (!result->success) {
       break;

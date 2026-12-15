@@ -103,6 +103,9 @@ class GPU_COMMAND_BUFFER_COMMON_EXPORT ClientDiscardableHandle
 
   // Returns true if this handle is backed by valid shared memory.
   bool IsValid() const { return shm_id() > 0; }
+
+ private:
+  bool LockInternal();
 };
 
 // ServiceDiscardableHandle can wrap an existing handle (via the constructor),

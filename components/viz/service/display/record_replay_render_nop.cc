@@ -32,6 +32,10 @@ bool PopulateSkBitmapWithResource(SkBitmap* sk_bitmap, viz::ResourceId resource_
   return false;
 }
 
+bool ResourceHasBottomLeftOrigin(viz::ResourceId resource_id) {
+  return false;
+}
+
 void FinishSubmittedCompositorFrame() {}
 
 void OnPaintFinished(const SkPixmap& pixmap) {}

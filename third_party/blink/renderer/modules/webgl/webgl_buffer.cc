@@ -35,7 +35,7 @@ WebGLBuffer::WebGLBuffer(WebGLContextObjectSupport* ctx)
   if (!ctx->IsLost()) {
     GLuint buffer;
     ctx->ContextGL()->GenBuffers(1, &buffer);
-    SetObject(buffer);
+    SetObject(buffer, ObjectType::kBuffer);
   }
 }
 

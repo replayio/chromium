@@ -24,6 +24,7 @@
 #include "base/memory/unsafe_shared_memory_region.h"
 #include "base/memory/weak_ptr.h"
 #include "base/observer_list.h"
+#include "base/record_replay_gpu_raster.h"
 #include "base/sequence_checker.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/task/single_thread_task_runner.h"
@@ -46,6 +47,10 @@
 #include "ui/gl/gpu_preference.h"
 
 class GURL;
+
+namespace recordreplay {
+enum class WebGLReplayOperation : uint32_t;
+}
 
 namespace base {
 class HistogramBase;
@@ -219,6 +224,8 @@ class GPU_IPC_CLIENT_EXPORT CommandBufferProxyImpl
   // has an error.
   void TryUpdateStateDontReportError()
       EXCLUSIVE_LOCKS_REQUIRED(shared_state_lock_);
+  // Reads the state the GPU process shares into |last_state_|.
+  void ReadSharedState() EXCLUSIVE_LOCKS_REQUIRED(shared_state_lock_);
   // Sets the state, and calls OnGpuStateError() if the new state has an error.
   void SetStateFromMessageReply(const CommandBuffer::State& state)
       EXCLUSIVE_LOCKS_REQUIRED(shared_state_lock_);
@@ -261,7 +268,14 @@ class GPU_IPC_CLIENT_EXPORT CommandBufferProxyImpl
 
   // Lock to access shared state that may be used across multiple threads. This
   // includes state such as sync token release count, and the GpuControlClient.
-  base::Lock shared_state_lock_;
+  // [RecordReplay] With GPU raster, the compositor thread checks fences on
+  // the worker context while the raster worker holds this lock and takes the
+  // channel's ordered lock: unordered, a replay can take the two in the other
+  // order and hang, so it is ordered.
+  base::Lock shared_state_lock_{
+      recordreplay::GpuRasterRequested()
+          ? "CommandBufferProxyImpl.shared_state_lock"
+          : nullptr};
 
   // The last cached state received from the service.
   State last_state_ GUARDED_BY(shared_state_lock_);
@@ -288,6 +302,14 @@ class GPU_IPC_CLIENT_EXPORT CommandBufferProxyImpl
   uint32_t last_flush_id_ = 0;
   int32_t last_put_offset_ = -1;
   bool has_buffer_ = false;
+
+  // Set identically in recording and replay. Software state is created only
+  // during replay and lives in normal replay-managed memory.
+  bool replay_webgl_ = false;
+  void ReplayWebGLOperation(recordreplay::WebGLReplayOperation operation,
+                           int32_t argument = 0,
+                           void* memory = nullptr,
+                           uint32_t memory_size = 0);
 
   scoped_refptr<base::SequencedTaskRunner> default_task_runner_;
   mojo::SharedAssociatedRemote<mojom::CommandBuffer> command_buffer_;

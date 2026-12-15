@@ -28,6 +28,7 @@
 #include "base/trace_event/trace_event.h"
 #include "build/build_config.h"
 #include "cc/base/math_util.h"
+#include "cc/paint/record_replay_gpu_pixels.h"
 #include "cc/paint/skia_paint_canvas.h"
 #include "components/viz/client/client_resource_provider.h"
 #include "components/viz/common/features.h"
@@ -47,6 +48,7 @@
 #include "media/base/video_util.h"
 #include "media/base/wait_and_replace_sync_token_client.h"
 #include "media/gfx/paint_canvas_video_renderer.h"
+#include "media/gfx/record_replay_video_pixels.h"
 #include "media/gfx/resource_sync_token_client.h"
 #include "third_party/khronos/GLES2/gl2.h"
 #include "third_party/khronos/GLES2/gl2ext.h"
@@ -429,6 +431,7 @@ class VideoResourceUpdater::FrameResource {
 
   ~FrameResource() {
     DCHECK(shared_image_);
+    cc::RecordReplayForgetGpuPixels(shared_image_->mailbox());
     shared_image_->UpdateDestructionSyncToken(sync_token_);
   }
 
@@ -998,6 +1001,8 @@ bool VideoResourceUpdater::WriteRGBPixelsToTexture(
       hardware_resource->shared_image()->alpha_type(),
       hardware_resource->shared_image()->color_space().ToSkColorSpace());
   SkPixmap pixmap(info, source_pixels, bytes_per_row);
+  cc::RecordReplayNoteGpuPixels(hardware_resource->shared_image()->mailbox(),
+                                pixmap, hardware_resource->size());
   ri->WritePixels(
       hardware_resource->shared_image()->mailbox(), /*dst_x_offset=*/0,
       /*dst_y_offset=*/0, hardware_resource->shared_image()->GetTextureTarget(),
@@ -1159,6 +1164,7 @@ bool VideoResourceUpdater::WriteYUVPixelsForAllPlanesToTexture(
       resource->shared_image()->BeginRasterAccess(ri, resource->sync_token(),
                                                   /*readonly=*/false);
 
+  RecordReplayNoteVideoPixels(resource->shared_image()->mailbox(), yuv_pixmap);
   ri->WritePixelsYUV(resource->shared_image()->mailbox(), yuv_pixmap);
 
   gpu::SyncToken ri_sync_token =

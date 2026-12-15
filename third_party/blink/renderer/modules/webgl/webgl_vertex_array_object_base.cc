@@ -33,7 +33,7 @@ WebGLVertexArrayObjectBase::WebGLVertexArrayObjectBase(
     default: {
       GLuint vao = 0;
       ctx->ContextGL()->GenVertexArraysOES(1, &vao);
-      SetObject(vao);
+      SetObject(vao, ObjectType::kVertexArray);
       break;
     }
   }

@@ -1,0 +1,180 @@
+--- a/src/System/SwiftConfig.hpp
++++ b/src/System/SwiftConfig.hpp
+@@ -21,6 +21,10 @@
+ #include <stdint.h>
+ 
+ namespace sw {
++
++// Enabled only by Chromium's replay software service before device creation.
++void enableReplayMode();
++bool isReplayMode();
+ 
+ struct Configuration
+ {
+--- a/src/System/SwiftConfig.cpp
++++ b/src/System/SwiftConfig.cpp
+@@ -85,8 +85,19 @@
+ 
+ namespace sw {
+ 
++namespace {
++bool replayMode = false;
++}
++
++void enableReplayMode() { replayMode = true; }
++bool isReplayMode() { return replayMode; }
++
+ Configuration readConfigurationFromFile()
+ {
++    if(isReplayMode())
++    {
++        return Configuration{};
++    }
+ 	Configurator ini("SwiftShader.ini");
+ 	Configuration config{};
+ 
+@@ -125,6 +136,10 @@
+ 
+ marl::Scheduler::Config getSchedulerConfiguration(const Configuration &config)
+ {
++    if(isReplayMode())
++    {
++        return marl::Scheduler::Config().setWorkerThreadCount(0);
++    }
+ 	uint32_t threadCount = (config.threadCount == 0) ? std::min<size_t>(marl::Thread::numLogicalCPUs(), 16)
+ 	                                                 : config.threadCount;
+ 	auto affinity = getAffinityFromMask(config.affinityMask);
+--- a/src/Vulkan/libVulkan.cpp
++++ b/src/Vulkan/libVulkan.cpp
+@@ -12,6 +12,7 @@
+ // See the License for the specific language governing permissions and
+ // limitations under the License.
+ 
++#include "System/SwiftConfig.hpp"
+ #include "VkBuffer.hpp"
+ #include "VkBufferView.hpp"
+ #include "VkCommandBuffer.hpp"
+@@ -759,6 +760,10 @@
+ 
+ VK_EXPORT VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vkGetInstanceProcAddr(VkInstance instance, const char *pName)
+ {
++    if(!instance && !strcmp(pName, "vkEnableReplayModeREPLAY"))
++    {
++        return reinterpret_cast<PFN_vkVoidFunction>(&sw::enableReplayMode);
++    }
+ 	TRACE("(VkInstance instance = %p, const char* pName = %p)", instance, pName);
+ 
+ 	return vk::GetInstanceProcAddr(vk::Cast(instance), pName);
+--- a/src/Vulkan/VkQueue.hpp
++++ b/src/Vulkan/VkQueue.hpp
+@@ -81,12 +81,14 @@
+ 	void taskLoop(marl::Scheduler *scheduler);
+ 	void garbageCollect();
+ 	void submitQueue(const Task &task);
++	void submitSynchronously(const Task &task);
+ 
+ 	Device *device;
+ 	std::unique_ptr<sw::Renderer> renderer;
+ 	sw::Chan<Task> pending;
+ 	sw::Chan<SubmitInfo *> toDelete;
+ 	std::thread queueThread;
++	marl::Scheduler *replayScheduler = nullptr;
+ 	// For VK_KHR_internally_synchronized_queues
+ 	std::unique_ptr<marl::mutex> internalMutex;
+ };
+--- a/src/Vulkan/VkQueue.cpp
++++ b/src/Vulkan/VkQueue.cpp
+@@ -24,6 +24,7 @@
+ #include "WSI/VkSwapchainKHR.hpp"
+ 
+ #include "marl/defer.h"
++#include "System/SwiftConfig.hpp"
+ #include "marl/scheduler.h"
+ #include "marl/thread.h"
+ #include "marl/trace.h"
+@@ -35,7 +36,14 @@
+ Queue::Queue(Device *device, marl::Scheduler *scheduler, VkDeviceQueueCreateFlags flags)
+     : device(device)
+ {
+-	queueThread = std::thread(&Queue::taskLoop, this, scheduler);
++    if(sw::isReplayMode())
++    {
++        replayScheduler = scheduler;
++    }
++    else
++    {
++        queueThread = std::thread(&Queue::taskLoop, this, scheduler);
++    }
+ 	if (((int)flags & VK_DEVICE_QUEUE_CREATE_INTERNALLY_SYNCHRONIZED_BIT_KHR) != 0)
+ 	{
+ 		internalMutex.reset(new marl::mutex);
+@@ -44,11 +52,13 @@
+ 
+ Queue::~Queue()
+ {
+-	Task task;
+-	task.type = Task::KILL_THREAD;
+-	pending.put(task);
+-
+-	queueThread.join();
++    if(queueThread.joinable())
++    {
++        Task task;
++        task.type = Task::KILL_THREAD;
++        pending.put(task);
++        queueThread.join();
++    }
+ 	ASSERT_MSG(pending.count() == 0, "queue has work after worker thread shutdown");
+ 
+ 	garbageCollect();
+@@ -67,7 +77,14 @@
+ 		task.events->add();
+ 	}
+ 
+-	pending.put(task);
++    if(replayScheduler)
++    {
++        submitSynchronously(task);
++    }
++    else
++    {
++        pending.put(task);
++    }
+ 
+ 	return VK_SUCCESS;
+ }
+@@ -139,6 +156,18 @@
+ 		renderer->synchronize();
+ 		task.events->done();
+ 	}
++}
++
++void Queue::submitSynchronously(const Task &task)
++{
++    auto *current = marl::Scheduler::get();
++    ASSERT(!current || current == replayScheduler);
++    if(!current) { replayScheduler->bind(); }
++    submitQueue(task);
++    // Drain even submissions without a fence before the caller can recycle
++    // transfer memory or release the scheduler binding.
++    if(renderer) { renderer->synchronize(); }
++    if(!current) { replayScheduler->unbind(); }
+ }
+ 
+ void Queue::taskLoop(marl::Scheduler *scheduler)
+@@ -174,7 +203,14 @@
+ 
+ 	Task task;
+ 	task.events = event;
+-	pending.put(task);
++    if(replayScheduler)
++    {
++        submitSynchronously(task);
++    }
++    else
++    {
++        pending.put(task);
++    }
+ 
+ 	event->wait();
+ 

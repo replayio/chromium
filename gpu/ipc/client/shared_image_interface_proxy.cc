@@ -7,11 +7,13 @@
 #include <bit>
 
 #include "base/logging.h"
+#include "base/numerics/safe_conversions.h"
 #include "base/record_replay.h"
 #include "build/build_config.h"
 #include "gpu/command_buffer/common/shared_image_usage.h"
 #include "gpu/ipc/client/gpu_channel_host.h"
 #include "gpu/ipc/common/command_buffer_id.h"
+#include "gpu/record_replay/webgl_service.h"
 #include "mojo/public/cpp/bindings/sync_call_restrictions.h"
 #include "ui/gfx/buffer_types.h"
 #include "ui/gfx/gpu_fence.h"
@@ -22,6 +24,18 @@
 
 namespace gpu {
 namespace {
+
+void ReplayCreateSharedImage(const Mailbox& mailbox,
+                             const SharedImageInfo& info,
+                             base::span<const uint8_t> pixels = {}) {
+  recordreplay::WebGLReplayRequest request;
+  request.operation = recordreplay::WebGLReplayOperation::kCreateSharedImage;
+  request.mailbox = &mailbox;
+  request.image_info = &info;
+  request.memory = const_cast<uint8_t*>(pixels.data());
+  request.memory_size = base::checked_cast<uint32_t>(pixels.size());
+  recordreplay::ReplayWebGL(request);
+}
 
 bool SafeIncrementAndAlign(size_t aligned_value,
                            size_t increment,
@@ -117,6 +131,7 @@ Mailbox SharedImageInterfaceProxy::CreateSharedImage(
         /*sync_token_fences=*/{}, ++next_release_id_);
   }
 
+  ReplayCreateSharedImage(mailbox, si_info);
   return mailbox;
 }
 
@@ -201,6 +216,7 @@ Mailbox SharedImageInterfaceProxy::CreateSharedImage(
               std::move(params))),
       /*sync_token_fences=*/{}, ++next_release_id_);
   AddMailbox(mailbox);
+  ReplayCreateSharedImage(mailbox, si_info, pixel_data);
   return mailbox;
 }
 
@@ -357,6 +373,10 @@ void SharedImageInterfaceProxy::DestroySharedImage(
 
       host_->DelayedEnsureFlush(last_flush_id_);
       mailbox_infos_.erase(it);
+      recordreplay::WebGLReplayRequest request;
+      request.operation = recordreplay::WebGLReplayOperation::kDestroySharedImage;
+      request.mailbox = &mailbox;
+      recordreplay::ReplayWebGL(request);
     } else if (!dependencies.empty()) {
       constexpr size_t kMaxSyncTokens = 4;
       // Avoid accumulating too many SyncTokens in case where client

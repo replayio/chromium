@@ -35,7 +35,7 @@ WebGLTransformFeedback::WebGLTransformFeedback(
     case TFType::kUser: {
       GLuint tf;
       ctx->ContextGL()->GenTransformFeedbacks(1, &tf);
-      SetObject(tf);
+      SetObject(tf, ObjectType::kTransformFeedback);
       break;
     }
   }

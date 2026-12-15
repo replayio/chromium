@@ -10,6 +10,8 @@
 #include <limits>
 #include <string>
 
+#include "base/record_replay.h"
+#include "base/record_replay_gpu_raster.h"
 #include "base/command_line.h"
 #include "base/containers/span.h"
 #include "base/debug/alias.h"
@@ -34,6 +36,7 @@
 #include "cc/base/histograms.h"
 #include "cc/base/switches.h"
 #include "cc/paint/paint_flags.h"
+#include "cc/paint/record_replay_image_capture.h"
 #include "cc/raster/tile_task.h"
 #include "cc/tiles/mipmap_util.h"
 #include "cc/tiles/raster_dark_mode_filter.h"
@@ -2197,6 +2200,21 @@ void GpuImageDecodeCache::UploadImageIfNecessary(const DrawImage& draw_image,
   if (!image_entry.IsValid())
     return;
 
+  // [RecordReplay] A replay has no GPU process to read the upload back from,
+  // so its draws take the pixels from here.
+  if (recordreplay::IsReplaying() &&
+      recordreplay::IsRecordingOrReplayingWithGpuRaster()) {
+    if (image_data->info.rgba.has_value()) {
+      RecordReplayCaptureUploadedImage(
+          draw_image.paint_image(),
+          image_data->decode.pixmaps(AuxImage::kDefault)[0]);
+    } else if (image_data->info.yuva.has_value()) {
+      RecordReplayCaptureUploadedYuvImage(
+          draw_image.paint_image(), image_data->info.yuva->yuvaInfo(),
+          image_data->decode.pixmaps(AuxImage::kDefault), decoded_color_space);
+    }
+  }
+
   scoped_refptr<ImageData> image_data_holder(image_data);
   bool uploaded = false;
   auto upload_image_entry_func = [&image_entry, &uploaded, this]() {
@@ -2375,6 +2393,10 @@ void GpuImageDecodeCache::DeleteImage(ImageData* image_data) {
   if (image_data->HasUploadedData()) {
     DCHECK(!image_data->upload.is_locked());
     ids_pending_deletion_.push_back(*image_data->upload.transfer_cache_id());
+    if (recordreplay::IsReplaying() &&
+        recordreplay::IsRecordingOrReplayingWithGpuRaster()) {
+      RecordReplayReleaseUploadedImage(image_data->paint_image_id);
+    }
   }
   image_data->upload.Reset();
 }
