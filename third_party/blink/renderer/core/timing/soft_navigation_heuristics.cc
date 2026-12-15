@@ -13,6 +13,7 @@
 #include "base/metrics/histogram_functions.h"
 #include "base/not_fatal_until.h"
 #include "base/numerics/safe_conversions.h"
+#include "base/record_replay.h"
 #include "build/build_config.h"
 #include "cc/layers/heads_up_display_layer.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_binding_for_core.h"
@@ -524,6 +525,15 @@ void SoftNavigationHeuristics::OnContentfulPaintImpl(T* record) const {
   }
   record->SetSoftNavigationContext(context);
   context->AddPaintedArea(record);
+  if (recordreplay::IsRecordingOrReplaying()) {
+    if (!record_replay_painted_nodes_) {
+      record_replay_painted_nodes_ =
+          MakeGarbageCollected<RecordReplayWeakMembers<Node>>();
+    }
+    if (!record_replay_painted_nodes_->Contains(node)) {
+      record_replay_painted_nodes_->Track(window_->GetIsolate(), node);
+    }
+  }
 }
 
 void SoftNavigationHeuristics::OnInputOrScroll() {
@@ -683,6 +693,7 @@ void SoftNavigationHeuristics::Trace(Visitor* visitor) const {
   visitor->Trace(interaction_effects_monitors_);
   visitor->Trace(interaction_id_to_context_);
   visitor->Trace(record_replay_contexts_);
+  visitor->Trace(record_replay_painted_nodes_);
 }
 
 void SoftNavigationHeuristics::RecordReplayDropReleasedContexts() const {
