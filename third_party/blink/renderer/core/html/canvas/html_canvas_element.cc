@@ -319,7 +319,7 @@ bool HTMLCanvasElement::PrepareTransferableResource(
 }
 
 void HTMLCanvasElement::Dispose() {
-  record_replay_layer_.OnCollected(this);
+  record_replay_compositing_.OnCollected(this);
   disposing_ = true;
   // It's possible that the placeholder frame has been disposed but its ID still
   // exists. Make sure that it gets unregistered here
@@ -967,34 +967,37 @@ void HTMLCanvasElement::ResetLayer() {
   }
 }
 
-HTMLCanvasElement::RecordReplayLayer::RecordReplayLayer() = default;
-HTMLCanvasElement::RecordReplayLayer::RecordReplayLayer(
-    RecordReplayLayer&&) = default;
-HTMLCanvasElement::RecordReplayLayer&
-HTMLCanvasElement::RecordReplayLayer::operator=(RecordReplayLayer&&) =
-    default;
+HTMLCanvasElement::RecordReplayCompositing::RecordReplayCompositing() = default;
+HTMLCanvasElement::RecordReplayCompositing::RecordReplayCompositing(
+    RecordReplayCompositing&&) = default;
+HTMLCanvasElement::RecordReplayCompositing&
+HTMLCanvasElement::RecordReplayCompositing::operator=(
+    RecordReplayCompositing&&) = default;
 
-HTMLCanvasElement::RecordReplayLayer::~RecordReplayLayer() {
+HTMLCanvasElement::RecordReplayCompositing::~RecordReplayCompositing() {
   if (layer) {
     layer->RemoveFromParent();
     layer->ClearClient();
   }
 }
 
-void HTMLCanvasElement::RecordReplayTrackLayerRelease(v8::Isolate* isolate) {
-  record_replay_layer_.Track(isolate, this);
+void HTMLCanvasElement::RecordReplayTrackCompositingRelease(
+    v8::Isolate* isolate) {
+  record_replay_compositing_.Track(isolate, this);
 }
 
 // static
-void HTMLCanvasElement::RecordReplayTakeLayer(
+void HTMLCanvasElement::RecordReplayTakeCompositing(
     HTMLCanvasElement* canvas,
-    RecordReplayLayer& taken) {
+    RecordReplayCompositing& taken) {
   if (canvas->cc_layer_) {
     // The canvas can be freed before the release runs, and the layer must not
     // call into it meanwhile.
     canvas->cc_layer_->RecordReplayDetachClient();
     taken.layer = std::move(canvas->cc_layer_);
   }
+  // The dispatcher has no client, so it can outlive the canvas.
+  taken.frame_dispatcher = std::move(canvas->frame_dispatcher_);
 }
 
 ElementImageDefaultSize* HTMLCanvasElement::getElementImageDefaultSize(
