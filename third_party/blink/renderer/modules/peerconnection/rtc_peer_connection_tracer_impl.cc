@@ -83,8 +83,12 @@ String SerializeSessionDescription(
 // so for now we force it to match.
 String RecordReplaySessionDescriptionValue(const String& value) {
   std::string result_utf8 = value.Utf8();
-  result_utf8.resize(recordreplay::RecordReplayValue("CreateSessionDescriptionRequest::OnSuccess value length", result_utf8.length()));
-  recordreplay::RecordReplayBytes("CreateSessionDescriptionRequest::OnSuccess value contents", &result_utf8[0], result_utf8.length());
+  result_utf8.resize(recordreplay::RecordReplayValue(
+      "CreateSessionDescriptionRequest::OnSuccess.value.length",
+      result_utf8.length()));
+  recordreplay::RecordReplayBytes(
+      "CreateSessionDescriptionRequest::OnSuccess.value.contents",
+      &result_utf8[0], result_utf8.length());
   return String::FromUtf8(result_utf8);
 }
 

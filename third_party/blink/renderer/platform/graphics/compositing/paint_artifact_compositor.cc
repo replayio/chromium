@@ -876,7 +876,8 @@ void PaintArtifactCompositor::Layerizer::LayerizeGroup(
       compositor_.UpdatePaintedScrollTranslationsBeforeLayerization(
           artifact_, chunk_cursor_);
 #if !BUILDFLAG(IS_WIN) // RUN-2115
-      recordreplay::Assert("[RUN-1470-1471] PaintArtifactCompositor::LayerizeGroup %d", chunk_cursor_->id);
+      recordreplay::Assert("PaintArtifactCompositor::LayerizeGroup %d",
+                           chunk_cursor_->id);
 #endif
       pending_layers_.emplace_back(
           artifact_, *chunk_cursor_, canvas_drawable_id,
@@ -1325,14 +1326,14 @@ void PaintArtifactCompositor::Update(
       CHECK(!effect.IsInDrawableCanvasSubtree());
     }
 
-    recordreplay::Assert("[RUN-1470-1471] PaintArtifactCompositor::Update %d",
+    recordreplay::Assert("PaintArtifactCompositor::Update.layer %d",
                          layer.subtree_property_changed());
 
     if (layer.subtree_property_changed())
       root_layer_->SetNeedsCommit();
   }
 
-  recordreplay::Assert("[RUN-657-1540] PaintArtifactCompositor::Update");
+  recordreplay::Assert("PaintArtifactCompositor::Update.Done");
 
   root_layer_->layer_tree_host()->RegisterSelection(layer_selection);
 

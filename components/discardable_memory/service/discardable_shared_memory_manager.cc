@@ -65,7 +65,8 @@ class MojoDiscardableSharedMemoryManagerImpl
       base::WeakPtr<::discardable_memory::DiscardableSharedMemoryManager>
           manager)
       : client_id_(client_id), manager_(manager) {
-    recordreplay::Assert("[RUN-3056-3057] MojoDiscardableSharedMemoryManagerImpl %d", client_id);
+    recordreplay::Assert("MojoDiscardableSharedMemoryManagerImpl %d",
+                         client_id);
   }
 
   MojoDiscardableSharedMemoryManagerImpl(

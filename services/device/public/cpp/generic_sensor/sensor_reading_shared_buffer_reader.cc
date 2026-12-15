@@ -70,14 +70,14 @@ bool SensorReadingSharedBufferReader::GetReading(
   // Consider the number of retries less than kMaxRetries as success.
   bool ok = retries < kMaxReadAttemptsCount;
   ok = recordreplay::RecordReplayValue(
-      "SensorReadingSharedBufferReader::GetReading ok", ok);
+      "SensorReadingSharedBufferReader::GetReading.ok", ok);
   if (ok) {
     recordreplay::RecordReplayBytes(
         "SensorReadingSharedBufferReader::GetReading", result,
         sizeof(*result));
   }
   recordreplay::Assert(
-      "SensorReadingSharedBufferReader::GetReading ok %d ts %f", ok,
+      "SensorReadingSharedBufferReader::GetReading ok=%d ts=%f", ok,
       ok ? result->timestamp() : -1.0);
   return ok;
 }

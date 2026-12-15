@@ -1308,8 +1308,7 @@ void MainThreadSchedulerImpl::PerformMicrotaskCheckpoint() {
         agent_group_scheduler));
     agent_group_scheduler->PerformMicrotaskCheckpoint();
   }
-  REPLAY_ASSERT(
-      "[RUN-2056] MainThreadSchedulerImpl::PerformMicrotaskCheckpoint Done");
+  REPLAY_ASSERT("MainThreadSchedulerImpl::PerformMicrotaskCheckpoint.Done");
 }
 
 // static
@@ -1519,8 +1518,7 @@ bool MainThreadSchedulerImpl::ShouldYieldForHighPriorityWork() {
   helper_.CheckOnValidThread();
 
   REPLAY_ASSERT_MAYBE_EVENTS_DISALLOWED(
-      "[RUN-1335-1336] MainThreadSchedulerImpl::ShouldYieldForHighPriorityWork "
-      "A %d",
+      "MainThreadSchedulerImpl::ShouldYieldForHighPriorityWork.A %d",
       helper_.IsShutdown());
 
   if (helper_.IsShutdown()) {
@@ -1528,8 +1526,7 @@ bool MainThreadSchedulerImpl::ShouldYieldForHighPriorityWork() {
   }
 
   REPLAY_ASSERT_MAYBE_EVENTS_DISALLOWED(
-      "[RUN-1335-1336] MainThreadSchedulerImpl::ShouldYieldForHighPriorityWork "
-      "B");
+      "MainThreadSchedulerImpl::ShouldYieldForHighPriorityWork.B");
 
   MaybeUpdatePolicy();
 
@@ -2239,8 +2236,7 @@ void MainThreadSchedulerImpl::DispatchRequestBeginMainFrameNotExpected(
     return;
   }
   REPLAY_ASSERT(
-      "[TT-1367-1371] "
-      "MainThreadSchedulerImpl::DispatchRequestBeginMainFrameNotExpected A %d "
+      "MainThreadSchedulerImpl::DispatchRequestBeginMainFrameNotExpected.A %d "
       "%u",
       recordreplay::PointerId(this), main_thread_only().page_schedulers.size());
 
@@ -2258,7 +2254,8 @@ void MainThreadSchedulerImpl::DispatchRequestBeginMainFrameNotExpected(
             recordreplay::CompareByPointerId());
   for (WidgetSchedulerImpl* widget_scheduler : widget_schedulers) {
     REPLAY_ASSERT(
-        "[TT-1367-1371] MainThreadSchedulerImpl::DispatchRequestBeginMainFrameNotExpected B %d",
+        "MainThreadSchedulerImpl::DispatchRequestBeginMainFrameNotExpected.B "
+        "%d",
         recordreplay::PointerId(widget_scheduler));
 
     widget_scheduler->RequestBeginMainFrameNotExpected(has_tasks);
@@ -2439,9 +2436,8 @@ void MainThreadSchedulerImpl::RemoveAgentGroupScheduler(
   DCHECK(main_thread_only().agent_group_schedulers);
   DCHECK(main_thread_only().agent_group_schedulers->Contains(
       agent_group_scheduler));
-  REPLAY_ASSERT(
-      "[RUN-2056-2316] MainThreadSchedulerImpl::RemoveAgentGroupScheduler %d",
-      agent_group_scheduler->RecordReplayId());
+  REPLAY_ASSERT("MainThreadSchedulerImpl::RemoveAgentGroupScheduler %d",
+                agent_group_scheduler->RecordReplayId());
   main_thread_only().agent_group_schedulers->erase(agent_group_scheduler);
 }
 
@@ -2572,9 +2568,8 @@ void MainThreadSchedulerImpl::AddAgentGroupScheduler(
   bool is_new_entry = main_thread_only()
                           .agent_group_schedulers->insert(agent_group_scheduler)
                           .is_new_entry;
-  REPLAY_ASSERT(
-      "[RUN-2056-2316] MainThreadSchedulerImpl::AddAgentGroupScheduler %d %d",
-      agent_group_scheduler->RecordReplayId(), is_new_entry);
+  REPLAY_ASSERT("MainThreadSchedulerImpl::AddAgentGroupScheduler %d %d",
+                agent_group_scheduler->RecordReplayId(), is_new_entry);
   DCHECK(is_new_entry);
 
   if (recordreplay::IsRecordingOrReplaying()) {

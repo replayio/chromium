@@ -487,10 +487,9 @@ void TaskQueueImpl::PostImmediateTaskImplOrdered(PostedTask task,
     any_thread_.immediate_incoming_queue.push_back(
         Task(std::move(task), sequence_number, sequence_number, queue_time));
 
-    REPLAY_ASSERT(
-        "[RUN-1126] TaskQueueImpl::PostImmediateTaskImpl 1 %d %d",
-        add_queue_time_to_tasks || delayed_fence_allowed_,
-        any_thread_.immediate_incoming_queue.back().RecordReplayId());
+    REPLAY_ASSERT("TaskQueueImpl::PostImmediateTaskImpl.1 %d %d",
+                  add_queue_time_to_tasks || delayed_fence_allowed_,
+                  any_thread_.immediate_incoming_queue.back().RecordReplayId());
 
     sequence_manager_->WillQueueTask(
         &any_thread_.immediate_incoming_queue.back());
@@ -686,7 +685,7 @@ void TaskQueueImpl::RecordReplayRunUnorderedTasks() {
 }
 
 void TaskQueueImpl::TakeImmediateIncomingQueueTasks(TaskDeque* queue, TaskDeque* record_replay_unordered_queue) {
-  recordreplay::Assert("[RUN-1916] TaskQueueImpl::TakeImmediateIncomingQueueTasks %zu",
+  recordreplay::Assert("TaskQueueImpl::TakeImmediateIncomingQueueTasks %zu",
                        queue->size());
 
   DCHECK(queue->empty());
@@ -726,7 +725,7 @@ void TaskQueueImpl::TakeImmediateIncomingQueueTasks(TaskDeque* queue, TaskDeque*
 }
 
 bool TaskQueueImpl::IsEmpty() const {
-  recordreplay::Assert("[RUN-2217-2269] TaskQueueImpl::IsEmpty %d %d %d",
+  recordreplay::Assert("TaskQueueImpl::IsEmpty %d %d %d",
                        main_thread_only().delayed_work_queue->Empty(),
                        main_thread_only().delayed_incoming_queue.empty(),
                        main_thread_only().immediate_work_queue->Empty());
@@ -838,8 +837,9 @@ void TaskQueueImpl::MoveReadyDelayedTasksToWorkQueue(
 
     // Leave the top task alone if it hasn't been canceled and it is not ready.
     const bool is_cancelled = task.task.IsCancelled();
-    recordreplay::Assert("[RUN-1916] TaskQueueImpl::MoveReadyDelayedTasksToWorkQueue #2 %d %d",
-                         is_cancelled, lazy_now->has_value());
+    recordreplay::Assert(
+        "TaskQueueImpl::MoveReadyDelayedTasksToWorkQueue.2 %d %d", is_cancelled,
+        lazy_now->has_value());
     if (!is_cancelled && task.earliest_delayed_run_time() > lazy_now->Now()) {
       break;
     }
@@ -1334,10 +1334,8 @@ void TaskQueueImpl::ReclaimMemory(TimeTicks now) {
     return;
   }
 
-  recordreplay::Assert(
-    "[RUN-2801-2978] TaskQueueImpl::ReclaimMemory %d %d",
-    1,
-    !!main_thread_only().delayed_work_queue);
+  recordreplay::Assert("TaskQueueImpl::ReclaimMemory %d %d", 1,
+                       !!main_thread_only().delayed_work_queue);
 
   main_thread_only().delayed_incoming_queue.SweepCancelledTasks(
       sequence_manager_);

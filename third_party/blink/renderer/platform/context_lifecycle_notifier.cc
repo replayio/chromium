@@ -48,7 +48,7 @@ void ContextLifecycleNotifier::NotifyContextDestroyed() {
 
   ScriptForbiddenScope forbid_script;
   RecordReplayForEachObserver(
-      "ContextLifecycleNotifier::NotifyContextDestroyed #1",
+      "ContextLifecycleNotifier::NotifyContextDestroyed",
       [](ContextLifecycleObserver* observer) {
         observer->NotifyContextDestroyed();
       });

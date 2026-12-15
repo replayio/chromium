@@ -174,14 +174,13 @@ void IntersectionObserverController::ComputeIntersections(
 
   auto compute_observer_intersections = [&](IntersectionObserver& observer,
                                             const auto& observations) {
-    REPLAY_ASSERT("[TT-1483-1527] IntersectionObserver::ComputeIntersections A %d %d %u",
-      !!observer.RootIsValid(),
-      !!observer.GetExecutionContext(),
-      (unsigned)observations.size());
-    REPLAY_ASSERT("[TT-1483-1527] IntersectionObserver::ComputeIntersections B %d %d",
-      flags.Has(IntersectionObservation::kPostLayoutDeliveryOnly),
-      observer.GetDeliveryBehavior() ==
-          IntersectionObserver::kDeliverDuringPostLayoutSteps);
+    REPLAY_ASSERT("IntersectionObserver::ComputeIntersections.A %d %d %u",
+                  !!observer.RootIsValid(), !!observer.GetExecutionContext(),
+                  (unsigned)observations.size());
+    REPLAY_ASSERT("IntersectionObserver::ComputeIntersections.B %d %d",
+                  flags.Has(IntersectionObservation::kPostLayoutDeliveryOnly),
+                  observer.GetDeliveryBehavior() ==
+                      IntersectionObserver::kDeliverDuringPostLayoutSteps);
     if (metrics_timer && observer.GetUkmMetricId()) {
       metrics_timer->StartInterval(observer.GetUkmMetricId().value());
     }
@@ -196,10 +195,10 @@ void IntersectionObserverController::ComputeIntersections(
     }
   };
 
-  REPLAY_ASSERT("[TT-1483-1499] IntersectionObserverController::ComputeIntersections %u %u %u",
-    static_cast<unsigned>(flags.ToEnumBitmask()),
-    tracked_explicit_root_observers_.size(),
-    tracked_implicit_root_observations_.size());
+  REPLAY_ASSERT("IntersectionObserverController::ComputeIntersections %u %u %u",
+                static_cast<unsigned>(flags.ToEnumBitmask()),
+                tracked_explicit_root_observers_.size(),
+                tracked_implicit_root_observations_.size());
 
   bool update_tracking = flags.Has(IntersectionObservation::kUpdateTracking);
   if (update_tracking) {

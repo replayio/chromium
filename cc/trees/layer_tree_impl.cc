@@ -1860,11 +1860,11 @@ bool LayerTreeImpl::UpdateDrawProperties(
     bool update_image_animation_controller,
     LayerImplList* output_update_layer_list_for_testing) {
   // https://linear.app/replay/issue/RUN-550
-  recordreplay::Assert("[RUN-550] LayerTreeImpl::UpdateDrawProperties Start");
+  recordreplay::Assert("LayerTreeImpl::UpdateDrawProperties.Start");
 
   if (!needs_update_draw_properties_) {
     // https://linear.app/replay/issue/RUN-550
-    recordreplay::Assert("[RUN-550] LayerTreeImpl::UpdateDrawProperties #1");
+    recordreplay::Assert("LayerTreeImpl::UpdateDrawProperties.1");
     return true;
   }
 
@@ -1879,7 +1879,7 @@ bool LayerTreeImpl::UpdateDrawProperties(
   // update draw properties flag is set again.
   if (!host_impl_->layer_tree_frame_sink()) {
     // https://linear.app/replay/issue/RUN-550
-    recordreplay::Assert("[RUN-550] LayerTreeImpl::UpdateDrawProperties #2");
+    recordreplay::Assert("LayerTreeImpl::UpdateDrawProperties.2");
     return false;
   }
 
@@ -1889,7 +1889,7 @@ bool LayerTreeImpl::UpdateDrawProperties(
 
   if (layer_list_.empty()) {
     // https://linear.app/replay/issue/RUN-550
-    recordreplay::Assert("[RUN-550] LayerTreeImpl::UpdateDrawProperties #3");
+    recordreplay::Assert("LayerTreeImpl::UpdateDrawProperties.3");
     return true;
   }
 
@@ -1980,7 +1980,7 @@ bool LayerTreeImpl::UpdateDrawProperties(
   }
 
   // https://linear.app/replay/issue/RUN-550
-  recordreplay::Assert("[RUN-550] LayerTreeImpl::UpdateDrawProperties Done");
+  recordreplay::Assert("LayerTreeImpl::UpdateDrawProperties.Done");
 
   device_viewport_rect_changed_ = false;
 

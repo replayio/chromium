@@ -221,7 +221,7 @@ const Font* LayoutSVGInlineText::ComputeNewScaledFontForStyle(
       Length::Fixed(font_description.WordSpacing() * scaling_factor / zoom));
 
   recordreplay::Assert(
-      "[RUN-1436-2286] LayoutSVGInlineText::ComputeNewScaledFontForStyle %d",
+      "LayoutSVGInlineText::ComputeNewScaledFontForStyle %d",
       document.GetStyleEngine().GetFontSelector()
           ? document.GetStyleEngine().GetFontSelector()->RecordReplayId()
           : -1);

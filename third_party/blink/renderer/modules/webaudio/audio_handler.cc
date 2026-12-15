@@ -305,7 +305,7 @@ void AudioHandler::ProcessIfNecessary(uint32_t frames_to_process) {
   DCHECK(Context()->IsAudioThread());
 
   if (!IsInitialized()) {
-    REPLAY_ASSERT("AudioHandler::ProcessIfNecessary uninit %d %d",
+    REPLAY_ASSERT("AudioHandler::ProcessIfNecessary.uninit %d %d",
                   recordreplay::PointerId(this), (int)GetNodeType());
     return;
   }
@@ -320,7 +320,7 @@ void AudioHandler::ProcessIfNecessary(uint32_t frames_to_process) {
   // after that we don't want to re-process, instead our output(s) will already
   // have the results cached in their bus;
   double current_time = Context()->currentTime();
-  REPLAY_ASSERT("AudioHandler::ProcessIfNecessary once %d %d %zu",
+  REPLAY_ASSERT("AudioHandler::ProcessIfNecessary.once %d %d %zu",
                 recordreplay::PointerId(this),
                 last_processing_time_ != current_time,
                 Context()->CurrentSampleFrame());
@@ -332,11 +332,11 @@ void AudioHandler::ProcessIfNecessary(uint32_t frames_to_process) {
     PullInputs(frames_to_process);
 
     bool silent_inputs = InputsAreSilent();
-    REPLAY_ASSERT("AudioHandler::ProcessIfNecessary silence %d %d %d %zu",
+    REPLAY_ASSERT("AudioHandler::ProcessIfNecessary.silence %d %d %d %zu",
                   recordreplay::PointerId(this), (int)GetNodeType(),
                   silent_inputs, Context()->CurrentSampleFrame());
     if (silent_inputs && PropagatesSilence()) {
-      REPLAY_ASSERT("AudioHandler::ProcessIfNecessary silenceArm %d %d %zu",
+      REPLAY_ASSERT("AudioHandler::ProcessIfNecessary.silenceArm %d %d %zu",
                     recordreplay::PointerId(this), (int)GetNodeType(),
                     Context()->CurrentSampleFrame());
       SilenceOutputs();
@@ -345,7 +345,7 @@ void AudioHandler::ProcessIfNecessary(uint32_t frames_to_process) {
       // any are connected to the AudioParam.
       ProcessOnlyAudioParams(frames_to_process);
     } else {
-      REPLAY_ASSERT("AudioHandler::ProcessIfNecessary processArm %d %d %d %zu",
+      REPLAY_ASSERT("AudioHandler::ProcessIfNecessary.processArm %d %d %d %zu",
                     recordreplay::PointerId(this), (int)GetNodeType(),
                     silent_inputs, Context()->CurrentSampleFrame());
       // Unsilence the outputs first because the processing of the node may
@@ -399,7 +399,7 @@ void AudioHandler::PullInputs(uint32_t frames_to_process) {
                 recordreplay::PointerId(this), NumberOfInputs());
   unsigned input_index = 0;
   for (auto& input : inputs_) {
-    REPLAY_ASSERT("AudioHandler::PullInputs input %d %u %u",
+    REPLAY_ASSERT("AudioHandler::PullInputs.input %d %u %u",
                   recordreplay::PointerId(this), input_index,
                   input->NumberOfRenderingConnections());
     input->Pull(nullptr, frames_to_process);

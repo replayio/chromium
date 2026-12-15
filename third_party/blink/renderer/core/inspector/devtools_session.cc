@@ -441,7 +441,7 @@ void DevToolsSession::SendProtocolNotification(
     return;
   }
 
-  recordreplay::Assert("[RUN-1515] DevToolsSession::SendProtocolNotification");
+  recordreplay::Assert("DevToolsSession::SendProtocolNotification");
 
   notification_queue_.push_back(BindOnce(
       [](std::unique_ptr<protocol::Serializable> notification) {
@@ -463,7 +463,7 @@ void DevToolsSession::sendNotification(
     return;
   }
 
-  recordreplay::Assert("[RUN-1515] DevToolsSession::sendNotification");
+  recordreplay::Assert("DevToolsSession::sendNotification");
 
   notification_queue_.push_back(BindOnce(
       [](std::unique_ptr<v8_inspector::StringBuffer> notification) {
@@ -482,8 +482,7 @@ void DevToolsSession::FlushProtocolNotifications() {
   }
 
   recordreplay::Assert(
-      "[RUN-1515-1924] DevToolsSession::FlushProtocolNotifications A %d %s %d "
-      "%d",
+      "DevToolsSession::FlushProtocolNotifications.A %d %s %d %d",
       record_replay_id_, session_id_.Utf8().c_str(), (int)agents_.size(),
       (int)notification_queue_.size());
 
@@ -499,7 +498,7 @@ void DevToolsSession::FlushProtocolNotifications() {
     agents_[i]->FlushPendingProtocolNotifications();
   }
 
-  recordreplay::Assert("[RUN-1515-1924] DevToolsSession::FlushProtocolNotifications B %d",
+  recordreplay::Assert("DevToolsSession::FlushProtocolNotifications.B %d",
                        (int)notification_queue_.size());
 
   if (!notification_queue_.size()) {

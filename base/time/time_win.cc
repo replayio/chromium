@@ -146,8 +146,8 @@ UINT GetIntervalMs() {
 void UpdateTimerIntervalLocked() {
   UINT new_interval = GetIntervalMs();
 
-  recordreplay::Assert("[RUN-1916-2636] UpdateTimerIntervalLocked A %u %u",
-                       new_interval, g_last_interval_requested_ms);
+  recordreplay::Assert("UpdateTimerIntervalLocked.A %u %u", new_interval,
+                       g_last_interval_requested_ms);
 
   if (new_interval == g_last_interval_requested_ms) {
     return;
@@ -165,7 +165,7 @@ void UpdateTimerIntervalLocked() {
 // Returns the current value of the performance counter.
 int64_t QPCNowRaw() {
   if (!recordreplay::AreEventsDisallowed() && !recordreplay::AreEventsPassedThrough()) {
-    recordreplay::Assert("[RUN-1916] QPCNowRaw");
+    recordreplay::Assert("QPCNowRaw");
   }
 
   LARGE_INTEGER perf_counter_now = {};
@@ -289,7 +289,8 @@ bool Time::ActivateHighResolutionTimer(bool activating) {
   const uint32_t max = std::numeric_limits<uint32_t>::max();
 
   AutoLock lock(*GetHighResLock());
-  recordreplay::Assert("[RUN-1916-2726] Time::ActivateHighResolutionTimer %d %u", activating, g_high_res_timer_count);
+  recordreplay::Assert("Time::ActivateHighResolutionTimer %d %u", activating,
+                       g_high_res_timer_count);
   if (activating) {
     DCHECK_NE(g_high_res_timer_count, max);
     ++g_high_res_timer_count;
@@ -712,8 +713,9 @@ TimeTicks::TickFunctionType TimeTicks::SetMockTickFunction(
 
 namespace subtle {
 TimeTicks TimeTicksNowIgnoringOverride() {
-  recordreplay::AssertMaybeEventsDisallowed("[RUN-1916] TimeTicksNowIgnoringOverride %d",
-                                            g_time_ticks_now_ignoring_override_function == &QPCNow);
+  recordreplay::AssertMaybeEventsDisallowed(
+      "TimeTicksNowIgnoringOverride %d",
+      g_time_ticks_now_ignoring_override_function == &QPCNow);
 
   return g_time_ticks_now_ignoring_override_function.load(
       std::memory_order_relaxed)();

@@ -926,10 +926,9 @@ void MatchHostPartRules(const Element& element,
 void MatchStyleAttribute(const Element& element,
                          ElementRuleCollector& collector,
                          StyleRuleUsageTracker* tracker) {
-  recordreplay::Assert(
-      "[RUN-2424-3231] MatchElementScopeRules inline style %d",
-      element.IsStyledElement() && element.InlineStyle() &&
-          collector.GetPseudoId() == kPseudoIdNone);
+  recordreplay::Assert("MatchElementScopeRules.inline style=%d",
+                       element.IsStyledElement() && element.InlineStyle() &&
+                           collector.GetPseudoId() == kPseudoIdNone);
   if (element.IsStyledElement() && element.InlineStyle() &&
       collector.GetPseudoId() == kPseudoIdNone) {
     collector.AddElementStyleProperties(
@@ -947,8 +946,7 @@ void MatchElementScopeRules(const Element& element,
   UAShadowPseudoResult spr = UAShadowPseudoCascading(element);
 
   collector.BeginAddingAuthorRulesForTreeScope(element.GetTreeScope());
-  recordreplay::Assert("[RUN-2424-3230] MatchElementScopeRules %d",
-                        !!element_scope_resolver);
+  recordreplay::Assert("MatchElementScopeRules %d", !!element_scope_resolver);
   if (element_scope_resolver) {
     ElementRuleCollector::ScopedRuleTreeScope scope(
         collector, element_scope_resolver->GetTreeScope());
@@ -1427,10 +1425,9 @@ const ComputedStyle* StyleResolver::ResolveStyle(
     Element* element,
     const StyleRecalcContext& style_recalc_context,
     const StyleRequest& style_request) {
-  recordreplay::Assert("[RUN-2424-3005] StyleResolver::ResolveStyle %d %d", 
-    ((ScriptWrappable*)&GetDocument())->RecordReplayId(),
-    element ? element->RecordReplayId() : -1
-  );
+  recordreplay::Assert("StyleResolver::ResolveStyle %d %d",
+                       ((ScriptWrappable*)&GetDocument())->RecordReplayId(),
+                       element ? element->RecordReplayId() : -1);
   if (!element) {
     DCHECK(style_request.IsPseudoStyleRequest());
     return nullptr;
@@ -1973,9 +1970,8 @@ void StyleResolver::ApplyBaseStyleNoCache(
     }
   }
 
-  recordreplay::Assert(
-      "[RUN-2424-3229] StyleResolver::ApplyBaseStyleNoCache %d",
-      style_request.rules_to_include == StyleRequest::kUAOnly);
+  recordreplay::Assert("StyleResolver::ApplyBaseStyleNoCache %d",
+                       style_request.rules_to_include == StyleRequest::kUAOnly);
   if (style_request.rules_to_include == StyleRequest::kUAOnly) {
     MatchUARules(*element, collector);
   } else {
@@ -2126,8 +2122,9 @@ void StyleResolver::ApplyBaseStyle(
     StyleCascade& cascade) {
   DCHECK(style_request.pseudo_id != kPseudoIdFirstLineInherited);
 
-  recordreplay::Assert("[RUN-2424-3005] StyleResolver::ApplyBaseStyle %d",
-                        state.CanTriggerAnimations() && CanReuseBaseComputedStyle(state));
+  recordreplay::Assert(
+      "StyleResolver::ApplyBaseStyle %d",
+      state.CanTriggerAnimations() && CanReuseBaseComputedStyle(state));
   if (state.CanTriggerAnimations() && CanReuseBaseComputedStyle(state)) {
     const ComputedStyle* animation_base_computed_style =
         CachedAnimationBaseComputedStyle(state);
@@ -2165,7 +2162,7 @@ void StyleResolver::ApplyBaseStyle(
   }
 
   recordreplay::Assert(
-      "[RUN-2424-3228] StyleResolver::ApplyBaseStyle incremental %d",
+      "StyleResolver::ApplyBaseStyle.incremental %d",
       style_recalc_context.can_use_incremental_style &&
           CanApplyStyleIncrementally(element, state, style_request));
   if (style_recalc_context.can_use_incremental_style &&

@@ -128,7 +128,7 @@ void SparseHistogram::Add(Sample32 value) {
 }
 
 void SparseHistogram::AddCount(Sample32 value, int count) {
-  recordreplay::IsolatedDrawAssertName("histogram sample", histogram_name());
+  recordreplay::IsolatedDrawAssertName("histogram.sample", histogram_name());
   if (count <= 0) {
     NOTREACHED();
   }

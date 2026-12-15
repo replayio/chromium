@@ -31,7 +31,7 @@ void WeakWrapperSharedURLLoaderFactory::CreateLoaderAndStart(
   if (!factory())
     return;
 
-  mojo::internal::AutoRecordReplayAssertBufferAllocations assertsEnabled("RUN-1725-1732");
+  mojo::internal::AutoRecordReplayAssertBufferAllocations assertsEnabled;
   factory()->CreateLoaderAndStart(std::move(loader), request_id, options,
                                   request, std::move(client),
                                   traffic_annotation);

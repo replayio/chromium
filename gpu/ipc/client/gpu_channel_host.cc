@@ -371,7 +371,7 @@ void GpuChannelHost::VerifyFlush(uint32_t deferred_message_id) {
   // messages is read from memory it shares with this one, and it gets there in
   // its own time: the answer is recorded.
   ipc_needed = !!recordreplay::RecordReplayValueIfAllowed(
-      "GpuChannelHost::VerifyFlush ipc_needed", ipc_needed);
+      "GpuChannelHost::VerifyFlush.ipc_needed", ipc_needed);
 
   // Flush is needed.
   if (ipc_needed) {
