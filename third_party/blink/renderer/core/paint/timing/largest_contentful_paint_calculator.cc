@@ -18,6 +18,7 @@
 #include "third_party/blink/renderer/core/paint/timing/paint_timing_detector.h"
 #include "third_party/blink/renderer/core/paint/timing/paint_timing_record.h"
 #include "third_party/blink/renderer/core/paint/timing/text_paint_timing_detector.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/instrumentation/tracing/trace_event.h"
 #include "third_party/blink/renderer/platform/instrumentation/tracing/traced_value.h"
 #include "ui/gfx/geometry/rect_conversions.h"
@@ -207,7 +208,7 @@ void LargestContentfulPaintCalculator::UpdateWebExposedLargestContentfulImage(
     const ImageRecord& largest_image) {
   DCHECK(window_performance_);
   const MediaTiming* media_timing = largest_image.GetMediaTiming();
-  Node* image_node = largest_image.GetNode();
+  Node* image_node = GetNode(largest_image);
 
   // |media_timing| is a weak pointer, so it may be null. This can only happen
   // if the image has been removed, which means that the largest image is not
@@ -254,7 +255,7 @@ void LargestContentfulPaintCalculator::UpdateWebExposedLargestContentfulImage(
 void LargestContentfulPaintCalculator::UpdateWebExposedLargestContentfulText(
     const TextRecord& largest_text) {
   DCHECK(window_performance_);
-  Node* text_node = largest_text.GetNode();
+  Node* text_node = GetNode(largest_text);
   // |text_node| could be null and |largest_text| should be ignored in this
   // case. This can happen when the largest-text gets removed too fast and does
   // not get to be reported here.
@@ -292,6 +293,18 @@ void LargestContentfulPaintCalculator::UpdateWebExposedLargestContentfulText(
         CreateWebExposedCandidateTraceData(largest_text), "frame",
         GetFrameIdForTracing(window->GetFrame()));
   }
+}
+
+Node* LargestContentfulPaintCalculator::GetNode(
+    const PaintTimingRecord& record) const {
+  if (delegate_->IsHardNavigation()) {
+    return record.GetNode();
+  }
+  // [RecordReplay] The recording's GC can have collected the node of a removed
+  // element before its frame is presented, while the replay still has it.
+  // SoftNavigationHeuristics keeps these nodes alive when replaying until the
+  // recording collected them, so the replay can find them as the recording did.
+  return RecordReplayGCRelease::RecordedAlive(record.GetNode());
 }
 
 bool LargestContentfulPaintCalculator::HasLargestImagePaintChangedForMetrics(
