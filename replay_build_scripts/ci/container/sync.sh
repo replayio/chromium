@@ -62,6 +62,13 @@ sync_deps() {
   echo "--- gclient runhooks"
   # Includes configure_siso, with the REAPI backend from .gclient custom_vars.
   gclient runhooks
+  echo "--- PGO profile"
+  # The profile linux_args.gn builds with. DEPS's hook for it (the
+  # checkout_pgo_profiles custom var) would also fetch V8's builtins profiles,
+  # and fails when DEPS's V8 revision is not the one they were made from, as
+  # with Replay's V8.
+  python3 src/tools/update_pgo_profiles.py --target=linux update \
+    --gs-url-base=chromium-optimization-profiles/pgo_profiles
 
   cd /chromium/src
   echo "--- LASTCHANGE"
