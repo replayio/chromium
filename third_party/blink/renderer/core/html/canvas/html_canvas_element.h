@@ -382,9 +382,10 @@ class CORE_EXPORT HTMLCanvasElement final
 
   void ResetLayer();
 
-  // [RecordReplay] For a canvas with a 2D context, whose layer releases GPU
-  // resources when it is torn down. See RecordReplayGCReleasedResources.
-  void RecordReplayTrackLayerRelease(v8::Isolate* isolate);
+  // [RecordReplay] For a canvas with a 2D context, whose layer and frame
+  // dispatcher release GPU resources when they are torn down. See
+  // RecordReplayGCReleasedResources.
+  void RecordReplayTrackCompositingRelease(v8::Isolate* isolate);
 
   ElementImageDefaultSize* getElementImageDefaultSize(
       const V8UnionElementOrElementImage* element,
@@ -488,22 +489,25 @@ class CORE_EXPORT HTMLCanvasElement final
 
   scoped_refptr<cc::TextureLayer> cc_layer_;
 
-  // [RecordReplay] The layer which Dispose() tears down when the GC collects
-  // the canvas, torn down at the GC poll instead.
-  struct RecordReplayLayer {
-    RecordReplayLayer();
-    RecordReplayLayer(RecordReplayLayer&&);
-    RecordReplayLayer& operator=(RecordReplayLayer&&);
-    ~RecordReplayLayer();
+  // [RecordReplay] The layer and the frame dispatcher which Dispose() tears
+  // down when the GC collects the canvas, torn down at the GC poll instead. The
+  // dispatcher holds the images of the frames the compositor hasn't returned.
+  struct RecordReplayCompositing {
+    RecordReplayCompositing();
+    RecordReplayCompositing(RecordReplayCompositing&&);
+    RecordReplayCompositing& operator=(RecordReplayCompositing&&);
+    ~RecordReplayCompositing();
 
     scoped_refptr<cc::TextureLayer> layer;
+    std::unique_ptr<CanvasResourceDispatcher> frame_dispatcher;
   };
-  static void RecordReplayTakeLayer(HTMLCanvasElement* canvas,
-                                    RecordReplayLayer& taken);
-  RecordReplayGCReleasedResources<HTMLCanvasElement,
-                                  RecordReplayLayer,
-                                  &HTMLCanvasElement::RecordReplayTakeLayer>
-      record_replay_layer_;
+  static void RecordReplayTakeCompositing(HTMLCanvasElement* canvas,
+                                          RecordReplayCompositing& taken);
+  RecordReplayGCReleasedResources<
+      HTMLCanvasElement,
+      RecordReplayCompositing,
+      &HTMLCanvasElement::RecordReplayTakeCompositing>
+      record_replay_compositing_;
 
   bool is_opaque_ = false;
   bool is_displayed_ = false;

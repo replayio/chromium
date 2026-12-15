@@ -186,6 +186,12 @@ class CORE_EXPORT SoftNavigationHeuristics
   // collecting it, on both sides.
   RecordReplayWeakValues<SoftNavigationContext> record_replay_contexts_;
 
+  // Replay: the nodes of the paints attributed to a context, which their
+  // records hold weakly. The replay keeps each one alive until the GC poll
+  // after the recording's GC collected it, so the calculator of the context
+  // can read whether the recording found it alive when the frame is presented.
+  mutable Member<RecordReplayWeakMembers<Node>> record_replay_painted_nodes_;
+
   // Save a strong reference to the most recent context that changed URL.  This
   // context could still be pending (not emitted) as we wait to observe more
   // paints, or it might have already been emitted, but we still want to
