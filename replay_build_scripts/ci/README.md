@@ -183,7 +183,7 @@ Not shared: checkout, out dir, gclient/cipd state, depot_tools, git object cache
 
 ## 7. Build configuration
 
-- gn args: `use_siso = true`, `use_remoteexec = true`, `use_reclient = false`, `symbol_level = 1`, `is_debug = false`, `dcheck_always_on = false`, `use_allocator_shim = false`, `enable_backup_ref_ptr_support = false`.
+- gn args: `use_siso = true`, `use_remoteexec = true`, `use_reclient = false`, `symbol_level = 1`, `is_debug = false`, `dcheck_always_on = false`, `use_allocator_shim = false`, `enable_backup_ref_ptr_support = false`; `linux_args.gn` adds `use_system_expat = false` and upstream's PGO profile with ThinLTO (`chrome_pgo_phase = 2`, `use_thin_lto = true`, `thin_lto_enable_optimizations = true`, `thin_lto_enable_cache = false`, `use_mold = false`, `v8_enable_builtins_optimization = false`).
   - `replay_build_scripts/base_args.gn`; `out/Release/args.gn` = `import("//replay_build_scripts/linux_args.gn")` (autoninja follows imports: depot_tools `gn_helper.py` `_gn_lines`)
 - Remote execution chain:
   - `.gclient` `custom_vars` → DEPS hook `configure_siso` → `build/config/siso/.sisoenv` (`SISO_REAPI_ADDRESS`, `SISO_REAPI_INSTANCE=default`, no `SISO_PROJECT`) + `backend_config/backend.star` (copy of `replay_engflow.star`)

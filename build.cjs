@@ -51,6 +51,7 @@ function main() {
   checkBuildImage();
   checkRemoteExecution();
   prepareOutDir();
+  downloadPgoProfile();
   spawnChecked(tool("gn"), ["gen", outdir], { stdio: "inherit" });
   lintOutsideCI();
   build();
@@ -262,6 +263,27 @@ function prepareOutDir() {
       `import("//replay_build_scripts/${argsName()}")\n`
     );
   }
+}
+
+// linux_args.gn builds with the profile chrome/build/linux.pgo.txt names. The
+// script returns at once when it is already there, as it is in CI after the
+// sync. DEPS's hook for it (the checkout_pgo_profiles custom var) would also
+// fetch V8's builtins profiles, and fails when DEPS's V8 revision is not the
+// one they were made from, as with Replay's V8.
+function downloadPgoProfile() {
+  if (currentPlatform() != "linux") {
+    return;
+  }
+  spawnChecked(
+    "python3",
+    [
+      path.join("tools", "update_pgo_profiles.py"),
+      "--target=linux",
+      "update",
+      "--gs-url-base=chromium-optimization-profiles/pgo_profiles",
+    ],
+    { stdio: "inherit" }
+  );
 }
 
 function argsName() {

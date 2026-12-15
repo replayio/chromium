@@ -6,12 +6,17 @@ import("//replay_build_scripts/base_args.gn")
 use_system_expat = false
 
 # Optimize with upstream's Linux profile and ThinLTO, as official builds do.
-# ci/container/sync.sh downloads the profile chrome/build/linux.pgo.txt names.
+# build.cjs downloads the profile chrome/build/linux.pgo.txt names.
 # Functions whose code differs from what the profile was made from, Replay's
 # changes among them, are optimized as if there were no profile.
 chrome_pgo_phase = 2
 use_thin_lto = true
 thin_lto_enable_optimizations = true
+
+# Upstream notes that ThinLTO's incremental cache can make the output
+# nondeterministic (crbug.com/1486045). A build ID must always name the same
+# binary, and every profile roll invalidates the cache anyway.
+thin_lto_enable_cache = false
 
 # ThinLTO needs lld.
 use_mold = false
