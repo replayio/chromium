@@ -269,9 +269,14 @@ function prepareOutDir() {
 // script returns at once when it is already there, as it is in CI after the
 // sync. DEPS's hook for it (the checkout_pgo_profiles custom var) would also
 // fetch V8's builtins profiles, and fails when DEPS's V8 revision is not the
-// one they were made from, as with Replay's V8.
+// one they were made from, as with Replay's V8. An args.gn that turns PGO off
+// needs no profile.
 function downloadPgoProfile() {
   if (currentPlatform() != "linux") {
+    return;
+  }
+  const args = readFileOrNull(path.join(outdir, "args.gn")) || "";
+  if (/^\s*chrome_pgo_phase\s*=\s*0\b/m.test(args)) {
     return;
   }
   spawnChecked(
