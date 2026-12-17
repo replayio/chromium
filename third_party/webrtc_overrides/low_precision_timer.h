@@ -6,6 +6,7 @@
 #define THIRD_PARTY_BLINK_WEBRTC_OVERRIDES_LOW_PRECISION_TIMER_H_
 
 #include "base/functional/callback.h"
+#include "base/functional/callback_helpers.h"
 #include "base/memory/ref_counted.h"
 #include "base/memory/scoped_refptr.h"
 #include "base/synchronization/lock.h"
@@ -46,6 +47,10 @@ class RTC_EXPORT LowPrecisionTimer final {
   bool IsActive();
   // Cancels any scheduled callbacks.
   void Stop();
+  // [RecordReplay] Like Stop(), but the callback stays scheduled until the
+  // returned runner is destroyed, which can be after the timer. The callback
+  // may destroy it.
+  base::ScopedClosureRunner RecordReplayTakeCallback();
 
   // Change which task runner to fire callbacks on. Seamlessy re-schedules
   // pending callbacks. Must not be called from inside the callback.

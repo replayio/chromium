@@ -447,12 +447,14 @@ HTMLMediaElement::HTMLMediaElement(const QualifiedName& tag_name,
           &HTMLMediaElement::OnRemovedFromDocumentTimerFired),
       progress_event_timer_(
           document.GetTaskRunner(TaskType::kInternalMedia),
-          BindRepeating(&HTMLMediaElement::ProgressEventTimerFired,
-                        WrapWeakPersistent(this))),
+          BindRepeating(&HTMLMediaElement::RecordReplayTimerFired,
+                        WrapWeakPersistent(this),
+                        &HTMLMediaElement::ProgressEventTimerFired)),
       playback_progress_timer_(
           document.GetTaskRunner(TaskType::kInternalMedia),
-          BindRepeating(&HTMLMediaElement::PlaybackProgressTimerFired,
-                        WrapWeakPersistent(this))),
+          BindRepeating(&HTMLMediaElement::RecordReplayTimerFired,
+                        WrapWeakPersistent(this),
+                        &HTMLMediaElement::PlaybackProgressTimerFired)),
       async_event_queue_(
           MakeGarbageCollected<EventQueue>(GetExecutionContext(),
                                            TaskType::kMediaElementEvent)),
@@ -484,7 +486,7 @@ HTMLMediaElement::HTMLMediaElement(const QualifiedName& tag_name,
   }
   UseCounter::Count(document, WebFeature::kHTMLMediaElement);
 
-  record_replay_player_.Track(document.GetAgent().isolate(), this);
+  record_replay_playback_.Track(document.GetAgent().isolate(), this);
 }
 
 HTMLMediaElement::~HTMLMediaElement() {
@@ -500,20 +502,21 @@ void HTMLMediaElement::Dispose() {
   // See Document::isDelayingLoadEvent().
   // Also see http://crbug.com/275223 for more details.
   is_disposing_ = true;
-  record_replay_player_.OnCollected(this);
+  record_replay_playback_.OnCollected(this);
   ClearMediaPlayerAndAudioSourceProviderClientWithoutLocking();
 
   progress_event_timer_.Shutdown();
   playback_progress_timer_.Shutdown();
 }
 
-HTMLMediaElement::RecordReplayPlayer::RecordReplayPlayer() = default;
-HTMLMediaElement::RecordReplayPlayer::RecordReplayPlayer(RecordReplayPlayer&&) =
+HTMLMediaElement::RecordReplayPlayback::RecordReplayPlayback() = default;
+HTMLMediaElement::RecordReplayPlayback::RecordReplayPlayback(
+    RecordReplayPlayback&&) = default;
+HTMLMediaElement::RecordReplayPlayback&
+HTMLMediaElement::RecordReplayPlayback::operator=(RecordReplayPlayback&&) =
     default;
-HTMLMediaElement::RecordReplayPlayer&
-HTMLMediaElement::RecordReplayPlayer::operator=(RecordReplayPlayer&&) = default;
 
-HTMLMediaElement::RecordReplayPlayer::~RecordReplayPlayer() {
+HTMLMediaElement::RecordReplayPlayback::~RecordReplayPlayback() {
   if (player) {
     player->Shutdown();
     // The release can run from a task of the player itself.
@@ -523,9 +526,24 @@ HTMLMediaElement::RecordReplayPlayer::~RecordReplayPlayer() {
 }
 
 // static
-void HTMLMediaElement::RecordReplayTakePlayer(HTMLMediaElement* element,
-                                              RecordReplayPlayer& taken) {
+void HTMLMediaElement::RecordReplayTakePlayback(HTMLMediaElement* element,
+                                                RecordReplayPlayback& taken) {
+  element->is_disposing_ = true;
   taken.player = std::move(element->web_media_player_);
+  taken.progress_event_timer =
+      element->progress_event_timer_.RecordReplayTakeCallback();
+  taken.playback_progress_timer =
+      element->playback_progress_timer_.RecordReplayTakeCallback();
+}
+
+// static
+void HTMLMediaElement::RecordReplayTimerFired(
+    HTMLMediaElement* element,
+    void (HTMLMediaElement::*fired)()) {
+  RecordReplayGCRelease::ForcePoll();
+  if (element && !element->is_disposing_) {
+    (element->*fired)();
+  }
 }
 
 void HTMLMediaElement::DidMoveToNewDocument(Document& old_document) {

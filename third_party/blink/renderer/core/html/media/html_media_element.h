@@ -32,6 +32,7 @@
 #include <optional>
 #include <variant>
 
+#include "base/functional/callback_helpers.h"
 #include "base/memory/raw_ptr.h"
 #include "base/synchronization/lock.h"
 #include "base/thread_annotations.h"
@@ -689,6 +690,10 @@ class CORE_EXPORT HTMLMediaElement
   void RequestSaveVideoFrame() override;
 
   void LoadTimerFired(TimerBase*);
+  // Runs `fired` unless the element is gone. While recording or replaying, the
+  // releases due run first, so it is gone on both sides or on neither.
+  static void RecordReplayTimerFired(HTMLMediaElement* element,
+                                     void (HTMLMediaElement::*fired)());
   void ProgressEventTimerFired();
   void PlaybackProgressTimerFired();
   void ScheduleTimeupdateEvent(bool periodic_event);
@@ -910,24 +915,26 @@ class CORE_EXPORT HTMLMediaElement
 
   std::unique_ptr<WebMediaPlayer> web_media_player_;
 
-  // [RecordReplay] The player of an element the GC collected, shut down at the
-  // GC poll instead of in Dispose(). A shutdown removes the player from its
-  // frame, which schedules an update of the others and requires all of them to
-  // be gone when it is destroyed.
-  struct RecordReplayPlayer {
-    RecordReplayPlayer();
-    RecordReplayPlayer(RecordReplayPlayer&&);
-    RecordReplayPlayer& operator=(RecordReplayPlayer&&);
-    ~RecordReplayPlayer();
+  // [RecordReplay] What Dispose() tears down when the GC collects the element,
+  // torn down at the GC poll instead. Shutting the player down removes it from
+  // its frame, which schedules an update of the others and requires all of them
+  // to be gone when it is destroyed. The timers repeat until they are stopped.
+  struct RecordReplayPlayback {
+    RecordReplayPlayback();
+    RecordReplayPlayback(RecordReplayPlayback&&);
+    RecordReplayPlayback& operator=(RecordReplayPlayback&&);
+    ~RecordReplayPlayback();
 
     std::unique_ptr<WebMediaPlayer> player;
+    base::ScopedClosureRunner progress_event_timer;
+    base::ScopedClosureRunner playback_progress_timer;
   };
-  static void RecordReplayTakePlayer(HTMLMediaElement* element,
-                                     RecordReplayPlayer& taken);
+  static void RecordReplayTakePlayback(HTMLMediaElement* element,
+                                       RecordReplayPlayback& taken);
   RecordReplayGCReleasedResources<HTMLMediaElement,
-                                  RecordReplayPlayer,
-                                  &HTMLMediaElement::RecordReplayTakePlayer>
-      record_replay_player_;
+                                  RecordReplayPlayback,
+                                  &HTMLMediaElement::RecordReplayTakePlayback>
+      record_replay_playback_;
   raw_ptr<cc::Layer, UnprotectedInRelease | DanglingUntriaged> cc_layer_ =
       nullptr;
 
