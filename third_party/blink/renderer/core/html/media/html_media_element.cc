@@ -40,6 +40,7 @@
 #include "base/numerics/safe_conversions.h"
 #include "base/strings/to_string.h"
 #include "base/synchronization/lock.h"
+#include "base/task/single_thread_task_runner.h"
 #include "base/time/time.h"
 #include "cc/layers/layer.h"
 #include "media/base/media_content_type.h"
@@ -99,8 +100,8 @@
 #include "third_party/blink/renderer/core/html/track/video_track_list.h"
 #include "third_party/blink/renderer/core/html_names.h"
 #include "third_party/blink/renderer/core/inspector/console_message.h"
-#include "third_party/blink/renderer/core/keywords.h"
 #include "third_party/blink/renderer/core/intersection_observer/intersection_observer.h"
+#include "third_party/blink/renderer/core/keywords.h"
 #include "third_party/blink/renderer/core/layout/layout_media.h"
 #include "third_party/blink/renderer/core/loader/lazy_media_helper.h"
 #include "third_party/blink/renderer/core/loader/mixed_content_checker.h"
@@ -482,6 +483,8 @@ HTMLMediaElement::HTMLMediaElement(const QualifiedName& tag_name,
         document, WebFeature::kMediaPlaybackWhileNotVisiblePermissionPolicy);
   }
   UseCounter::Count(document, WebFeature::kHTMLMediaElement);
+
+  record_replay_player_.Track(document.GetAgent().isolate(), this);
 }
 
 HTMLMediaElement::~HTMLMediaElement() {
@@ -497,10 +500,32 @@ void HTMLMediaElement::Dispose() {
   // See Document::isDelayingLoadEvent().
   // Also see http://crbug.com/275223 for more details.
   is_disposing_ = true;
+  record_replay_player_.OnCollected(this);
   ClearMediaPlayerAndAudioSourceProviderClientWithoutLocking();
 
   progress_event_timer_.Shutdown();
   playback_progress_timer_.Shutdown();
+}
+
+HTMLMediaElement::RecordReplayPlayer::RecordReplayPlayer() = default;
+HTMLMediaElement::RecordReplayPlayer::RecordReplayPlayer(RecordReplayPlayer&&) =
+    default;
+HTMLMediaElement::RecordReplayPlayer&
+HTMLMediaElement::RecordReplayPlayer::operator=(RecordReplayPlayer&&) = default;
+
+HTMLMediaElement::RecordReplayPlayer::~RecordReplayPlayer() {
+  if (player) {
+    player->Shutdown();
+    // The release can run from a task of the player itself.
+    base::SingleThreadTaskRunner::GetCurrentDefault()->DeleteSoon(
+        FROM_HERE, std::move(player));
+  }
+}
+
+// static
+void HTMLMediaElement::RecordReplayTakePlayer(HTMLMediaElement* element,
+                                              RecordReplayPlayer& taken) {
+  taken.player = std::move(element->web_media_player_);
 }
 
 void HTMLMediaElement::DidMoveToNewDocument(Document& old_document) {

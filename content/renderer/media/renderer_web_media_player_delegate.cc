@@ -11,7 +11,6 @@
 #include "base/functional/bind.h"
 #include "base/logging.h"
 #include "base/metrics/user_metrics_action.h"
-#include "base/record_replay.h"
 #include "base/system/sys_info.h"
 #include "base/task/single_thread_task_runner.h"
 #include "content/public/common/content_client.h"
@@ -258,14 +257,6 @@ bool RendererWebMediaPlayerDelegate::IsIdleCleanupTimerRunningForTesting()
 }
 
 void RendererWebMediaPlayerDelegate::ScheduleUpdateTask() {
-  // The GC shuts down the players of the media elements it collects, at
-  // different points when recording and replaying. A task it left pending would
-  // decide whether the next shutdown outside the GC posts one. Skipping it is
-  // harmless, as a removed player leaves nothing for UpdateTask() to clean up.
-  if (recordreplay::IsRecordingOrReplaying() &&
-      recordreplay::AreEventsDisallowed()) {
-    return;
-  }
   if (!pending_update_task_) {
     base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
         FROM_HERE, base::BindOnce(&RendererWebMediaPlayerDelegate::UpdateTask,

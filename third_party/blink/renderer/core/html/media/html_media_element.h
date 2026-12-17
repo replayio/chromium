@@ -52,6 +52,7 @@
 #include "third_party/blink/renderer/core/intersection_observer/intersection_observer.h"
 #include "third_party/blink/renderer/platform/audio/audio_source_provider.h"
 #include "third_party/blink/renderer/platform/bindings/exception_state.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/heap/disallow_new_wrapper.h"
 #include "third_party/blink/renderer/platform/heap/prefinalizer.h"
 #include "third_party/blink/renderer/platform/media/media_player_client.h"
@@ -908,6 +909,25 @@ class CORE_EXPORT HTMLMediaElement
   LazyMediaLoadState lazy_media_load_state_ = LazyMediaLoadState::kNone;
 
   std::unique_ptr<WebMediaPlayer> web_media_player_;
+
+  // [RecordReplay] The player of an element the GC collected, shut down at the
+  // GC poll instead of in Dispose(). A shutdown removes the player from its
+  // frame, which schedules an update of the others and requires all of them to
+  // be gone when it is destroyed.
+  struct RecordReplayPlayer {
+    RecordReplayPlayer();
+    RecordReplayPlayer(RecordReplayPlayer&&);
+    RecordReplayPlayer& operator=(RecordReplayPlayer&&);
+    ~RecordReplayPlayer();
+
+    std::unique_ptr<WebMediaPlayer> player;
+  };
+  static void RecordReplayTakePlayer(HTMLMediaElement* element,
+                                     RecordReplayPlayer& taken);
+  RecordReplayGCReleasedResources<HTMLMediaElement,
+                                  RecordReplayPlayer,
+                                  &HTMLMediaElement::RecordReplayTakePlayer>
+      record_replay_player_;
   raw_ptr<cc::Layer, UnprotectedInRelease | DanglingUntriaged> cc_layer_ =
       nullptr;
 
