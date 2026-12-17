@@ -115,8 +115,8 @@ class PLATFORM_EXPORT RecordReplayGCRelease final
   static scoped_refptr<RecordReplayWorkerGCNotifier> GetWorkerNotifier(
       v8::Isolate* isolate);
 
-  // A release with state of its own instead of callbacks, for an owner which
-  // tracks many objects. When replaying it keeps its object alive itself, until
+  // A release with state of its own instead of callbacks, which takes less
+  // memory per object. When replaying it keeps its object alive itself, until
   // DropKeepAlive() or its deletion.
   class PLATFORM_EXPORT Release : public v8::replayio::ReplayGCRelease {
    public:
@@ -259,7 +259,7 @@ class RecordReplayGCWatcher final
     // Runs when recording, inside the GC which collects the object and before
     // its destructor, and must not allocate on Blink's heap. Only for a watcher
     // its own object holds.
-    virtual void OnCollected(T*) {}
+    virtual void OnTargetCollected(T*) {}
 
    protected:
     // Null when recording, where the GC collected the object.
@@ -269,6 +269,7 @@ class RecordReplayGCWatcher final
     void Detach() {
       if (watcher_) {
         watcher_->release_ = nullptr;
+        watcher_ = nullptr;
       }
     }
 
@@ -277,7 +278,8 @@ class RecordReplayGCWatcher final
 
     void DropKeepAlive() final { kept_.Clear(); }
 
-    WeakPersistent<RecordReplayGCWatcher> watcher_;
+    // Not a WeakPersistent, as the watcher's pre-finalizer clears it.
+    UntracedMember<RecordReplayGCWatcher> watcher_;
     Persistent<T> kept_;
   };
 
@@ -316,6 +318,7 @@ class RecordReplayGCWatcher final
     target_ = nullptr;
     if (release_) {
       int id = release_->id();
+      release_->watcher_ = nullptr;
       release_ = nullptr;
       RecordReplayGCRelease::Untrack(id);
     }
@@ -331,7 +334,7 @@ class RecordReplayGCWatcher final
     }
     RecordReplayGCRelease::OnCollected(release_->id());
     if (recordreplay::IsRecording()) {
-      release_->OnCollected(target);
+      release_->OnTargetCollected(target);
     }
   }
 
@@ -372,9 +375,11 @@ class RecordReplayGCWatcher final
   // this does, and the replay stops keeping the object alive.
   void Dispose() {
     OnCollected();
-    // V8 can delete the release before this is swept, and its weak reference to
-    // this is already cleared.
-    release_ = nullptr;
+    // The release and this can each go first from here on.
+    if (release_) {
+      release_->watcher_ = nullptr;
+      release_ = nullptr;
+    }
   }
 
   // Untraced, for custom weak processing.
@@ -441,7 +446,7 @@ class RecordReplayGCReleasedResources final {
         : RecordReplayGCWatcher<T>::Release(object),
           resources_(std::move(resources)) {}
 
-    void OnCollected(T* object) override { Take(object, resources_); }
+    void OnTargetCollected(T* object) override { Take(object, resources_); }
 
     void Run() override {
       this->RunWithoutGC([&] {

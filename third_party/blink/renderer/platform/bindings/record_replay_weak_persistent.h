@@ -78,19 +78,26 @@ class RecordReplayWeakPersistent final {
     if (watcher_ && RecordReplayGCRelease::InGC()) {
       return;
     }
-    Untrack();
+    RecordReplayGCWatcher<T>* watcher = watcher_.Get();
+    watcher_.Clear();
     weak_.Clear();
+    if (watcher) {
+      // Last, as the release can hold the last reference to this one's owner.
+      watcher->Untrack();
+    }
   }
 
   // Drops the release, leaving a plain WeakPersistent to the target. Only for a
   // caller which holds the target, or is done with the handle.
   void Untrack() {
-    if (!watcher_) {
+    RecordReplayGCWatcher<T>* watcher = watcher_.Get();
+    if (!watcher) {
       return;
     }
-    weak_ = watcher_->target();
-    watcher_->Untrack();
+    weak_ = watcher->target();
     watcher_.Clear();
+    // Last, as in Clear().
+    watcher->Untrack();
   }
 
  private:
