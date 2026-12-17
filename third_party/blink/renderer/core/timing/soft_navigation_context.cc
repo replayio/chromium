@@ -32,6 +32,7 @@ SoftNavigationContext::SoftNavigationContext(
           this)),
       initial_event_timing_(initial_event_timing),
       track_(perfetto::NamedTrack::FromPointer("blink::SoftNavigation", this)) {
+  INIT_RECORD_REPLAY_ID_MAIN_THREAD(SoftNavigationContext);
   CHECK(initial_event_timing_);
   CHECK(initial_event_timing_->IsInteraction());
 
