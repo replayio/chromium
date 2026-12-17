@@ -13,7 +13,6 @@
 #include "base/functional/callback.h"
 #include "base/functional/function_ref.h"
 #include "base/memory/raw_ptr.h"
-#include "base/memory/raw_ptr_exclusion.h"
 #include "base/record_replay.h"
 #include "base/synchronization/lock.h"
 #include "base/thread_annotations.h"
@@ -371,13 +370,17 @@ class RecordReplayGCWatcher final
   // The GC collected the watcher with its object, or with what referred to the
   // object weakly. Nothing would report the object's collection after that, so
   // this does, and the replay stops keeping the object alive.
-  void Dispose() { OnCollected(); }
+  void Dispose() {
+    OnCollected();
+    // V8 can delete the release before this is swept, and its weak reference to
+    // this is already cleared.
+    release_ = nullptr;
+  }
 
   // Untraced, for custom weak processing.
   UntracedMember<T> target_;
-  // Null once V8 deleted it. Not a raw_ptr, as a collected watcher is swept
-  // after that.
-  RAW_PTR_EXCLUSION Release* release_ = nullptr;
+  // Null once V8 deleted it.
+  raw_ptr<Release> release_ = nullptr;
 };
 
 // Releases an object's resources whose teardown other code sees, such as GPU
