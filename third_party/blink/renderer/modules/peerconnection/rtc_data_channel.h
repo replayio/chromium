@@ -200,6 +200,7 @@ class MODULES_EXPORT RTCDataChannel final
   };
 
   void RegisterObserver();
+  static void RecordReplayRegisterObserver(RTCDataChannel* channel);
 
   void OnStateChange(webrtc::DataChannelInterface::DataState state);
   void OnBufferedAmountChange(unsigned previous_amount);
@@ -207,6 +208,8 @@ class MODULES_EXPORT RTCDataChannel final
   void OnMessage(webrtc::DataBuffer buffer);
 
   void Dispose();
+  void UnregisterObserver();
+  void RecordReplayUntrack();
 
   const webrtc::scoped_refptr<webrtc::DataChannelInterface>& channel() const;
   bool ValidateSendLength(uint64_t length, ExceptionState& exception_state);
@@ -242,6 +245,8 @@ class MODULES_EXPORT RTCDataChannel final
   std::optional<int> max_message_size_;
   bool stopped_ = false;
   bool closed_from_owner_ = false;
+  // See RecordReplayGCRelease::Track().
+  int record_replay_release_id_ = 0;
 
   class PendingMessage;
 
