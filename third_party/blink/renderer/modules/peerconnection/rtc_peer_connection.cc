@@ -873,9 +873,10 @@ void RTCPeerConnection::RecordReplayTakeHandler(
     RTCPeerConnection* connection,
     std::unique_ptr<RTCPeerConnectionHandler>& taken) {
   taken = std::move(connection->peer_handler_);
-  // Dispose() does this too, but the replay only gets there when its own GC
-  // collects the connection.
-  if (connection->rtp_contributing_source_cache_.has_value()) {
+  // When recording, Dispose() does this. The replay only gets there when its
+  // own GC collects the connection.
+  if (recordreplay::IsReplaying() &&
+      connection->rtp_contributing_source_cache_.has_value()) {
     connection->rtp_contributing_source_cache_.value().Shutdown();
   }
 }

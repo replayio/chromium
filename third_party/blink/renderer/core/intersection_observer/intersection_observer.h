@@ -16,7 +16,7 @@
 #include "third_party/blink/renderer/core/intersection_observer/intersection_geometry.h"
 #include "third_party/blink/renderer/core/intersection_observer/intersection_observation.h"
 #include "third_party/blink/renderer/platform/bindings/exception_state.h"
-#include "third_party/blink/renderer/platform/bindings/record_replay_weak_persistent.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/bindings/record_replay_weak_set.h"
 #include "third_party/blink/renderer/platform/bindings/script_wrappable.h"
 #include "third_party/blink/renderer/platform/geometry/length.h"
@@ -268,9 +268,11 @@ class CORE_EXPORT IntersectionObserver final
   // See: `GetUkmMetricId()`.
   const std::optional<LocalFrameMetricsAggregator::MetricId> ukm_metric_id_;
 
+  // We use UntracedMember<> here to do custom weak processing.
+  UntracedMember<Node> root_;
   // While recording or replaying, the root's collection disconnects the
   // observer at the GC poll, and readers of the root poll first.
-  RecordReplayWeakMember<Node> root_;
+  Member<RecordReplayGCWatcher<Node>> record_replay_root_watcher_;
   // While recording or replaying, the root where its release can't be tracked.
   Member<Node> replay_strong_root_;
 

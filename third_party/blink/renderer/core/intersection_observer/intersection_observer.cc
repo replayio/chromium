@@ -342,15 +342,17 @@ IntersectionObserver::IntersectionObserver(
   if (params.root) {
     if (recordreplay::IsRecordingOrReplaying("leak-references",
                                              "IntersectionObserver")) {
-      root_.Track(v8::Isolate::TryGetCurrent(),
-                  BindOnce(
-                      [](IntersectionObserver* observer) {
-                        if (observer) {
-                          observer->disconnect();
-                        }
-                      },
-                      WrapWeakPersistent(this)));
-      if (!root_.IsTracked()) {
+      record_replay_root_watcher_ = RecordReplayGCWatcher<Node>::Track(
+          v8::Isolate::TryGetCurrent(), params.root,
+          BindOnce(
+              [](IntersectionObserver* observer) {
+                if (observer) {
+                  observer->root_ = nullptr;
+                  observer->disconnect();
+                }
+              },
+              WrapWeakPersistent(this)));
+      if (!record_replay_root_watcher_) {
         replay_strong_root_ = params.root;
       }
     }
@@ -379,12 +381,12 @@ IntersectionObserver::IntersectionObserver(
 void IntersectionObserver::ProcessCustomWeakness(const LivenessBroker& info) {
   // For explicit-root observers, if the root element disappears for any reason,
   // any remaining obsevations must be dismantled.
-  // The release Track() was given does this at the GC poll instead.
-  if (root_.IsTracked()) {
-    return;
-  }
   if (root() && !info.IsHeapObjectAlive(root()))
     root_ = nullptr;
+  // The watcher's release disconnects at the GC poll instead.
+  if (record_replay_root_watcher_) {
+    return;
+  }
   if (!RootIsImplicit() && !root())
     disconnect();
 }
@@ -533,7 +535,7 @@ void IntersectionObserver::Trace(Visitor* visitor) const {
       IntersectionObserver, &IntersectionObserver::ProcessCustomWeakness>(this);
   visitor->Trace(delegate_);
   visitor->Trace(observations_);
-  visitor->Trace(root_);
+  visitor->Trace(record_replay_root_watcher_);
   visitor->Trace(replay_strong_root_);
   visitor->Trace(active_observations_);
   ScriptWrappable::Trace(visitor);

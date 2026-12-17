@@ -5,7 +5,6 @@
 #ifndef THIRD_PARTY_BLINK_RENDERER_PLATFORM_BINDINGS_RECORD_REPLAY_WEAK_PERSISTENT_H_
 #define THIRD_PARTY_BLINK_RENDERER_PLATFORM_BINDINGS_RECORD_REPLAY_WEAK_PERSISTENT_H_
 
-#include <cstddef>
 #include <utility>
 
 #include "base/functional/callback.h"
@@ -48,7 +47,10 @@ class RecordReplayWeakPersistent final {
   ~RecordReplayWeakPersistent() { Untrack(); }
 
   // Tracks the target, when recording or replaying. `release` runs at the GC
-  // poll after the recording's GC collected it, on both sides.
+  // poll after the recording's GC collected it, on both sides. It must not hold
+  // the last reference to this handle's owner: the isolate's teardown deletes
+  // releases which didn't run, and the owner would untrack the target from
+  // there.
   void Track(v8::Isolate* isolate,
              base::OnceClosure release = base::OnceClosure()) {
     DCHECK(!watcher_);
@@ -97,8 +99,9 @@ class RecordReplayWeakPersistent final {
 };
 
 // RecordReplayWeakPersistent for an owner on Blink's heap, which reads like the
-// WeakMember it replaces. The owner traces it. When the GC collects the owner
-// first, the release still runs, so it has to hold the owner weakly.
+// WeakMember it replaces. The owner traces it. An owner with custom weak
+// processing can't use this, as the GC clears a WeakMember concurrently with
+// that. It keeps its UntracedMember and holds a RecordReplayGCWatcher.
 //
 // Reading it doesn't run the releases due, as one could change what a loop
 // around the read iterates. Call RecordReplayGCRelease::ForcePoll() first,
@@ -113,19 +116,11 @@ class RecordReplayWeakMember final {
   RecordReplayWeakMember(const RecordReplayWeakMember&) = delete;
   RecordReplayWeakMember& operator=(const RecordReplayWeakMember&) = delete;
 
-  // Clears an untracked target. The GC and its poll clear a tracked one.
-  RecordReplayWeakMember& operator=(std::nullptr_t) {
-    DCHECK(!watcher_);
-    weak_ = nullptr;
-    return *this;
-  }
-
-  void Track(v8::Isolate* isolate,
-             base::OnceClosure release = base::OnceClosure()) {
+  void Track(v8::Isolate* isolate) {
     DCHECK(!watcher_);
     if (T* target = weak_.Get()) {
       watcher_ =
-          RecordReplayGCWatcher<T>::Track(isolate, target, std::move(release));
+          RecordReplayGCWatcher<T>::Track(isolate, target, base::OnceClosure());
     }
   }
 
@@ -133,8 +128,6 @@ class RecordReplayWeakMember final {
   operator T*() const { return Get(); }
   T* operator->() const { return Get(); }
   T& operator*() const { return *Get(); }
-
-  bool IsTracked() const { return !!watcher_; }
 
   void Trace(Visitor* visitor) const {
     visitor->Trace(weak_);

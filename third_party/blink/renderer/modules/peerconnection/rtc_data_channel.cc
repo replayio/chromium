@@ -71,6 +71,7 @@
 #include "third_party/blink/renderer/modules/peerconnection/rtc_peer_connection.h"
 #include "third_party/blink/renderer/platform/bindings/exception_code.h"
 #include "third_party/blink/renderer/platform/bindings/exception_state.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/blob/blob_data.h"
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
 #include "third_party/blink/renderer/platform/heap/persistent.h"
@@ -251,7 +252,9 @@ bool RTCDataChannel::Observer::is_registered() const {
 
 void RTCDataChannel::Observer::RecordReplayTrack(v8::Isolate* isolate) {
   // Unregistering when the recording's GC collected the channel replays, and
-  // the callbacks below find the channel gone on both sides or on neither.
+  // the callbacks below find the channel gone on both sides or on neither. The
+  // release doesn't hold the last reference to this, as the constructor leaks
+  // one.
   blink_channel_.Track(
       isolate, blink::BindOnce(&Observer::Unregister,
                                scoped_refptr<Observer>(this)));
@@ -267,13 +270,6 @@ void RTCDataChannel::Observer::Unregister() {
   if (!recordreplay::AreEventsDisallowed("RTCDataChannel::Observer::Unregister"))
     webrtc_channel_->UnregisterObserver();
   blink_channel_.Clear();
-}
-
-void RTCDataChannel::Observer::RegisterChannel() {
-  DCHECK(main_thread_->BelongsToCurrentThread());
-  if (RTCDataChannel* channel = blink_channel_.Get()) {
-    channel->RegisterObserver();
-  }
 }
 
 void RTCDataChannel::Observer::OnStateChange() {
@@ -361,8 +357,18 @@ RTCDataChannel::RTCDataChannel(
     // to be transferred. See:
     // https://w3c.github.io/webrtc-extensions/#rtcdatachannel-transferable
     context->GetTaskRunner(TaskType::kNetworking)
-        ->PostTask(FROM_HERE,
-                   blink::BindOnce(&Observer::RegisterChannel, observer_));
+        ->PostTask(
+            FROM_HERE,
+            blink::BindOnce(
+                [](RTCDataChannel* channel) {
+                  // The replay keeps the channel alive for longer, except one
+                  // which was transferred, and that isn't registered.
+                  channel = RecordReplayGCRelease::RecordedAliveIfKept(channel);
+                  if (channel) {
+                    channel->RegisterObserver();
+                  }
+                },
+                WrapWeakPersistent(this)));
   } else {
     RegisterObserver();
   }

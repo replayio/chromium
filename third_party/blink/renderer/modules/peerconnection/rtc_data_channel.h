@@ -181,9 +181,6 @@ class MODULES_EXPORT RTCDataChannel final
     // called on the main thread.
     void Unregister();
 
-    // Registers with the channel, unless the blink channel is gone.
-    void RegisterChannel();
-
     // See RecordReplayWeakPersistent.
     void RecordReplayTrack(v8::Isolate* isolate);
     void RecordReplayUntrack();
