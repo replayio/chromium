@@ -10,11 +10,12 @@
 #include "base/memory/scoped_refptr.h"
 #include "third_party/blink/public/common/scheduler/task_attribution_id.h"
 #include "third_party/blink/renderer/bindings/core/v8/script_promise.h"
-#include "third_party/blink/renderer/platform/bindings/record_replay_weak_set.h"
 #include "third_party/blink/renderer/core/core_export.h"
 #include "third_party/blink/renderer/core/execution_context/execution_context.h"
 #include "third_party/blink/renderer/core/execution_context/execution_context_lifecycle_observer.h"
 #include "third_party/blink/renderer/core/scheduler/dom_task_signal.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_weak_set.h"
 #include "third_party/blink/renderer/platform/bindings/script_wrappable.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_map.h"
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
@@ -132,22 +133,20 @@ class CORE_EXPORT DOMScheduler : public ScriptWrappable,
     void SetPriority(WebSchedulingPriority);
 
     // Replay: destroying the WebSchedulingTaskQueue changes the frame's
-    // scheduler, and the GC collects this at different points on each side.
-    // This makes that happen at the GC poll after the recording's GC collected
-    // it instead, on both sides (see RecordReplayGCRelease).
+    // scheduler, so for a queue the GC collects this makes that happen at the
+    // GC poll. Where that can't be tracked, the queue goes with this as usual.
     void RecordReplayDestroyAtRelease();
 
    private:
-    using RecordReplayTaskQueue =
-        base::RefCountedData<std::unique_ptr<WebSchedulingTaskQueue>>;
-
-    WebSchedulingTaskQueue& GetWebSchedulingTaskQueue();
+    static void RecordReplayTakeTaskQueue(
+        DOMTaskQueue* queue,
+        std::unique_ptr<WebSchedulingTaskQueue>& taken);
 
     std::unique_ptr<WebSchedulingTaskQueue> web_scheduling_task_queue_;
-    // Replay: holds the queue in place of `web_scheduling_task_queue_`,
-    // shared with the release which destroys it.
-    scoped_refptr<RecordReplayTaskQueue> record_replay_task_queue_;
-    Member<RecordReplayGCReleaseToken> record_replay_release_token_;
+    RecordReplayGCReleasedResources<DOMTaskQueue,
+                                    std::unique_ptr<WebSchedulingTaskQueue>,
+                                    &DOMTaskQueue::RecordReplayTakeTaskQueue>
+        record_replay_task_queue_;
     scoped_refptr<base::SingleThreadTaskRunner> task_runner_;
     WebSchedulingPriority priority_;
     Member<DOMTaskSignal::AlgorithmHandle> priority_change_handle_;

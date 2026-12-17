@@ -44,7 +44,6 @@ void TimedCanvasDrawListener::RequestFrameTimerFired(TimerBase*) {
 
 void TimedCanvasDrawListener::RecordReplayStop() {
   request_frame_timer_.Stop();
-  OnRequestCanvasDrawListener::RecordReplayStop();
 }
 
 void TimedCanvasDrawListener::Trace(Visitor* visitor) const {

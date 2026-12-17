@@ -16,6 +16,7 @@
 #include "third_party/blink/renderer/core/intersection_observer/intersection_geometry.h"
 #include "third_party/blink/renderer/core/intersection_observer/intersection_observation.h"
 #include "third_party/blink/renderer/platform/bindings/exception_state.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/bindings/record_replay_weak_set.h"
 #include "third_party/blink/renderer/platform/bindings/script_wrappable.h"
 #include "third_party/blink/renderer/platform/geometry/length.h"
@@ -261,7 +262,6 @@ class CORE_EXPORT IntersectionObserver final
  private:
   bool NeedsDelivery() const { return !active_observations_.empty(); }
   void ProcessCustomWeakness(const LivenessBroker&);
-  void RecordReplayRootCollected(RecordReplayGCReleaseToken*);
 
   const Member<IntersectionObserverDelegate> delegate_;
 
@@ -271,13 +271,9 @@ class CORE_EXPORT IntersectionObserver final
   // We use UntracedMember<> here to do custom weak processing.
   UntracedMember<Node> root_;
   // While recording or replaying, the root's collection disconnects the
-  // observer at the GC poll after the recording's GC collected it, on both
-  // sides, and readers of the root poll first. The entry dies with the root,
-  // and its token notes that. Where the release can't be tracked, the root is
-  // kept alive instead.
-  HeapHashMap<WeakMember<Node>, Member<RecordReplayGCReleaseToken>>
-      record_replay_root_token_;
-  bool record_replay_root_tracked_ = false;
+  // observer at the GC poll, and readers of the root poll first.
+  Member<RecordReplayGCWatcher<Node>> record_replay_root_watcher_;
+  // While recording or replaying, the root where its release can't be tracked.
   Member<Node> replay_strong_root_;
 
   ObservationSet observations_;

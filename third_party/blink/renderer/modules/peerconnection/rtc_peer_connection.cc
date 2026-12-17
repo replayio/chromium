@@ -849,14 +849,8 @@ RTCPeerConnection::RTCPeerConnection(
   suppress_events_ = false;
   if (recordreplay::IsRecordingOrReplaying("leak-references",
                                            "RTCPeerConnection")) {
-    record_replay_disposed_handler_ = base::MakeRefCounted<
-        base::RefCountedData<std::unique_ptr<RTCPeerConnectionHandler>>>();
-    record_replay_dispose_id_ = RecordReplayGCRelease::Track(
-        context->GetIsolate(), this,
-        blink::BindOnce(&RTCPeerConnection::RecordReplayDispose,
-                        record_replay_disposed_handler_,
-                        WrapWeakPersistent(this)));
-    if (!record_replay_dispose_id_) {
+    record_replay_handler_.Track(context->GetIsolate(), this);
+    if (!record_replay_handler_.IsTracked()) {
       replay_strong_self_ = this;
     }
   }
@@ -875,24 +869,20 @@ RTCPeerConnection::~RTCPeerConnection() {
 }
 
 // static
-void RTCPeerConnection::RecordReplayDispose(
-    scoped_refptr<
-        base::RefCountedData<std::unique_ptr<RTCPeerConnectionHandler>>>
-        disposed_handler,
-    RTCPeerConnection* connection) {
-  // Only the replay finds the connection, which the recording's GC collected.
-  if (connection) {
-    connection->record_replay_dispose_id_ = 0;
-    connection->Dispose();
+void RTCPeerConnection::RecordReplayTakeHandler(
+    RTCPeerConnection* connection,
+    std::unique_ptr<RTCPeerConnectionHandler>& taken) {
+  taken = std::move(connection->peer_handler_);
+  // When recording, Dispose() does this. The replay only gets there when its
+  // own GC collects the connection.
+  if (recordreplay::IsReplaying() &&
+      connection->rtp_contributing_source_cache_.has_value()) {
+    connection->rtp_contributing_source_cache_.value().Shutdown();
   }
-  disposed_handler->data.reset();
 }
 
 void RTCPeerConnection::Dispose() {
-  if (RecordReplayGCRelease::OnCollected(record_replay_dispose_id_) &&
-      recordreplay::IsRecording()) {
-    record_replay_disposed_handler_->data = std::move(peer_handler_);
-  }
+  record_replay_handler_.OnCollected();
   // Promptly clears the handler so that content doesn't access it in a lazy
   // sweeping phase. Other references to the handler use a weak pointer,
   // preventing access.
@@ -3305,6 +3295,7 @@ void RTCPeerConnection::Trace(Visitor* visitor) const {
   visitor->Trace(dtls_transports_by_native_transport_);
   visitor->Trace(ice_transports_by_native_transport_);
   visitor->Trace(record_replay_dtls_transports_);
+  visitor->Trace(record_replay_handler_);
   visitor->Trace(sctp_transport_);
   EventTarget::Trace(visitor);
   ExecutionContextLifecycleObserver::Trace(visitor);

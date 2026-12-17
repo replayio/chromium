@@ -245,7 +245,7 @@ void BaseRenderingContext2D::RecordReplayTrackBackingRelease(
 }
 
 void BaseRenderingContext2D::RecordReplayOnBackingCollected() {
-  record_replay_backing_.OnCollected(this);
+  record_replay_backing_.OnCollected();
 }
 
 // static
@@ -1109,6 +1109,7 @@ void BaseRenderingContext2D::Trace(Visitor* visitor) const {
   visitor->Trace(dispatch_context_lost_event_timer_);
   visitor->Trace(dispatch_context_restored_event_timer_);
   visitor->Trace(try_restore_context_event_timer_);
+  visitor->Trace(record_replay_backing_);
   CanvasRenderingContext::Trace(visitor);
   Canvas2DRecorderContext::Trace(visitor);
 }
