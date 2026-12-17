@@ -262,12 +262,9 @@ class CORE_EXPORT ImageResourceContent final
 
   scoped_refptr<Image> CreateImage(bool is_multipart);
   void ClearImage();
-  void RecordReplayTrackSVGImage(scoped_refptr<SVGImage>);
-  void RecordReplayUntrackSVGImage();
-  class RecordReplaySVGImageToken;
-  static void RecordReplayReleaseSVGImage(scoped_refptr<Image>,
-                                          ImageResourceContent*,
-                                          RecordReplaySVGImageToken*);
+  void RecordReplayTrackSVGImage(SVGImage&);
+  static void RecordReplayTakeSVGImage(ImageResourceContent* content,
+                                       scoped_refptr<blink::Image>& taken);
 
   enum NotifyFinishOption { kShouldNotifyFinish, kDoNotNotifyFinish };
 
@@ -291,9 +288,12 @@ class CORE_EXPORT ImageResourceContent final
   float device_pixel_ratio_header_value_ = 1.0;
 
   scoped_refptr<blink::Image> image_;
-  // While recording or replaying, the release of an SVG image (see
-  // RecordReplayTrackSVGImage()). It dies with the content, and reports that.
-  Member<RecordReplaySVGImageToken> record_replay_svg_image_token_;
+  // See RecordReplayTrackSVGImage().
+  RecordReplayGCReleasedResources<
+      ImageResourceContent,
+      scoped_refptr<blink::Image>,
+      &ImageResourceContent::RecordReplayTakeSVGImage>
+      record_replay_svg_image_;
 
   base::TimeTicks discovery_time_;
 

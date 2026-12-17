@@ -132,22 +132,19 @@ class CORE_EXPORT DOMScheduler : public ScriptWrappable,
     void SetPriority(WebSchedulingPriority);
 
     // Replay: destroying the WebSchedulingTaskQueue changes the frame's
-    // scheduler, and the GC collects this at different points on each side.
-    // This makes that happen at the GC poll after the recording's GC collected
-    // it instead, on both sides (see RecordReplayGCRelease).
+    // scheduler, so for a queue the GC collects this makes that happen at the
+    // GC poll. Where that can't be tracked, the queue goes with this as usual.
     void RecordReplayDestroyAtRelease();
 
    private:
-    using RecordReplayTaskQueue =
-        base::RefCountedData<std::unique_ptr<WebSchedulingTaskQueue>>;
-
-    WebSchedulingTaskQueue& GetWebSchedulingTaskQueue();
-
     std::unique_ptr<WebSchedulingTaskQueue> web_scheduling_task_queue_;
-    // Replay: holds the queue in place of `web_scheduling_task_queue_`,
-    // shared with the release which destroys it.
-    scoped_refptr<RecordReplayTaskQueue> record_replay_task_queue_;
-    Member<RecordReplayGCReleaseToken> record_replay_release_token_;
+    static void RecordReplayTakeTaskQueue(
+        DOMTaskQueue* queue,
+        std::unique_ptr<WebSchedulingTaskQueue>& taken);
+    RecordReplayGCReleasedResources<DOMTaskQueue,
+                                    std::unique_ptr<WebSchedulingTaskQueue>,
+                                    &DOMTaskQueue::RecordReplayTakeTaskQueue>
+        record_replay_task_queue_;
     scoped_refptr<base::SingleThreadTaskRunner> task_runner_;
     WebSchedulingPriority priority_;
     Member<DOMTaskSignal::AlgorithmHandle> priority_change_handle_;

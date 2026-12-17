@@ -319,7 +319,7 @@ bool HTMLCanvasElement::PrepareTransferableResource(
 }
 
 void HTMLCanvasElement::Dispose() {
-  record_replay_compositing_.OnCollected(this);
+  record_replay_compositing_.OnCollected();
   disposing_ = true;
   // It's possible that the placeholder frame has been disposed but its ID still
   // exists. Make sure that it gets unregistered here
@@ -1733,6 +1733,7 @@ void HTMLCanvasElement::Trace(Visitor* visitor) const {
   visitor->Trace(context_);
   visitor->Trace(accessibility_manager_);
   visitor->Trace(hit_testable_descendants_);
+  visitor->Trace(record_replay_compositing_);
   ExecutionContextLifecycleObserver::Trace(visitor);
   PageVisibilityObserver::Trace(visitor);
   CanvasRenderingContextHost::Trace(visitor);

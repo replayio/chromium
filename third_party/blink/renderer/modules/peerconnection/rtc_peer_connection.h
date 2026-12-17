@@ -599,23 +599,18 @@ class MODULES_EXPORT RTCPeerConnection final
   // and https://w3c.github.io/webrtc-extensions/#ice-csp-modifications.
   bool are_ice_candidates_administratively_prohibited_ = false;
 
-  // While recording or replaying, the GC collecting a closed peer connection
-  // destroys its RTCPeerConnectionHandler at the GC poll after the recording's
-  // GC collected it, on both sides, instead of from Dispose(): the handler's
-  // destruction releases the RTP senders' track adapters (removing their
-  // WebRTC audio sinks from the local tracks the capture thread delivers to),
-  // sends RemoveTrack over mojo, and releases the native peer connection on
-  // the signaling thread. When recording, Dispose() hands the handler to the
-  // release, which holds `record_replay_disposed_handler_`. The replay keeps
-  // the connection alive until the release disposes it.
-  int record_replay_dispose_id_ = 0;
-  scoped_refptr<
-      base::RefCountedData<std::unique_ptr<RTCPeerConnectionHandler>>>
-      record_replay_disposed_handler_;
-  static void RecordReplayDispose(
-      scoped_refptr<
-          base::RefCountedData<std::unique_ptr<RTCPeerConnectionHandler>>>,
-      RTCPeerConnection*);
+  // While recording or replaying, the handler of a collected peer connection is
+  // destroyed at the GC poll: that releases the RTP senders' track adapters
+  // (removing their WebRTC audio sinks from the local tracks the capture thread
+  // delivers to), sends RemoveTrack over mojo, and releases the native peer
+  // connection on the signaling thread.
+  static void RecordReplayTakeHandler(
+      RTCPeerConnection* connection,
+      std::unique_ptr<RTCPeerConnectionHandler>& taken);
+  RecordReplayGCReleasedResources<RTCPeerConnection,
+                                  std::unique_ptr<RTCPeerConnectionHandler>,
+                                  &RTCPeerConnection::RecordReplayTakeHandler>
+      record_replay_handler_;
   // Where the release can't be tracked, the connection is never collected.
   SelfKeepAlive<RTCPeerConnection> replay_strong_self_{{}};
 };

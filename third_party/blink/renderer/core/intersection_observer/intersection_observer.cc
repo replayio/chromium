@@ -340,16 +340,17 @@ IntersectionObserver::IntersectionObserver(
       expose_occluder_id_(params.expose_occluder_id),
       hit_node_cb_(std::move(params.hit_node_cb)) {
   if (params.root) {
-    // See record_replay_root_token_.
     if (recordreplay::IsRecordingOrReplaying("leak-references",
                                              "IntersectionObserver")) {
-      if (auto* token = RecordReplayGCReleaseToken::TrackRelease(
-              v8::Isolate::TryGetCurrent(), params.root,
-              BindOnce(&IntersectionObserver::RecordReplayRootCollected,
-                       WrapWeakPersistent(this)))) {
-        record_replay_root_token_.Set(params.root, token);
-        record_replay_root_tracked_ = true;
-      } else {
+      root_.Track(v8::Isolate::TryGetCurrent(),
+                  BindOnce(
+                      [](IntersectionObserver* observer) {
+                        if (observer) {
+                          observer->disconnect();
+                        }
+                      },
+                      WrapWeakPersistent(this)));
+      if (!root_.IsTracked()) {
         replay_strong_root_ = params.root;
       }
     }
@@ -378,22 +379,14 @@ IntersectionObserver::IntersectionObserver(
 void IntersectionObserver::ProcessCustomWeakness(const LivenessBroker& info) {
   // For explicit-root observers, if the root element disappears for any reason,
   // any remaining obsevations must be dismantled.
-  if (root() && !info.IsHeapObjectAlive(root()))
-    root_ = nullptr;
-  // See record_replay_root_token_.
-  if (record_replay_root_tracked_) {
+  // The release Track() was given does this at the GC poll instead.
+  if (root_.IsTracked()) {
     return;
   }
+  if (root() && !info.IsHeapObjectAlive(root()))
+    root_ = nullptr;
   if (!RootIsImplicit() && !root())
     disconnect();
-}
-
-void IntersectionObserver::RecordReplayRootCollected(
-    RecordReplayGCReleaseToken* token) {
-  // Null when recording, where the GC cleared the root already.
-  root_ = nullptr;
-  record_replay_root_token_.clear();
-  disconnect();
 }
 
 Node* IntersectionObserver::rootForBinding() {
@@ -540,7 +533,7 @@ void IntersectionObserver::Trace(Visitor* visitor) const {
       IntersectionObserver, &IntersectionObserver::ProcessCustomWeakness>(this);
   visitor->Trace(delegate_);
   visitor->Trace(observations_);
-  visitor->Trace(record_replay_root_token_);
+  visitor->Trace(root_);
   visitor->Trace(replay_strong_root_);
   visitor->Trace(active_observations_);
   ScriptWrappable::Trace(visitor);

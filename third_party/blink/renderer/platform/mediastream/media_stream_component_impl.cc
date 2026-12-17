@@ -92,13 +92,8 @@ MediaStreamComponentImpl::MediaStreamComponentImpl(
   CheckSourceAndTrackSameType(source, platform_track_.get());
   if (recordreplay::IsRecordingOrReplaying("leak-references",
                                            "MediaStreamComponent")) {
-    record_replay_disposed_track_ =
-        base::MakeRefCounted<RecordReplayDisposedTrack>();
-    record_replay_dispose_id_ = RecordReplayGCRelease::Track(
-        v8::Isolate::TryGetCurrent(), this,
-        blink::BindOnce(&MediaStreamComponentImpl::RecordReplayDispose,
-                        record_replay_disposed_track_, WrapPersistent(source),
-                        WrapWeakPersistent(this)));
+    record_replay_track_.Track(v8::Isolate::TryGetCurrent(), this,
+                               {.source = source});
   }
 }
 
@@ -121,23 +116,14 @@ MediaStreamComponentImpl* MediaStreamComponentImpl::Clone() const {
 }
 
 // static
-void MediaStreamComponentImpl::RecordReplayDispose(
-    scoped_refptr<RecordReplayDisposedTrack> disposed_track,
-    MediaStreamSource*,
-    MediaStreamComponentImpl* component) {
-  // Only the replay finds the component, which the recording's GC collected.
-  if (component) {
-    component->record_replay_dispose_id_ = 0;
-    component->Dispose();
-  }
-  disposed_track->data.reset();
+void MediaStreamComponentImpl::RecordReplayTakeTrack(
+    MediaStreamComponentImpl* component,
+    RecordReplayTrack& taken) {
+  taken.platform_track = std::move(component->platform_track_);
 }
 
 void MediaStreamComponentImpl::Dispose() {
-  if (RecordReplayGCRelease::OnCollected(record_replay_dispose_id_) &&
-      recordreplay::IsRecording()) {
-    record_replay_disposed_track_->data = std::move(platform_track_);
-  }
+  record_replay_track_.OnCollected();
   platform_track_.reset();
 }
 
@@ -213,6 +199,7 @@ String MediaStreamComponentImpl::ToString() const {
 
 void MediaStreamComponentImpl::Trace(Visitor* visitor) const {
   visitor->Trace(source_);
+  visitor->Trace(record_replay_track_);
   MediaStreamComponent::Trace(visitor);
 }
 
