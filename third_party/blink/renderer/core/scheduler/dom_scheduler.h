@@ -138,10 +138,11 @@ class CORE_EXPORT DOMScheduler : public ScriptWrappable,
     void RecordReplayDestroyAtRelease();
 
    private:
-    std::unique_ptr<WebSchedulingTaskQueue> web_scheduling_task_queue_;
     static void RecordReplayTakeTaskQueue(
         DOMTaskQueue* queue,
         std::unique_ptr<WebSchedulingTaskQueue>& taken);
+
+    std::unique_ptr<WebSchedulingTaskQueue> web_scheduling_task_queue_;
     RecordReplayGCReleasedResources<DOMTaskQueue,
                                     std::unique_ptr<WebSchedulingTaskQueue>,
                                     &DOMTaskQueue::RecordReplayTakeTaskQueue>

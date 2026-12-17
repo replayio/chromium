@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "base/functional/callback.h"
+#include "base/record_replay.h"
 #include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
 #include "third_party/blink/renderer/platform/heap/member.h"
@@ -30,8 +31,8 @@ namespace blink {
 //   GC collected it (see RecordReplayGCRelease), and that poll clears the
 //   handle. The release Track() was given then runs on both sides, and does
 //   what losing the target means to the handle's owner.
-// - Get() runs the releases due first, so it finds the target on both sides or
-//   on neither. Read it with Get() only at points which replay.
+// - PollAndGet() runs the releases due first, so it finds the target on both
+//   sides or on neither. Use it at points which replay, such as in a task.
 //
 // Without recording or replaying, or where the target can't be tracked, this
 // is a plain WeakPersistent. Like one, it belongs to an object off Blink's
@@ -47,30 +48,28 @@ class RecordReplayWeakPersistent final {
   ~RecordReplayWeakPersistent() { Untrack(); }
 
   // Tracks the target, when recording or replaying. `release` runs at the GC
-  // poll after the recording's GC collected it, on both sides. It must not hold
-  // the last reference to this handle's owner: the isolate's teardown deletes
-  // releases which didn't run, and the owner would untrack the target from
-  // there.
+  // poll after the recording's GC collected it, on both sides.
   void Track(v8::Isolate* isolate,
              base::OnceClosure release = base::OnceClosure()) {
     DCHECK(!watcher_);
-    if (T* target = weak_.Get()) {
+    T* target = weak_.Get();
+    if (target && recordreplay::IsRecordingOrReplaying()) {
       watcher_ =
           RecordReplayGCWatcher<T>::Track(isolate, target, std::move(release));
     }
   }
 
-  T* Get() const {
+  T* PollAndGet() const {
     if (watcher_) {
       RecordReplayGCRelease::ForcePoll();
     }
-    return Peek();
+    return Get();
   }
 
-  // Get() without running the releases due, which gives what the GC left on
-  // this side. For code which runs in the GC or must not record anything, such
-  // as a destructor's checks.
-  T* Peek() const { return watcher_ ? watcher_->target() : weak_.Get(); }
+  // Doesn't run the releases due, so it gives what the GC left on this side.
+  // For code which runs in the GC or must not record anything, such as a
+  // destructor's checks.
+  T* Get() const { return watcher_ ? watcher_->target() : weak_.Get(); }
 
   // Clears the handle and drops its release. Inside the GC, a tracked handle
   // is left to its release instead: there the GC collecting the target is what
@@ -119,7 +118,8 @@ class RecordReplayWeakMember final {
 
   void Track(v8::Isolate* isolate) {
     DCHECK(!watcher_);
-    if (T* target = weak_.Get()) {
+    T* target = weak_.Get();
+    if (target && recordreplay::IsRecordingOrReplaying()) {
       watcher_ =
           RecordReplayGCWatcher<T>::Track(isolate, target, base::OnceClosure());
     }

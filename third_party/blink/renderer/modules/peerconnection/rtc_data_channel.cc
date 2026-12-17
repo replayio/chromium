@@ -247,14 +247,12 @@ RTCDataChannel::Observer::channel() const {
 
 bool RTCDataChannel::Observer::is_registered() const {
   DCHECK(main_thread_->BelongsToCurrentThread());
-  return blink_channel_.Peek() != nullptr;
+  return blink_channel_.Get() != nullptr;
 }
 
 void RTCDataChannel::Observer::RecordReplayTrack(v8::Isolate* isolate) {
   // Unregistering when the recording's GC collected the channel replays, and
-  // the callbacks below find the channel gone on both sides or on neither. The
-  // release doesn't hold the last reference to this, as the constructor leaks
-  // one.
+  // the callbacks below find the channel gone on both sides or on neither.
   blink_channel_.Track(
       isolate, blink::BindOnce(&Observer::Unregister,
                                scoped_refptr<Observer>(this)));
@@ -309,28 +307,31 @@ bool RTCDataChannel::Observer::IsOkToCallOnTheNetworkThread() {
 void RTCDataChannel::Observer::OnStateChangeImpl(
     webrtc::DataChannelInterface::DataState state) {
   DCHECK(main_thread_->BelongsToCurrentThread());
-  if (RTCDataChannel* channel = blink_channel_.Get())
+  if (RTCDataChannel* channel = blink_channel_.PollAndGet()) {
     channel->OnStateChange(state);
+  }
 }
 
 void RTCDataChannel::Observer::OnBufferedAmountChangeImpl(
     unsigned sent_data_size) {
   DCHECK(main_thread_->BelongsToCurrentThread());
-  if (RTCDataChannel* channel = blink_channel_.Get())
+  if (RTCDataChannel* channel = blink_channel_.PollAndGet()) {
     channel->OnBufferedAmountChange(sent_data_size);
+  }
 }
 
 void RTCDataChannel::Observer::OnMaxMessageSizeImpl(int max_message_size) {
   DCHECK(main_thread_->BelongsToCurrentThread());
-  if (RTCDataChannel* channel = blink_channel_.Get()) {
+  if (RTCDataChannel* channel = blink_channel_.PollAndGet()) {
     channel->OnMaxMessageSizeChange(max_message_size);
   }
 }
 
 void RTCDataChannel::Observer::OnMessageImpl(webrtc::DataBuffer buffer) {
   DCHECK(main_thread_->BelongsToCurrentThread());
-  if (RTCDataChannel* channel = blink_channel_.Get())
+  if (RTCDataChannel* channel = blink_channel_.PollAndGet()) {
     channel->OnMessage(std::move(buffer));
+  }
 }
 
 // static
@@ -348,9 +349,8 @@ RTCDataChannel::RTCDataChannel(
           context->GetTaskRunner(TaskType::kNetworking),
           this,
           std::move(data_channel))) {
-  // Only with the reference the observer's constructor leaks.
-  if (recordreplay::IsRecordingOrReplaying(
-          "leak-references", "RTCDataChannel::Observer::Observer")) {
+  if (recordreplay::IsRecordingOrReplaying("leak-references",
+                                           "RTCDataChannel")) {
     observer_->RecordReplayTrack(context->GetIsolate());
   }
   if (RuntimeEnabledFeatures::TransferableRTCDataChannelEnabled()) {
