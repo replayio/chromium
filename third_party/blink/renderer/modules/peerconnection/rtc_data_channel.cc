@@ -348,27 +348,32 @@ RTCDataChannel::RTCDataChannel(
           context->GetTaskRunner(TaskType::kNetworking),
           this,
           std::move(data_channel))) {
-  if (recordreplay::IsRecordingOrReplaying("leak-references",
-                                           "RTCDataChannel")) {
+  // Only with the reference the observer's constructor leaks.
+  if (recordreplay::IsRecordingOrReplaying(
+          "leak-references", "RTCDataChannel::Observer::Observer")) {
     observer_->RecordReplayTrack(context->GetIsolate());
   }
   if (RuntimeEnabledFeatures::TransferableRTCDataChannelEnabled()) {
     // Delay connecting to the observer to give a chance for this RTCDataChannel
     // to be transferred. See:
     // https://w3c.github.io/webrtc-extensions/#rtcdatachannel-transferable
+    base::OnceClosure register_observer = blink::BindOnce(
+        &RTCDataChannel::RegisterObserver, WrapWeakPersistent(this));
+    if (recordreplay::IsRecordingOrReplaying()) {
+      // The replay keeps a channel alive for longer than the recording, except
+      // an untracked one, which was transferred or stopped and so wouldn't be
+      // registered.
+      register_observer = blink::BindOnce(
+          [](RTCDataChannel* channel) {
+            channel = RecordReplayGCRelease::RecordedAliveIfKept(channel);
+            if (channel) {
+              channel->RegisterObserver();
+            }
+          },
+          WrapWeakPersistent(this));
+    }
     context->GetTaskRunner(TaskType::kNetworking)
-        ->PostTask(
-            FROM_HERE,
-            blink::BindOnce(
-                [](RTCDataChannel* channel) {
-                  // The replay keeps the channel alive for longer, except one
-                  // which was transferred, and that isn't registered.
-                  channel = RecordReplayGCRelease::RecordedAliveIfKept(channel);
-                  if (channel) {
-                    channel->RegisterObserver();
-                  }
-                },
-                WrapWeakPersistent(this)));
+        ->PostTask(FROM_HERE, std::move(register_observer));
   } else {
     RegisterObserver();
   }

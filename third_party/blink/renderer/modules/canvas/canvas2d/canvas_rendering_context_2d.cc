@@ -217,8 +217,10 @@ CanvasRenderingContext2D::CanvasRenderingContext2D(
   FlushForImageListener::Get()->AddObserver(this);
   if (recordreplay::IsRecordingOrReplaying()) {
     v8::Isolate* isolate = canvas->GetDocument().GetAgent().isolate();
-    RecordReplayTrackBackingRelease(isolate);
+    // The GC finalizes the newest first, so a context collected with its canvas
+    // releases its backing before the canvas's layer, as without recording.
     canvas->RecordReplayTrackCompositingRelease(isolate);
+    RecordReplayTrackBackingRelease(isolate);
   }
 }
 

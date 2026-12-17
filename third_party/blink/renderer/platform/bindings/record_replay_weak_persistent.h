@@ -83,7 +83,8 @@ class RecordReplayWeakPersistent final {
     weak_.Clear();
   }
 
-  // Drops the release, leaving a plain WeakPersistent to the target.
+  // Drops the release, leaving a plain WeakPersistent to the target. Only for a
+  // caller which holds the target, or is done with the handle.
   void Untrack() {
     if (!watcher_) {
       return;
