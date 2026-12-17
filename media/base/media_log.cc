@@ -111,6 +111,10 @@ std::unique_ptr<MediaLogRecord> MediaLog::CreateRecord(
 }
 
 void MediaLog::InvalidateLog() {
+  // The player of a collected media element is destroyed with events
+  // disallowed. Its demuxer has shut down by then, so the order in which the
+  // lock is taken no longer matters.
+  recordreplay::AutoPassThroughEventsIfDisallowed pass_through;
   base::AutoLock auto_lock(parent_log_record_->lock);
   // Do nothing if this log didn't create the record, i.e.
   // it's not the parent log. The parent log should invalidate itself.
