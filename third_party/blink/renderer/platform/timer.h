@@ -32,7 +32,6 @@
 #include "base/dcheck_is_on.h"
 #include "base/location.h"
 #include "base/memory/raw_ptr.h"
-#include "base/record_replay.h"
 #include "base/task/delay_policy.h"
 #include "base/task/delayed_task_handle.h"
 #include "base/task/single_thread_task_runner.h"
@@ -183,6 +182,16 @@ class HeapTaskRunnerTimer final : public TimerBase {
 
   ~HeapTaskRunnerTimer() final = default;
 
+  // [RecordReplay] While recording, the GC clears the timer's object at points
+  // which don't replay. A class whose collection replays (see
+  // RecordReplayGCWatcher) calls this when recording or replaying, so that the
+  // timer runs the GC releases due before it checks the object. The object is
+  // then still alive on the replay, so the fired method has to check its
+  // watcher's target and do nothing, which only suits a one-shot timer.
+  void RecordReplayPollGCReleasesWhenFired() {
+    record_replay_poll_gc_releases_ = true;
+  }
+
   void Trace(Visitor* visitor) const { visitor->Trace(object_); }
 
  protected:
@@ -192,7 +201,8 @@ class HeapTaskRunnerTimer final : public TimerBase {
     // TODO(https://crbug.com/521917543): avoid UnretainedException().
     return blink::BindOnce(&HeapTaskRunnerTimer::RunInternalTrampoline,
                            blink::subtle::UnretainedException(this),
-                           WrapWeakPersistent(object_.Get()));
+                           WrapWeakPersistent(object_.Get()),
+                           record_replay_poll_gc_releases_);
   }
 
  private:
@@ -201,11 +211,11 @@ class HeapTaskRunnerTimer final : public TimerBase {
   // objects that have not been reclaimed yet must not be touched (which is
   // enforced by ASAN poisoning).
   static void RunInternalTrampoline(HeapTaskRunnerTimer* timer,
-                                    TimerFiredClass* object) {
-    // [RecordReplay] While recording, the GC clears |object| at points which
-    // don't replay. An object whose collection has to replay is tracked, and
-    // the poll makes its timer find it gone on both sides or on neither.
-    if (recordreplay::IsRecordingOrReplaying()) {
+                                    TimerFiredClass* object,
+                                    bool record_replay_poll_gc_releases) {
+    // [RecordReplay] Bound rather than read from |timer|, which must not be
+    // touched once |object| is dead.
+    if (record_replay_poll_gc_releases) {
       RecordReplayPollGCReleases();
     }
     // |object| is null when the garbage collector deemed the timer as
@@ -216,6 +226,7 @@ class HeapTaskRunnerTimer final : public TimerBase {
 
   WeakMember<TimerFiredClass> object_;
   TimerFiredFunction function_;
+  bool record_replay_poll_gc_releases_ = false;
 };
 
 NO_SANITIZE_ADDRESS

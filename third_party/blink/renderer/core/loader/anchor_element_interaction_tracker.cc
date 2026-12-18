@@ -200,6 +200,7 @@ void AnchorElementInteractionTracker::MouseMotionEstimator::RecordReplayTrack(
     record_replay_watcher_ =
         RecordReplayGCWatcher<MouseMotionEstimator>::Track(isolate, this,
                                                           base::OnceClosure());
+    update_timer_.RecordReplayPollGCReleasesWhenFired();
   }
 }
 
@@ -322,8 +323,9 @@ void AnchorElementInteractionTracker::MouseMotionEstimator::OnTimer(
   // [RecordReplay] The timer outlives a document the frame navigated away
   // from. Once the recording's GC collected the estimator, the timer skips
   // this there, while the replay keeps the estimator alive until the GC poll
-  // after that collection. The timer polls first (see HeapTaskRunnerTimer), so
-  // the estimator is gone on both sides or on neither.
+  // after that collection. The timer polls first (see
+  // RecordReplayPollGCReleasesWhenFired()), so the estimator is gone on both
+  // sides or on neither.
   if (record_replay_watcher_ && !record_replay_watcher_->target()) {
     return;
   }
