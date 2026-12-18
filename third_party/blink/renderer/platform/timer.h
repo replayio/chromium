@@ -203,15 +203,16 @@ class HeapTaskRunnerTimer final : public TimerBase {
                                     TimerFiredClass* object) {
     // [RecordReplay] While recording, the GC clears |object| at points which
     // don't replay. A class whose collection replays (see
-    // RecordReplayGCWatcher) declares kRecordReplayPollGCReleasesWhenFired, so
-    // that the GC releases due run before |object| is checked. The object is
-    // then still alive on the replay, so the fired method has to check its
-    // watcher's target and do nothing, which only suits a one-shot timer.
-    if constexpr (requires {
-                    requires TimerFiredClass::
-                        kRecordReplayPollGCReleasesWhenFired;
+    // RecordReplayGCWatcher) declares RecordReplayCollected(). Running the GC
+    // releases due first makes it true on the replay wherever the recording
+    // found |object| cleared, so the timer skips on both sides or on neither.
+    if constexpr (requires(TimerFiredClass* o) {
+                    o->RecordReplayCollected();
                   }) {
       RecordReplayPollGCReleases();
+      if (object && object->RecordReplayCollected()) {
+        return;
+      }
     }
     // |object| is null when the garbage collector deemed the timer as
     // unreachable.

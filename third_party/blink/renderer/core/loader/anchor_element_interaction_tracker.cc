@@ -202,6 +202,11 @@ void AnchorElementInteractionTracker::MouseMotionEstimator::RecordReplayTrack(
   }
 }
 
+bool AnchorElementInteractionTracker::MouseMotionEstimator::
+    RecordReplayCollected() const {
+  return record_replay_watcher_ && !record_replay_watcher_->target();
+}
+
 double AnchorElementInteractionTracker::MouseMotionEstimator::
     GetMouseTangentialAcceleration() const {
   // Tangential acceleration = (a.v)/|v|
@@ -318,15 +323,6 @@ void AnchorElementInteractionTracker::MouseMotionEstimator::Update() {
 
 void AnchorElementInteractionTracker::MouseMotionEstimator::OnTimer(
     TimerBase*) {
-  // [RecordReplay] The timer outlives a document the frame navigated away
-  // from. Once the recording's GC collected the estimator, the timer skips
-  // this there, while the replay keeps the estimator alive until the GC poll
-  // after that collection. The timer polls first (see
-  // kRecordReplayPollGCReleasesWhenFired), so the estimator is gone on both
-  // sides or on neither.
-  if (record_replay_watcher_ && !record_replay_watcher_->target()) {
-    return;
-  }
   RemoveOldDataPoints(clock_->NowTicks());
   Update();
   if (IsEmpty()) {
