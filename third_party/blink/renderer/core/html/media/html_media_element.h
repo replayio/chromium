@@ -918,14 +918,13 @@ class CORE_EXPORT HTMLMediaElement
 
   LazyMediaLoadState lazy_media_load_state_ = LazyMediaLoadState::kNone;
 
-  std::unique_ptr<WebMediaPlayer> web_media_player_;
-
   // [RecordReplay] What Dispose() tears down when the GC collects the element,
   // torn down at the GC poll instead. Shutting the player down removes it from
   // its frame, which schedules an update of the others and requires all of them
   // to be gone when it is destroyed. A frame removed before the poll relies on
   // its context-destroyed notification polling first. The timers repeat until
-  // they are stopped.
+  // they are stopped. The member fills the padding after
+  // |lazy_media_load_state_|.
   struct RecordReplayPlayback {
     RecordReplayPlayback();
     RecordReplayPlayback(RecordReplayPlayback&&);
@@ -943,6 +942,9 @@ class CORE_EXPORT HTMLMediaElement
                                   RecordReplayPlayback,
                                   &HTMLMediaElement::RecordReplayTakePlayback>
       record_replay_playback_;
+
+  std::unique_ptr<WebMediaPlayer> web_media_player_;
+
   raw_ptr<cc::Layer, UnprotectedInRelease | DanglingUntriaged> cc_layer_ =
       nullptr;
 

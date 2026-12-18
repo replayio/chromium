@@ -483,7 +483,9 @@ HTMLMediaElement::HTMLMediaElement(const QualifiedName& tag_name,
   }
   UseCounter::Count(document, WebFeature::kHTMLMediaElement);
 
-  record_replay_playback_.Track(document.GetAgent().isolate(), this);
+  if (recordreplay::IsRecordingOrReplaying()) {
+    record_replay_playback_.Track(document.GetAgent().isolate(), this);
+  }
 }
 
 HTMLMediaElement::~HTMLMediaElement() {
