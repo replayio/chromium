@@ -7,6 +7,7 @@
 
 #include <cstdint>
 
+#include "base/record_replay.h"
 #include "base/time/time.h"
 #include "base/unguessable_token.h"
 #include "third_party/blink/public/common/features.h"
@@ -38,6 +39,11 @@ class CORE_EXPORT SoftNavigationContext
   USING_PRE_FINALIZER(SoftNavigationContext, Dispose);
 
  public:
+  // Replay: hash tables keyed by contexts hash them by this id, so that a
+  // replay visits the contexts presented in a frame, and the ones waiting for
+  // a paint timestamp, in the recording's order.
+  HAS_RECORD_REPLAY_ID();
+
   // Each `SoftNavigationContext` has a strictly increasing numeric ID
   // (`ContextId()`), which that can be used to determine the order of
   // interactions. `NextContextId()` is the next ID that will be used, and it
