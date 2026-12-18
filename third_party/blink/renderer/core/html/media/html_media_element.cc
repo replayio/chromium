@@ -502,7 +502,7 @@ void HTMLMediaElement::Dispose() {
   // See Document::isDelayingLoadEvent().
   // Also see http://crbug.com/275223 for more details.
   is_disposing_ = true;
-  record_replay_playback_.OnCollected(this);
+  record_replay_playback_.OnCollected();
   ClearMediaPlayerAndAudioSourceProviderClientWithoutLocking();
 
   progress_event_timer_.Shutdown();
@@ -4926,6 +4926,7 @@ void HTMLMediaElement::Trace(Visitor* visitor) const {
   visitor->Trace(opener_document_);
   visitor->Trace(opener_context_observer_);
   visitor->Trace(remote_playback_client_);
+  visitor->Trace(record_replay_playback_);
   Supplementable<HTMLMediaElement>::Trace(visitor);
   HTMLElement::Trace(visitor);
   ExecutionContextLifecycleStateObserver::Trace(visitor);
