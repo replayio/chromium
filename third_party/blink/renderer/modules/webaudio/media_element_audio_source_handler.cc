@@ -6,6 +6,7 @@
 
 #include <memory>
 
+#include "base/record_replay.h"
 #include "base/synchronization/lock.h"
 #include "media/base/audio_bus.h"
 #include "media/base/sinc_resampler.h"
@@ -19,6 +20,7 @@
 #include "third_party/blink/renderer/modules/webaudio/audio_node_output.h"
 #include "third_party/blink/renderer/platform/audio/audio_utilities.h"
 #include "third_party/blink/renderer/platform/bindings/exception_state.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
 #include "third_party/blink/renderer/platform/weborigin/security_origin.h"
 #include "third_party/blink/renderer/platform/wtf/cross_thread_functional.h"
@@ -180,7 +182,15 @@ void MediaElementAudioSourceHandler::Process(uint32_t number_of_frames) {
   // case.
   base::AutoTryLock try_locker(process_lock_);
   if (try_locker.is_acquired()) {
-    if (!MediaElement() || !source_sample_rate_) {
+    CrossThreadPersistent<HTMLMediaElement> element = MediaElement();
+    // The recording's GC clears the element here at once, while replaying
+    // keeps it alive until the GC poll (see RecordReplayGCRelease). Render
+    // quanta in between follow what the recording found.
+    if (recordreplay::IsRecordingOrReplaying() &&
+        !RecordReplayGCRelease::RecordedAlive(element.Get())) {
+      element = nullptr;
+    }
+    if (!element || !source_sample_rate_) {
       output_bus->Zero();
       return;
     }
@@ -193,7 +203,7 @@ void MediaElementAudioSourceHandler::Process(uint32_t number_of_frames) {
       return;
     }
 
-    AudioSourceProvider& provider = MediaElement()->GetAudioSourceProvider();
+    AudioSourceProvider& provider = element->GetAudioSourceProvider();
     // Grab data from the provider so that the element continues to make
     // progress, even if we're going to output silence anyway.
     const int frames_int = base::checked_cast<int>(number_of_frames);
