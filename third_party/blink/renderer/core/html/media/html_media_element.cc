@@ -5331,6 +5331,11 @@ void HTMLMediaElement::OnRemotePlaybackDisabled(bool disabled) {
 }
 
 void HTMLMediaElement::OnFrameHidden() {
+  // Collected when recording (see
+  // LocalFrame::OnFrameVisibilityChangedForMediaPlayback()).
+  if (is_disposing_) {
+    return;
+  }
   if (is_frame_hidden_.has_value() && is_frame_hidden_.value()) {
     return;
   }
@@ -5347,6 +5352,11 @@ void HTMLMediaElement::OnFrameHidden() {
 }
 
 void HTMLMediaElement::OnFrameShown() {
+  // Collected when recording (see
+  // LocalFrame::OnFrameVisibilityChangedForMediaPlayback()).
+  if (is_disposing_) {
+    return;
+  }
   if (is_frame_hidden_.has_value() && !is_frame_hidden_.value()) {
     return;
   }
