@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "base/notimplemented.h"
+#include "base/record_replay.h"
 #include "third_party/blink/renderer/core/html/media/html_media_element.h"
 #include "third_party/blink/renderer/core/html/track/audio_track.h"
 #include "third_party/blink/renderer/core/html/track/audio_track_list.h"
@@ -479,7 +480,8 @@ bool CrossThreadMediaSourceAttachment::RunExclusively(
 
 void CrossThreadMediaSourceAttachment::Unregister() {
   DVLOG(1) << __func__ << " this=" << this;
-  base::AutoLock lock(attachment_state_lock_);
+  // Reached from the GC when it finalizes the last handle.
+  recordreplay::AutoLockMaybeEventsDisallowed lock(attachment_state_lock_);
   // Called by ~HandleAttachmentProvider() if all MediaSourceHandle instances
   // were destroyed without TakeAttachment() being called. Drop our strong
   // reference to the worker MediaSource to break the reference cycle with

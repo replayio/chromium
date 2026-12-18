@@ -203,7 +203,10 @@ class CrossThreadMediaSourceAttachment final
   void VerifyCalledWhileContextsAliveForDebugging() const
       EXCLUSIVE_LOCKS_REQUIRED(attachment_state_lock_);
 
-  mutable base::Lock attachment_state_lock_;
+  // Ordered when recording, so that the worker's operations and the main
+  // thread's detaching replay in the order they had.
+  mutable base::Lock attachment_state_lock_{
+      "CrossThreadMediaSourceAttachment.attachment_state_lock_"};
 
   // Cache of the registered worker-thread MediaSource. Retains strong reference
   // on all Oilpan heaps, from construction of this object until Unregister() is
