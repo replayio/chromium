@@ -513,6 +513,9 @@ HTMLMediaElement::RecordReplayPlayback::RecordReplayPlayback(
     RecordReplayPlayback&&) = default;
 
 HTMLMediaElement::RecordReplayPlayback::~RecordReplayPlayback() {
+  if (audio_source_provider) {
+    audio_source_provider->SetClient(nullptr);
+  }
   if (player) {
     player->Shutdown();
     // The release can run from a task of the player itself.
@@ -526,6 +529,8 @@ void HTMLMediaElement::RecordReplayTakePlayback(HTMLMediaElement* element,
   element->is_disposing_ = true;
   if (element->web_media_player_) {
     taken.player = std::move(element->web_media_player_);
+    taken.audio_source_provider =
+        element->audio_source_provider_.RecordReplayTake();
     // Not the document's: when recording this runs in the GC and when
     // replaying at the poll, and a frame detached in between has already
     // switched its document to the agent's runner.
@@ -5162,6 +5167,12 @@ void HTMLMediaElement::AudioSourceProviderImpl::Wrap(
   if (web_audio_source_provider_) {
     web_audio_source_provider_->SetClient(client_.Get());
   }
+}
+
+scoped_refptr<WebAudioSourceProviderImpl>
+HTMLMediaElement::AudioSourceProviderImpl::RecordReplayTake() {
+  base::AutoLock locker(provide_input_lock);
+  return std::move(web_audio_source_provider_);
 }
 
 void HTMLMediaElement::AudioSourceProviderImpl::SetClient(

@@ -21,6 +21,7 @@
 #include "media/base/audio_glitch_info.h"
 #include "media/base/audio_timestamp_helper.h"
 #include "media/base/media_log.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/media/web_audio_source_provider_client.h"
 #include "third_party/blink/renderer/platform/wtf/functional.h"
 
@@ -366,6 +367,10 @@ bool WebAudioSourceProviderImpl::IsAudioBeingCaptured() const {
 }
 
 void WebAudioSourceProviderImpl::OnSetFormat() {
+  // When recording, the GC can collect the media element and with it |client_|
+  // before the release detaches it (see HTMLMediaElement). Running the releases
+  // due first finds it detached on both sides.
+  RecordReplayGCRelease::ForcePoll();
   base::AutoLock auto_lock(sink_lock_);
   if (!client_)
     return;

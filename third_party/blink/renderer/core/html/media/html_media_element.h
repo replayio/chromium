@@ -932,6 +932,9 @@ class CORE_EXPORT HTMLMediaElement
     ~RecordReplayPlayback();
 
     std::unique_ptr<WebMediaPlayer> player;
+    // The player's Web Audio tap, detached from the element's Web Audio client
+    // at the release: its lock is ordered and can't be taken in the GC.
+    scoped_refptr<WebAudioSourceProviderImpl> audio_source_provider;
     scoped_refptr<base::SingleThreadTaskRunner> task_runner;
     base::ScopedClosureRunner progress_event_timer;
     base::ScopedClosureRunner playback_progress_timer;
@@ -1074,6 +1077,8 @@ class CORE_EXPORT HTMLMediaElement
 
     // Wraps the given WebAudioSourceProvider.
     void Wrap(scoped_refptr<WebAudioSourceProviderImpl>);
+    // Unwraps the provider without detaching it from the client.
+    scoped_refptr<WebAudioSourceProviderImpl> RecordReplayTake();
 
     // AudioSourceProvider
     void SetClient(AudioSourceProviderClient*) override;
