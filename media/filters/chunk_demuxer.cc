@@ -1526,7 +1526,11 @@ ChunkDemuxerStream* ChunkDemuxer::CreateDemuxerStream(
          track_id_to_demux_stream_map_.end());
   track_id_to_demux_stream_map_[media_track_id] = stream.get();
   id_to_streams_map_[source_id].push_back(stream.get());
-  stream->SetEnabled(owning_vector->empty(), base::TimeDelta());
+  // A video stream left out of an audio-only player starts disabled, so that
+  // GarbageCollect() keeps advancing it and the source buffer can evict.
+  stream->SetEnabled(owning_vector->empty() && !(type == DemuxerStream::VIDEO &&
+                                                 record_replay_audio_only_),
+                     base::TimeDelta());
   owning_vector->push_back(std::move(stream));
   return owning_vector->back().get();
 }
