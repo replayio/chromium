@@ -137,7 +137,7 @@ class CORE_EXPORT WorkletModuleResponsesMap final
   using Key = std::pair<KURL, ModuleType>;
   HashMap<Key, std::unique_ptr<Entry>> entries_ GUARDED_BY(lock_);
 
-  base::Lock lock_;
+  base::Lock lock_{"WorkletModuleResponsesMap.lock_"};
 };
 
 }  // namespace blink
