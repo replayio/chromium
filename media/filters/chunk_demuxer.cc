@@ -1197,7 +1197,11 @@ void ChunkDemuxer::ChangeType(const std::string& id,
 double ChunkDemuxer::GetDuration() {
   // The GC asks a media element whether it may still play, which for one with
   // an error reads its Media Source's seekable range, so this can run where
-  // recording events are disallowed.
+  // recording events are disallowed. The GC then waits for the lock without
+  // an ordered turn, so a replay would deadlock if the media thread held it
+  // while waiting for a turn which follows one of the main thread's. Nothing
+  // known reaches that: it needs the errored element's pipeline to still be
+  // seeking.
   recordreplay::AutoLockMaybeEventsDisallowed auto_lock(lock_);
   return GetDuration_Locked();
 }

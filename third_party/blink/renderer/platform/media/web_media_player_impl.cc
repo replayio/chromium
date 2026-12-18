@@ -447,20 +447,6 @@ base::OnceClosure RecordReplayPollFirst(base::OnceClosure callback) {
       std::move(callback));
 }
 
-template <typename... Args>
-base::RepeatingCallback<void(Args...)> RecordReplayPollFirst(
-    base::RepeatingCallback<void(Args...)> callback) {
-  if (!recordreplay::IsRecordingOrReplaying()) {
-    return callback;
-  }
-  return base::BindRepeating(
-      [](const base::RepeatingCallback<void(Args...)>& callback, Args... args) {
-        RecordReplayGCRelease::ForcePoll();
-        callback.Run(std::forward<Args>(args)...);
-      },
-      std::move(callback));
-}
-
 // When recording, the GC collects a media element and clears the player's
 // |client_| at once, while the player is shut down at the next GC poll (see
 // HTMLMediaElement). Replaying keeps the element alive until that poll. So
@@ -665,9 +651,7 @@ WebMediaPlayerImpl::WebMediaPlayerImpl(
                     Unretained(demuxer_manager_.get())));
 
   buffered_data_source_host_ = std::make_unique<BufferedDataSourceHostImpl>(
-      // The data source reports progress from its loader's callbacks too.
-      RecordReplayPollFirst(
-          blink::BindRepeating(&WebMediaPlayerImpl::OnProgress, weak_this_)),
+      blink::BindRepeating(&WebMediaPlayerImpl::OnProgress, weak_this_),
       tick_clock_);
 
   // If we're supposed to force video overlays, then make sure that they're
@@ -1096,8 +1080,7 @@ void WebMediaPlayerImpl::DoLoad(LoadType load_type,
           is_cache_disabled ? UrlData::kCacheDisabled : UrlData::kNormal,
           security_origin_),
       media_log_.get(), buffered_data_source_host_.get(),
-      RecordReplayPollFirst(blink::BindRepeating(
-          &WebMediaPlayerImpl::NotifyDownloading, weak_this_)));
+      blink::BindRepeating(&WebMediaPlayerImpl::NotifyDownloading, weak_this_));
 
   auto* mb_data_source = data_source.get();
   demuxer_manager_->SetDataSource(std::move(data_source));
