@@ -378,11 +378,8 @@ void PaintTiming::MarkPaintTimingInternal() {
         // that collection. Polling first makes it gone on both sides or on
         // neither.
         RecordReplayGCRelease::ForcePoll();
-        if (self && self->record_replay_watcher_ &&
-            !self->record_replay_watcher_->target()) {
-          return;
-        }
-        if (!self) {
+        if (!self || (self->record_replay_watcher_ &&
+                      !self->record_replay_watcher_->target())) {
           return;
         }
 

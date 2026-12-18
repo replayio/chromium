@@ -208,7 +208,8 @@ class HeapTaskRunnerTimer final : public TimerBase {
     // then still alive on the replay, so the fired method has to check its
     // watcher's target and do nothing, which only suits a one-shot timer.
     if constexpr (requires {
-                    TimerFiredClass::kRecordReplayPollGCReleasesWhenFired;
+                    requires TimerFiredClass::
+                        kRecordReplayPollGCReleasesWhenFired;
                   }) {
       RecordReplayPollGCReleases();
     }
