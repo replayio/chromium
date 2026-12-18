@@ -50,6 +50,9 @@ class BLINK_PLATFORM_EXPORT WebMediaPlayerClient {
   // Returns the DOMNodeId of the DOM element hosting this media player.
   virtual int GetElementId() = 0;
 
+  // Returns true iff the client represents an HTML <audio> element.
+  virtual bool IsAudioElement() = 0;
+
  protected:
   ~WebMediaPlayerClient() = default;
 

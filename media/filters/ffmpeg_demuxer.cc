@@ -1408,6 +1408,11 @@ void FFmpegDemuxer::OnFindStreamInfoDone(int result) {
       continue;
     }
 
+    if (codec_type == AVMEDIA_TYPE_VIDEO && record_replay_audio_only_) {
+      stream->discard = AVDISCARD_ALL;
+      continue;
+    }
+
     if (codec_type == AVMEDIA_TYPE_AUDIO) {
       // Log the codec detected, whether it is supported or not, and whether or
       // not we have already detected a supported codec in another stream.

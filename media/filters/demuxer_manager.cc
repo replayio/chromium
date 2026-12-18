@@ -393,30 +393,38 @@ bool DemuxerManager::IsManifestDemuxerURL() const {
 }
 
 std::unique_ptr<Demuxer> DemuxerManager::CreateChunkDemuxer() {
-  return std::make_unique<ChunkDemuxer>(
-      base::BindPostTaskToCurrentDefault(base::BindOnce(
-          &DemuxerManager::OnChunkDemuxerOpened, weak_factory_.GetWeakPtr())),
-      base::BindPostTaskToCurrentDefault(base::BindRepeating(
-          &DemuxerManager::OnProgress, weak_factory_.GetWeakPtr())),
-      base::BindPostTaskToCurrentDefault(
+  auto demuxer = std::make_unique<ChunkDemuxer>(
+      BindPostTaskToClient(base::BindOnce(&DemuxerManager::OnChunkDemuxerOpened,
+                                          weak_factory_.GetWeakPtr())),
+      BindPostTaskToClient(base::BindRepeating(&DemuxerManager::OnProgress,
+                                               weak_factory_.GetWeakPtr())),
+      BindPostTaskToClient(
           base::BindRepeating(&DemuxerManager::OnEncryptedMediaInitData,
                               weak_factory_.GetWeakPtr())),
       media_log_.get());
+  if (record_replay_audio_only_) {
+    demuxer->RecordReplaySetAudioOnly();
+  }
+  return demuxer;
 }
 
 #if BUILDFLAG(ENABLE_FFMPEG)
 
 std::unique_ptr<Demuxer> DemuxerManager::CreateFFmpegDemuxer() {
   DCHECK(data_source_);
-  return std::make_unique<FFmpegDemuxer>(
+  auto demuxer = std::make_unique<FFmpegDemuxer>(
       media_task_runner_, data_source_.get(),
-      base::BindPostTaskToCurrentDefault(
+      BindPostTaskToClient(
           base::BindRepeating(&DemuxerManager::OnEncryptedMediaInitData,
                               weak_factory_.GetWeakPtr())),
-      base::BindPostTaskToCurrentDefault(
+      BindPostTaskToClient(
           base::BindRepeating(&DemuxerManager::OnFFmpegMediaTracksUpdated,
                               weak_factory_.GetWeakPtr())),
       media_log_.get(), IsLocalFile(loaded_url_));
+  if (record_replay_audio_only_) {
+    demuxer->RecordReplaySetAudioOnly();
+  }
+  return demuxer;
 }
 
 void DemuxerManager::OnFFmpegMediaTracksUpdated(

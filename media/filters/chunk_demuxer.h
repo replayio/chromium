@@ -194,7 +194,9 @@ class MEDIA_EXPORT ChunkDemuxerStream : public DemuxerStream {
   // according to DemuxerStream::Read() API.
   uint32_t requested_buffer_count_ = 0;
 
-  mutable base::Lock lock_;
+  // Named, so recording orders it: the media thread's reads and the main
+  // thread's appends and removals race for it.
+  mutable base::Lock lock_{"ChunkDemuxerStream.lock_"};
   State state_ GUARDED_BY(lock_);
   ReadCB read_cb_ GUARDED_BY(lock_);
   bool is_enabled_ GUARDED_BY(lock_);
@@ -241,6 +243,11 @@ class MEDIA_EXPORT ChunkDemuxer : public Demuxer {
   std::optional<container_names::MediaContainerName> GetContainerForMetrics()
       const override;
   void AbortPendingReads() override;
+
+  // Hides video streams from the pipeline. They are still created and
+  // buffered, so SourceBuffers behave as without this, but nothing reads them.
+  // Call before Initialize().
+  void RecordReplaySetAudioOnly() { record_replay_audio_only_ = true; }
 
   // ChunkDemuxer reads are abortable. StartWaitingForSeek() and
   // CancelPendingSeek() always abort pending and future reads until the
@@ -540,8 +547,10 @@ class MEDIA_EXPORT ChunkDemuxer : public Demuxer {
   // Executes |seek_cb_| with |status| and closes out the async trace.
   void RunSeekCB_Locked(PipelineStatus status);
 
-  mutable base::Lock lock_;
+  // Named for the same reason as ChunkDemuxerStream::lock_.
+  mutable base::Lock lock_{"ChunkDemuxer.lock_"};
   State state_ = WAITING_FOR_INIT;
+  bool record_replay_audio_only_ = false;
   bool cancel_next_seek_ = false;
 
   // Found dangling on `linux-rel` in

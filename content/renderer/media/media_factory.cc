@@ -363,9 +363,12 @@ std::unique_ptr<blink::WebMediaPlayer> MediaFactory::CreateMediaPlayer(
     scoped_refptr<base::SingleThreadTaskRunner>
         main_thread_compositor_task_runner,
     scoped_refptr<base::TaskRunner> compositor_worker_task_runner) {
-  // Media playback is not supported when recording/replaying. Media elements
+  // When recording/replaying, only <audio> elements with a URL or Media Source
+  // play, and only their audio (see WebMediaPlayerImpl). Other media elements
   // get a stub player unless "media-stub-player" is disabled.
-  if (recordreplay::IsRecordingOrReplaying("no-media")) {
+  if (recordreplay::IsRecordingOrReplaying("no-media") &&
+      !(client->IsAudioElement() && source.IsURL() &&
+        recordreplay::IsRecordingOrReplaying("audio-element-playback"))) {
     if (!recordreplay::IsRecordingOrReplaying("media-stub-player"))
       return nullptr;
     return blink::CreateStubWebMediaPlayer(

@@ -261,6 +261,9 @@ class MEDIA_EXPORT FFmpegDemuxer : public Demuxer {
   // The lowest demuxed timestamp.
   base::TimeDelta start_time() const { return start_time_; }
 
+  // Discards video streams as if they were subtitles. Call before Initialize().
+  void RecordReplaySetAudioOnly() { record_replay_audio_only_ = true; }
+
   // Task runner used to execute blocking FFmpeg operations.
   scoped_refptr<base::SequencedTaskRunner> ffmpeg_task_runner() {
     return blocking_task_runner_;
@@ -430,6 +433,8 @@ class MEDIA_EXPORT FFmpegDemuxer : public Demuxer {
       track_id_to_demux_stream_map_;
 
   const bool is_local_file_;
+
+  bool record_replay_audio_only_ = false;
 
   // NOTE: Weak pointers must be invalidated before all other member variables.
   base::WeakPtr<FFmpegDemuxer> weak_this_;
