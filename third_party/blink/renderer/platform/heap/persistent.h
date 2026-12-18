@@ -5,6 +5,7 @@
 #ifndef THIRD_PARTY_BLINK_RENDERER_PLATFORM_HEAP_PERSISTENT_H_
 #define THIRD_PARTY_BLINK_RENDERER_PLATFORM_HEAP_PERSISTENT_H_
 
+#include "base/record_replay.h"
 #include "third_party/blink/public/public_buildflags.h"
 #include "third_party/blink/renderer/platform/wtf/hash_functions.h"
 #include "third_party/blink/renderer/platform/wtf/hash_traits.h"
@@ -147,6 +148,25 @@ struct MaybeValidTraits;
 template <typename T>
 struct MaybeValidTraits<blink::WeakPersistent<T>> {
   static bool MaybeValid(const blink::WeakPersistent<T>& p) { return true; }
+};
+
+template <typename>
+struct BindUnwrapTraits;
+
+// While recording, the GC clears weak persistents at points which don't
+// replay, so a callback finds a bound one cleared as the recording did: one
+// the replay hasn't collected yet reads as null. One the replay collected
+// before the recording did stays null and is left to diverge.
+template <typename T>
+struct BindUnwrapTraits<blink::WeakPersistent<T>> {
+  static T* Unwrap(const blink::WeakPersistent<T>& wrapped) {
+    T* object = wrapped.Get();
+    if (!recordreplay::RecordReplayValueIfAllowed("WeakPersistent::Unwrap",
+                                                  !!object)) {
+      return nullptr;
+    }
+    return object;
+  }
 };
 
 }  // namespace base
