@@ -31,6 +31,7 @@
 #include "base/task/single_thread_task_runner.h"
 #include "base/time/tick_clock.h"
 #include "third_party/blink/public/platform/platform.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/instrumentation/tracing/trace_event.h"
 #include "third_party/blink/renderer/platform/scheduler/public/thread_scheduler.h"
 #include "third_party/blink/renderer/platform/wtf/sanitizers.h"
@@ -164,6 +165,11 @@ void TimerBase::RunInternal() {
     next_fire_time_ = base::TimeTicks::Max();
   }
   Fired();
+}
+
+// static
+void TimerBase::RecordReplayPollGCReleases() {
+  RecordReplayGCRelease::ForcePoll();
 }
 
 // static

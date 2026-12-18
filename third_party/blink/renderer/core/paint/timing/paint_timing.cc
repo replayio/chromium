@@ -19,6 +19,7 @@
 #include "third_party/blink/public/web/web_performance_metrics_for_reporting.h"
 #include "third_party/blink/renderer/core/dom/document.h"
 #include "third_party/blink/renderer/core/dom/frame_request_callback_collection.h"
+#include "third_party/blink/renderer/core/execution_context/agent.h"
 #include "third_party/blink/renderer/core/frame/local_dom_window.h"
 #include "third_party/blink/renderer/core/frame/local_frame.h"
 #include "third_party/blink/renderer/core/inspector/console_message.h"
@@ -40,6 +41,7 @@
 #include "third_party/blink/renderer/core/timing/performance_timing_for_reporting.h"
 #include "third_party/blink/renderer/core/timing/soft_navigation_heuristics.h"
 #include "third_party/blink/renderer/core/timing/window_performance.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/graphics/paint/ignore_paint_timing_scope.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_vector.h"
 #include "third_party/blink/renderer/platform/heap/cross_thread_handle.h"
@@ -371,7 +373,13 @@ void PaintTiming::MarkPaintTimingInternal() {
       [](PaintTiming* self, PaintTimingCallback flush_paint_timings,
          const PendingPaintTimingRecord& record,
          const viz::FrameTimingDetails& frame_timing_details) {
-        if (!self) {
+        // [RecordReplay] While recording, the GC clears |self| at points which
+        // don't replay, while the replay keeps it alive until the GC poll after
+        // that collection. Polling first makes it gone on both sides or on
+        // neither.
+        RecordReplayGCRelease::ForcePoll();
+        if (!self || (self->record_replay_watcher_ &&
+                      !self->record_replay_watcher_->target())) {
           return;
         }
 
@@ -663,6 +671,7 @@ void PaintTiming::Trace(Visitor* visitor) const {
   visitor->Trace(callback_manager_);
   visitor->Trace(clients_);
   visitor->Trace(pending_presentation_data_);
+  visitor->Trace(record_replay_watcher_);
   Supplement<Document>::Trace(visitor);
   ExecutionContextLifecycleObserver::Trace(visitor);
 }
@@ -676,6 +685,10 @@ PaintTiming::PaintTiming(Document& document)
       ExecutionContextLifecycleObserver(document.GetExecutionContext()),
       paint_timing_detector_(MakeGarbageCollected<PaintTimingDetector>(this)),
       fmp_detector_(MakeGarbageCollected<FirstMeaningfulPaintDetector>(this)) {
+  if (recordreplay::IsRecordingOrReplaying()) {
+    record_replay_watcher_ = RecordReplayGCWatcher<PaintTiming>::Track(
+        document.GetAgent().isolate(), this, base::OnceClosure());
+  }
   // `window` will be null if `document` has already been shut down (frame
   // detach). Typically `PaintTiming` will be created before this, but this
   // isn't guaranteed since it's created lazily.

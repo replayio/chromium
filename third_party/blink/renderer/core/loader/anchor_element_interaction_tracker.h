@@ -19,7 +19,14 @@
 #include "third_party/blink/renderer/platform/mojo/heap_mojo_remote.h"
 #include "third_party/blink/renderer/platform/wtf/deque.h"
 
+namespace v8 {
+class Isolate;
+}  // namespace v8
+
 namespace blink {
+
+template <typename T>
+class RecordReplayGCWatcher;
 
 class Document;
 class EventTarget;
@@ -87,6 +94,19 @@ class BLINK_EXPORT AnchorElementInteractionTracker
     gfx::Vector2dF GetMouseVelocity() const { return velocity_; }
     double GetMouseTangentialAcceleration() const;
 
+    // [RecordReplay] While recording or replaying, makes the estimator's
+    // collection replay (see RecordReplayCollected()). The tracker's hover and
+    // viewport heuristic timers are left to the GC: they only run for a
+    // preloadable anchor the pointer hovered or that entered the main frame's
+    // viewport.
+    void RecordReplayTrack(v8::Isolate* isolate);
+    // [RecordReplay] Whether the recording's GC collected the estimator, which
+    // |update_timer_| checks in HeapTaskRunnerTimer::RunInternalTrampoline().
+    // The timer outlives a document the frame navigated away from, and the
+    // replay keeps the estimator alive until the GC poll after the recording's
+    // collection.
+    bool RecordReplayCollected() const;
+
    private:
     void AddDataPoint(base::TimeTicks timestamp, gfx::PointF position);
     void RemoveOldDataPoints(base::TimeTicks now);
@@ -105,6 +125,7 @@ class BLINK_EXPORT AnchorElementInteractionTracker
         update_timer_;
     raw_ptr<const base::TickClock, UnprotectedInRelease | DanglingUntriaged>
         clock_;
+    Member<RecordReplayGCWatcher<MouseMotionEstimator>> record_replay_watcher_;
   };
 
   explicit AnchorElementInteractionTracker(Document& document);
