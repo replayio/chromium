@@ -140,13 +140,16 @@ void SVGImageChromeClient::SetTimerForTesting(
 }
 
 void SVGImageChromeClient::AnimationTimerFired(TimerBase*) {
+  // While recording, the GC clears the image's observer at points which don't
+  // replay, so the GC releases due run first to make both sides agree on it.
+  // The poll goes above the upstream check below, which then also catches an
+  // image a release destroyed, so the upstream code stays unchanged. It runs
+  // only while the image is alive: once the image is gone, the GC can collect
+  // this client, whose timer then fires on only one side, and the poll records.
+  if (image_)
+    RecordReplayGCRelease::ForcePoll();
   if (!image_)
     return;
-
-  // While recording, the GC clears the image's observer at points which don't
-  // replay. Running the GC releases due first makes both sides find it gone,
-  // or neither, and a release can destroy the image.
-  RecordReplayGCRelease::ForcePoll();
 
   // The SVGImageChromeClient object's lifetime is dependent on
   // the ImageObserver (an ImageResourceContent) of its image. Should it
@@ -155,7 +158,7 @@ void SVGImageChromeClient::AnimationTimerFired(TimerBase*) {
   //
   // TODO(Oilpan): move (SVG)Image to the Oilpan heap, and avoid
   // this explicit lifetime check.
-  if (!image_ || !image_->GetImageObserver())
+  if (!image_->GetImageObserver())
     return;
 
   image_->ServiceAnimations(base::TimeTicks::Now());
