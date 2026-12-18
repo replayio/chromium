@@ -1082,6 +1082,10 @@ class CORE_EXPORT HTMLMediaElement
     void Trace(Visitor*) const;
 
    private:
+    // Not ordered when recording, although the Web Audio render thread
+    // try-locks it: the element's pre-finalizer takes it inside the GC, where
+    // an ordered lock can't be taken. The try-lock fails only while the main
+    // thread switches the element's player or Web Audio client.
     base::Lock provide_input_lock;
     scoped_refptr<WebAudioSourceProviderImpl> web_audio_source_provider_
         GUARDED_BY(provide_input_lock);
