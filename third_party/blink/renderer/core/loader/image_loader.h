@@ -24,7 +24,6 @@
 #define THIRD_PARTY_BLINK_RENDERER_CORE_LOADER_IMAGE_LOADER_H_
 
 #include <memory>
-#include "base/memory/ref_counted.h"
 #include "base/memory/weak_ptr.h"
 #include "services/network/public/mojom/referrer_policy.mojom-blink.h"
 #include "third_party/blink/public/platform/task_type.h"
@@ -33,6 +32,7 @@
 #include "third_party/blink/renderer/core/core_export.h"
 #include "third_party/blink/renderer/core/loader/resource/image_resource_content.h"
 #include "third_party/blink/renderer/core/loader/resource/image_resource_observer.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
 #include "third_party/blink/renderer/platform/heap/prefinalizer.h"
 #include "third_party/blink/renderer/platform/wtf/text/atomic_string.h"
@@ -250,15 +250,14 @@ class CORE_EXPORT ImageLoader : public GarbageCollected<ImageLoader>,
       delay_until_image_notify_finished_;
 
   // While recording or replaying, the delay of a collected loader ends at the
-  // GC poll after the recording's GC collected it, on both sides (see
-  // RecordReplayGCRelease). Until then it is kept here.
-  using RecordReplayDelay =
-      base::RefCountedData<std::unique_ptr<IncrementLoadEventDelayCount>>;
-  void RecordReplayTrackDelay();
-  static void RecordReplayEndDelay(ImageLoader* loader,
-                                   scoped_refptr<RecordReplayDelay> delay);
-  scoped_refptr<RecordReplayDelay> record_replay_delay_;
-  int record_replay_release_id_ = 0;
+  // GC poll.
+  static void RecordReplayTakeDelay(
+      ImageLoader* loader,
+      std::unique_ptr<IncrementLoadEventDelayCount>& taken);
+  RecordReplayGCReleasedResources<ImageLoader,
+                                  std::unique_ptr<IncrementLoadEventDelayCount>,
+                                  &ImageLoader::RecordReplayTakeDelay>
+      record_replay_delay_;
 
   TaskHandle pending_load_event_;
   TaskHandle pending_error_event_;

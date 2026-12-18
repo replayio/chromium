@@ -390,35 +390,26 @@ DOMScheduler::DOMTaskQueue::DOMTaskQueue(
 
 void DOMScheduler::DOMTaskQueue::Trace(Visitor* visitor) const {
   visitor->Trace(priority_change_handle_);
-  visitor->Trace(record_replay_release_token_);
+  visitor->Trace(record_replay_task_queue_);
 }
 
 void DOMScheduler::DOMTaskQueue::RecordReplayDestroyAtRelease() {
-  if (!recordreplay::IsRecordingOrReplaying("leak-references",
-                                            "DOMScheduler")) {
-    return;
+  if (recordreplay::IsRecordingOrReplaying("leak-references", "DOMScheduler")) {
+    record_replay_task_queue_.Track(v8::Isolate::TryGetCurrent(), this);
   }
-  record_replay_task_queue_ = base::MakeRefCounted<RecordReplayTaskQueue>(
-      std::move(web_scheduling_task_queue_));
-  // Where the release isn't tracked, the queue goes with this as usual.
-  record_replay_release_token_ = RecordReplayGCReleaseToken::TrackRelease(
-      v8::Isolate::TryGetCurrent(), this,
-      blink::BindOnce(
-          [](scoped_refptr<RecordReplayTaskQueue> queue,
-             RecordReplayGCReleaseToken*) { queue->data.reset(); },
-          record_replay_task_queue_));
 }
 
-WebSchedulingTaskQueue&
-DOMScheduler::DOMTaskQueue::GetWebSchedulingTaskQueue() {
-  return record_replay_task_queue_ ? *record_replay_task_queue_->data
-                                   : *web_scheduling_task_queue_;
+// static
+void DOMScheduler::DOMTaskQueue::RecordReplayTakeTaskQueue(
+    DOMTaskQueue* queue,
+    std::unique_ptr<WebSchedulingTaskQueue>& taken) {
+  taken = std::move(queue->web_scheduling_task_queue_);
 }
 
 void DOMScheduler::DOMTaskQueue::SetPriority(WebSchedulingPriority priority) {
   if (priority_ == priority)
     return;
-  GetWebSchedulingTaskQueue().SetPriority(priority);
+  web_scheduling_task_queue_->SetPriority(priority);
   priority_ = priority;
 }
 

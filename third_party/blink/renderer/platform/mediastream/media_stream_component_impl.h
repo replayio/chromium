@@ -36,12 +36,13 @@
 #include <utility>
 
 #include "base/functional/callback.h"
-#include "base/memory/ref_counted.h"
 #include "third_party/blink/public/platform/media/video_capture.h"
 #include "third_party/blink/public/platform/modules/mediastream/web_media_stream_sink.h"
 #include "third_party/blink/public/platform/modules/mediastream/web_media_stream_track.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
 #include "third_party/blink/renderer/platform/heap/member.h"
+#include "third_party/blink/renderer/platform/heap/persistent.h"
 #include "third_party/blink/renderer/platform/heap/prefinalizer.h"
 #include "third_party/blink/renderer/platform/mediastream/media_stream_component.h"
 #include "third_party/blink/renderer/platform/mediastream/media_stream_source.h"
@@ -120,18 +121,12 @@ class PLATFORM_EXPORT MediaStreamComponentImpl final
   String ToString() const override;
 
   bool RecordReplayStopsWhenCollected() const override {
-    return record_replay_dispose_id_;
+    return record_replay_track_.IsTracked();
   }
 
   void Trace(Visitor*) const override;
 
  private:
-  using RecordReplayDisposedTrack =
-      base::RefCountedData<std::unique_ptr<MediaStreamTrackPlatform>>;
-  static void RecordReplayDispose(scoped_refptr<RecordReplayDisposedTrack>,
-                                  MediaStreamSource*,
-                                  MediaStreamComponentImpl*);
-
   Member<MediaStreamSource> source_;
 
   const String id_;
@@ -147,16 +142,22 @@ class PLATFORM_EXPORT MediaStreamComponentImpl final
   // core/.
   base::RepeatingCallback<WebLocalFrame*()> creation_frame_getter_;
 
-  // While recording or replaying, the GC collecting this destroys the platform
-  // track at the GC poll after the recording's GC collected it, on both sides,
-  // instead of from Dispose(). Destroying it stops it: an audio track's
+  // While recording or replaying, the platform track of a collected component
+  // is destroyed at the GC poll. Destroying it stops it: an audio track's
   // consumer leaves the source, which the capture thread delivers to, and the
-  // last track to go stops the source, which stops the capture over IPC. When
-  // recording, Dispose() hands the platform track to the release, which holds
-  // `record_replay_disposed_track_` and keeps the source alive until it runs.
-  // The replay keeps this alive until the release disposes it.
-  int record_replay_dispose_id_ = 0;
-  scoped_refptr<RecordReplayDisposedTrack> record_replay_disposed_track_;
+  // last track to go stops the source, which stops the capture over IPC. That
+  // needs the source alive.
+  struct RecordReplayTrack {
+    Persistent<MediaStreamSource> source;
+    std::unique_ptr<MediaStreamTrackPlatform> platform_track;
+  };
+  static void RecordReplayTakeTrack(MediaStreamComponentImpl* component,
+                                    RecordReplayTrack& taken);
+  RecordReplayGCReleasedResources<
+      MediaStreamComponentImpl,
+      RecordReplayTrack,
+      &MediaStreamComponentImpl::RecordReplayTakeTrack>
+      record_replay_track_;
 };
 
 }  // namespace blink

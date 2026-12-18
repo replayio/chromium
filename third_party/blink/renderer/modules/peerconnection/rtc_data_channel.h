@@ -47,6 +47,7 @@
 #include "third_party/blink/renderer/core/typed_arrays/array_buffer_view_helpers.h"
 #include "third_party/blink/renderer/modules/event_target_modules.h"
 #include "third_party/blink/renderer/modules/modules_export.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_weak_persistent.h"
 #include "third_party/blink/renderer/platform/bindings/script_wrappable.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_deque.h"
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
@@ -180,6 +181,10 @@ class MODULES_EXPORT RTCDataChannel final
     // called on the main thread.
     void Unregister();
 
+    // See RecordReplayWeakPersistent.
+    void RecordReplayTrack(v8::Isolate* isolate);
+    void RecordReplayUntrack();
+
     // webrtc::DataChannelObserver implementation, called from signaling thread.
     void OnStateChange() override;
     void OnBufferedAmountChange(uint64_t sent_data_size) override;
@@ -195,12 +200,11 @@ class MODULES_EXPORT RTCDataChannel final
     void OnMessageImpl(webrtc::DataBuffer buffer);
 
     const scoped_refptr<base::SingleThreadTaskRunner> main_thread_;
-    WeakPersistent<RTCDataChannel> blink_channel_;
+    RecordReplayWeakPersistent<RTCDataChannel> blink_channel_;
     const webrtc::scoped_refptr<webrtc::DataChannelInterface> webrtc_channel_;
   };
 
   void RegisterObserver();
-  static void RecordReplayRegisterObserver(RTCDataChannel* channel);
 
   void OnStateChange(webrtc::DataChannelInterface::DataState state);
   void OnBufferedAmountChange(unsigned previous_amount);
@@ -208,8 +212,6 @@ class MODULES_EXPORT RTCDataChannel final
   void OnMessage(webrtc::DataBuffer buffer);
 
   void Dispose();
-  void UnregisterObserver();
-  void RecordReplayUntrack();
 
   const webrtc::scoped_refptr<webrtc::DataChannelInterface>& channel() const;
   bool ValidateSendLength(uint64_t length, ExceptionState& exception_state);
@@ -245,8 +247,6 @@ class MODULES_EXPORT RTCDataChannel final
   std::optional<int> max_message_size_;
   bool stopped_ = false;
   bool closed_from_owner_ = false;
-  // See RecordReplayGCRelease::Track().
-  int record_replay_release_id_ = 0;
 
   class PendingMessage;
 

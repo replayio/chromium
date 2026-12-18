@@ -16,29 +16,21 @@ namespace {
 constexpr V8PerIsolateData::UserData::Key kKey =
     V8PerIsolateData::UserData::Key::kRecordReplayGCRelease;
 
-// A release made of callbacks, for Track() and its variants.
+// A release made of callbacks, for Track() and TrackWithoutKeepAlive().
 class ClosureRelease final : public RecordReplayGCRelease::Release {
  public:
-  ClosureRelease(base::OnceClosure unlink,
-                 base::OnceClosure release,
-                 base::OnceClosure keep_alive)
-      : unlink_(std::move(unlink)),
-        release_(std::move(release)),
-        keep_alive_(std::move(keep_alive)) {}
+  ClosureRelease(base::OnceClosure release, base::OnceClosure keep_alive)
+      : release_(std::move(release)), keep_alive_(std::move(keep_alive)) {}
 
-  void Unlink() override { RunClosure(unlink_); }
-  void Run() override { RunClosure(release_); }
-
- private:
-  static void RunClosure(base::OnceClosure& closure) {
-    if (closure) {
-      RunWithoutGC([&] { std::move(closure).Run(); });
+  void Run() override {
+    if (release_) {
+      RunWithoutGC([&] { std::move(release_).Run(); });
     }
   }
 
+ private:
   void DropKeepAlive() override { keep_alive_.Reset(); }
 
-  base::OnceClosure unlink_;
   base::OnceClosure release_;
   // When replaying: keeps the object alive until this is deleted.
   base::OnceClosure keep_alive_;
@@ -85,15 +77,13 @@ int RecordReplayGCRelease::TrackRelease(v8::Isolate* isolate,
 
 // static
 int RecordReplayGCRelease::TrackClosures(v8::Isolate* isolate,
-                                         base::OnceClosure unlink,
                                          base::OnceClosure release,
                                          base::OnceClosure keep_alive,
                                          const char* label) {
-  return TrackRelease(
-      isolate,
-      std::make_unique<ClosureRelease>(std::move(unlink), std::move(release),
-                                       std::move(keep_alive)),
-      label);
+  return TrackRelease(isolate,
+                      std::make_unique<ClosureRelease>(std::move(release),
+                                                       std::move(keep_alive)),
+                      label);
 }
 
 // static
