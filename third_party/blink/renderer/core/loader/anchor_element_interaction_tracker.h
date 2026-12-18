@@ -95,9 +95,10 @@ class BLINK_EXPORT AnchorElementInteractionTracker
     double GetMouseTangentialAcceleration() const;
 
     // [RecordReplay] While recording or replaying, makes the estimator's
-    // collection replay (see RecordReplayCollected()). The tracker's hover and viewport
-    // heuristic timers are left to the GC: they only run for a preloadable
-    // anchor the pointer hovered or that entered the main frame's viewport.
+    // collection replay (see RecordReplayCollected()). The tracker's hover and
+    // viewport heuristic timers are left to the GC: they only run for a
+    // preloadable anchor the pointer hovered or that entered the main frame's
+    // viewport.
     void RecordReplayTrack(v8::Isolate* isolate);
     // [RecordReplay] Whether the recording's GC collected the estimator, which
     // |update_timer_| checks (see HeapTaskRunnerTimer). The timer outlives a
