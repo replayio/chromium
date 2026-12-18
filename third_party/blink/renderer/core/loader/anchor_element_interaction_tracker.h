@@ -101,9 +101,10 @@ class BLINK_EXPORT AnchorElementInteractionTracker
     // viewport.
     void RecordReplayTrack(v8::Isolate* isolate);
     // [RecordReplay] Whether the recording's GC collected the estimator, which
-    // |update_timer_| checks (see HeapTaskRunnerTimer). The timer outlives a
-    // document the frame navigated away from, and the replay keeps the
-    // estimator alive until the GC poll after the recording's collection.
+    // |update_timer_| checks in HeapTaskRunnerTimer::RunInternalTrampoline().
+    // The timer outlives a document the frame navigated away from, and the
+    // replay keeps the estimator alive until the GC poll after the recording's
+    // collection.
     bool RecordReplayCollected() const;
 
    private:

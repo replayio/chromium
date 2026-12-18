@@ -202,6 +202,13 @@ void AnchorElementInteractionTracker::MouseMotionEstimator::RecordReplayTrack(
   }
 }
 
+// [RecordReplay] The timer only finds the method while it is public, and would
+// silently stop checking otherwise.
+static_assert(
+    requires(AnchorElementInteractionTracker::MouseMotionEstimator* o) {
+      o->RecordReplayCollected();
+    });
+
 bool AnchorElementInteractionTracker::MouseMotionEstimator::
     RecordReplayCollected() const {
   return record_replay_watcher_ && !record_replay_watcher_->target();
