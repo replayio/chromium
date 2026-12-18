@@ -433,6 +433,34 @@ void ReportLastPipelineStatusForHardwareContextResetRecoveryUMAs(
 }
 #endif  // BUILDFLAG(IS_WIN)
 
+// For a callback which can reach the player from outside its tasks (see
+// RecordReplayPollingTaskRunner), and is bound to its weak pointer.
+base::OnceClosure RecordReplayPollFirst(base::OnceClosure callback) {
+  if (!recordreplay::IsRecordingOrReplaying()) {
+    return callback;
+  }
+  return base::BindOnce(
+      [](base::OnceClosure callback) {
+        RecordReplayGCRelease::ForcePoll();
+        std::move(callback).Run();
+      },
+      std::move(callback));
+}
+
+template <typename... Args>
+base::RepeatingCallback<void(Args...)> RecordReplayPollFirst(
+    base::RepeatingCallback<void(Args...)> callback) {
+  if (!recordreplay::IsRecordingOrReplaying()) {
+    return callback;
+  }
+  return base::BindRepeating(
+      [](const base::RepeatingCallback<void(Args...)>& callback, Args... args) {
+        RecordReplayGCRelease::ForcePoll();
+        callback.Run(std::forward<Args>(args)...);
+      },
+      std::move(callback));
+}
+
 // When recording, the GC collects a media element and clears the player's
 // |client_| at once, while the player is shut down at the next GC poll (see
 // HTMLMediaElement). Replaying keeps the element alive until that poll. So
@@ -477,12 +505,7 @@ class RecordReplayPollingTaskRunner final
   ~RecordReplayPollingTaskRunner() override = default;
 
   static base::OnceClosure Polled(base::OnceClosure task) {
-    return base::BindOnce(
-        [](base::OnceClosure task) {
-          RecordReplayGCRelease::ForcePoll();
-          std::move(task).Run();
-        },
-        std::move(task));
+    return RecordReplayPollFirst(std::move(task));
   }
 
   const scoped_refptr<base::SingleThreadTaskRunner> runner_;
@@ -642,7 +665,9 @@ WebMediaPlayerImpl::WebMediaPlayerImpl(
                     Unretained(demuxer_manager_.get())));
 
   buffered_data_source_host_ = std::make_unique<BufferedDataSourceHostImpl>(
-      blink::BindRepeating(&WebMediaPlayerImpl::OnProgress, weak_this_),
+      // The data source reports progress from its loader's callbacks too.
+      RecordReplayPollFirst(
+          blink::BindRepeating(&WebMediaPlayerImpl::OnProgress, weak_this_)),
       tick_clock_);
 
   // If we're supposed to force video overlays, then make sure that they're
@@ -829,9 +854,10 @@ WebMediaPlayer::LoadTiming WebMediaPlayerImpl::Load(
   bool is_deferred = false;
 
   if (defer_load_cb_) {
-    is_deferred = defer_load_cb_.Run(
+    // The deferrer can run the load from the browser's reply.
+    is_deferred = defer_load_cb_.Run(RecordReplayPollFirst(
         blink::BindOnce(&WebMediaPlayerImpl::DoLoad, weak_this_, load_type, url,
-                        cors_mode, is_cache_disabled));
+                        cors_mode, is_cache_disabled)));
   } else {
     DoLoad(load_type, url, cors_mode, is_cache_disabled);
   }
@@ -1070,7 +1096,8 @@ void WebMediaPlayerImpl::DoLoad(LoadType load_type,
           is_cache_disabled ? UrlData::kCacheDisabled : UrlData::kNormal,
           security_origin_),
       media_log_.get(), buffered_data_source_host_.get(),
-      blink::BindRepeating(&WebMediaPlayerImpl::NotifyDownloading, weak_this_));
+      RecordReplayPollFirst(blink::BindRepeating(
+          &WebMediaPlayerImpl::NotifyDownloading, weak_this_)));
 
   auto* mb_data_source = data_source.get();
   demuxer_manager_->SetDataSource(std::move(data_source));
