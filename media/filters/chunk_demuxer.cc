@@ -13,6 +13,7 @@
 #include "base/functional/callback_helpers.h"
 #include "base/memory/raw_ptr.h"
 #include "base/not_fatal_until.h"
+#include "base/record_replay.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/task/bind_post_task.h"
 #include "base/trace_event/trace_event.h"
@@ -174,7 +175,8 @@ void ChunkDemuxerStream::OnSetDuration(base::TimeDelta duration) {
 
 Ranges<base::TimeDelta> ChunkDemuxerStream::GetBufferedRanges(
     base::TimeDelta duration) const {
-  base::AutoLock auto_lock(lock_);
+  // Reached from the GC (see ChunkDemuxer::GetDuration()).
+  recordreplay::AutoLockMaybeEventsDisallowed auto_lock(lock_);
 
   Ranges<base::TimeDelta> range = stream_->GetBufferedTime();
 
@@ -836,7 +838,8 @@ void ChunkDemuxer::RemoveId(const std::string& id) {
 
 Ranges<base::TimeDelta> ChunkDemuxer::GetBufferedRanges(
     const std::string& id) const {
-  base::AutoLock auto_lock(lock_);
+  // Reached from the GC (see GetDuration()).
+  recordreplay::AutoLockMaybeEventsDisallowed auto_lock(lock_);
   DCHECK(!id.empty());
 
   auto itr = source_state_map_.find(id);
@@ -1192,7 +1195,10 @@ void ChunkDemuxer::ChangeType(const std::string& id,
 }
 
 double ChunkDemuxer::GetDuration() {
-  base::AutoLock auto_lock(lock_);
+  // The GC asks a media element whether it may still play, which for one with
+  // an error reads its Media Source's seekable range, so this can run where
+  // recording events are disallowed.
+  recordreplay::AutoLockMaybeEventsDisallowed auto_lock(lock_);
   return GetDuration_Locked();
 }
 
