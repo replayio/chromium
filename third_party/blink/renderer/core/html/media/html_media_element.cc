@@ -5171,8 +5171,26 @@ void HTMLMediaElement::AudioSourceProviderImpl::Wrap(
 
 scoped_refptr<WebAudioSourceProviderImpl>
 HTMLMediaElement::AudioSourceProviderImpl::RecordReplayTake() {
+  if (RecordReplayGCRelease::InGC()) {
+    base::AutoLock locker(provide_input_lock);
+    return std::move(web_audio_source_provider_);
+  }
+  // When replaying, this runs at the GC poll, and the Web Audio render thread
+  // can still be rendering quanta which the recording rendered before its GC
+  // took the provider. Detaching it through its ordered lock while it is
+  // still installed waits for those. The render thread try-locks
+  // `provide_input_lock` before that lock, so this doesn't hold it meanwhile.
+  scoped_refptr<WebAudioSourceProviderImpl> provider;
+  {
+    base::AutoLock locker(provide_input_lock);
+    provider = web_audio_source_provider_;
+  }
+  if (provider) {
+    provider->SetClient(nullptr);
+  }
   base::AutoLock locker(provide_input_lock);
-  return std::move(web_audio_source_provider_);
+  web_audio_source_provider_ = nullptr;
+  return nullptr;
 }
 
 void HTMLMediaElement::AudioSourceProviderImpl::SetClient(

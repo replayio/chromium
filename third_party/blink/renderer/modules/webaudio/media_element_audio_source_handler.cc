@@ -182,15 +182,24 @@ void MediaElementAudioSourceHandler::Process(uint32_t number_of_frames) {
   // case.
   base::AutoTryLock try_locker(process_lock_);
   if (try_locker.is_acquired()) {
-    CrossThreadPersistent<HTMLMediaElement> element = MediaElement();
     // The recording's GC clears the element here at once, while replaying
     // keeps it alive until the GC poll (see RecordReplayGCRelease). Render
-    // quanta in between follow what the recording found.
-    if (recordreplay::IsRecordingOrReplaying() &&
-        !RecordReplayGCRelease::RecordedAlive(element.Get())) {
-      element = nullptr;
+    // quanta in between follow what the recording found, and hold the element
+    // for the quantum, so that the recording's GC can't take its Web Audio tap
+    // midway. The replay can have collected it after the poll on a quantum the
+    // recording found it alive, but only on one which took none of the ordered
+    // locks the release takes. Such a quantum stops before the element's
+    // player gives it any audio.
+    CrossThreadPersistent<HTMLMediaElement> recorded_element;
+    if (recordreplay::IsRecordingOrReplaying()) {
+      recorded_element =
+          RecordReplayGCRelease::RecordedAliveIfKept(MediaElement().Get());
+      if (!recorded_element) {
+        output_bus->Zero();
+        return;
+      }
     }
-    if (!element || !source_sample_rate_) {
+    if (!MediaElement() || !source_sample_rate_) {
       output_bus->Zero();
       return;
     }
@@ -203,7 +212,7 @@ void MediaElementAudioSourceHandler::Process(uint32_t number_of_frames) {
       return;
     }
 
-    AudioSourceProvider& provider = element->GetAudioSourceProvider();
+    AudioSourceProvider& provider = MediaElement()->GetAudioSourceProvider();
     // Grab data from the provider so that the element continues to make
     // progress, even if we're going to output silence anyway.
     const int frames_int = base::checked_cast<int>(number_of_frames);
