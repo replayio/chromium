@@ -77,8 +77,11 @@ class BASE_EXPORT ThreadIdNameManager {
   ~ThreadIdNameManager();
 
   // lock_ protects the name_to_interned_name_, thread_id_to_handle_ and
-  // thread_handle_to_interned_name_ maps.
-  Lock lock_;
+  // thread_handle_to_interned_name_ maps. A replaying thread gets its recorded
+  // handle, which the recording may have given to a new thread only after the
+  // previous one with that handle was reaped. Ordering the lock keeps a thread
+  // from registering a handle before its previous owner has removed it.
+  Lock lock_{"ThreadIdNameManager.lock_"};
 
   NameToInternedNameMap name_to_interned_name_;
   ThreadIdToHandleMap thread_id_to_handle_;
