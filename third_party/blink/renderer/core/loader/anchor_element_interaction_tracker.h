@@ -97,6 +97,9 @@ class BLINK_EXPORT AnchorElementInteractionTracker
     // [RecordReplay] While recording or replaying, makes the estimator's
     // collection replay (see OnTimer()).
     void RecordReplayTrack(v8::Isolate* isolate);
+    // [RecordReplay] Makes |update_timer_| run the GC releases due before it
+    // checks whether the estimator is alive (see HeapTaskRunnerTimer).
+    static constexpr bool kRecordReplayPollGCReleasesWhenFired = true;
 
    private:
     void AddDataPoint(base::TimeTicks timestamp, gfx::PointF position);

@@ -197,10 +197,8 @@ void AnchorElementInteractionTracker::MouseMotionEstimator::Trace(
 void AnchorElementInteractionTracker::MouseMotionEstimator::RecordReplayTrack(
     v8::Isolate* isolate) {
   if (recordreplay::IsRecordingOrReplaying()) {
-    record_replay_watcher_ =
-        RecordReplayGCWatcher<MouseMotionEstimator>::Track(isolate, this,
-                                                          base::OnceClosure());
-    update_timer_.RecordReplayPollGCReleasesWhenFired();
+    record_replay_watcher_ = RecordReplayGCWatcher<MouseMotionEstimator>::Track(
+        isolate, this, base::OnceClosure());
   }
 }
 
@@ -324,7 +322,7 @@ void AnchorElementInteractionTracker::MouseMotionEstimator::OnTimer(
   // from. Once the recording's GC collected the estimator, the timer skips
   // this there, while the replay keeps the estimator alive until the GC poll
   // after that collection. The timer polls first (see
-  // RecordReplayPollGCReleasesWhenFired()), so the estimator is gone on both
+  // kRecordReplayPollGCReleasesWhenFired), so the estimator is gone on both
   // sides or on neither.
   if (record_replay_watcher_ && !record_replay_watcher_->target()) {
     return;

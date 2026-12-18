@@ -182,16 +182,6 @@ class HeapTaskRunnerTimer final : public TimerBase {
 
   ~HeapTaskRunnerTimer() final = default;
 
-  // [RecordReplay] While recording, the GC clears the timer's object at points
-  // which don't replay. A class whose collection replays (see
-  // RecordReplayGCWatcher) calls this when recording or replaying, so that the
-  // timer runs the GC releases due before it checks the object. The object is
-  // then still alive on the replay, so the fired method has to check its
-  // watcher's target and do nothing, which only suits a one-shot timer.
-  void RecordReplayPollGCReleasesWhenFired() {
-    record_replay_poll_gc_releases_ = true;
-  }
-
   void Trace(Visitor* visitor) const { visitor->Trace(object_); }
 
  protected:
@@ -201,8 +191,7 @@ class HeapTaskRunnerTimer final : public TimerBase {
     // TODO(https://crbug.com/521917543): avoid UnretainedException().
     return blink::BindOnce(&HeapTaskRunnerTimer::RunInternalTrampoline,
                            blink::subtle::UnretainedException(this),
-                           WrapWeakPersistent(object_.Get()),
-                           record_replay_poll_gc_releases_);
+                           WrapWeakPersistent(object_.Get()));
   }
 
  private:
@@ -211,11 +200,16 @@ class HeapTaskRunnerTimer final : public TimerBase {
   // objects that have not been reclaimed yet must not be touched (which is
   // enforced by ASAN poisoning).
   static void RunInternalTrampoline(HeapTaskRunnerTimer* timer,
-                                    TimerFiredClass* object,
-                                    bool record_replay_poll_gc_releases) {
-    // [RecordReplay] Bound rather than read from |timer|, which must not be
-    // touched once |object| is dead.
-    if (record_replay_poll_gc_releases) {
+                                    TimerFiredClass* object) {
+    // [RecordReplay] While recording, the GC clears |object| at points which
+    // don't replay. A class whose collection replays (see
+    // RecordReplayGCWatcher) declares kRecordReplayPollGCReleasesWhenFired, so
+    // that the GC releases due run before |object| is checked. The object is
+    // then still alive on the replay, so the fired method has to check its
+    // watcher's target and do nothing, which only suits a one-shot timer.
+    if constexpr (requires {
+                    TimerFiredClass::kRecordReplayPollGCReleasesWhenFired;
+                  }) {
       RecordReplayPollGCReleases();
     }
     // |object| is null when the garbage collector deemed the timer as
@@ -226,7 +220,6 @@ class HeapTaskRunnerTimer final : public TimerBase {
 
   WeakMember<TimerFiredClass> object_;
   TimerFiredFunction function_;
-  bool record_replay_poll_gc_releases_ = false;
 };
 
 NO_SANITIZE_ADDRESS
