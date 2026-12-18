@@ -35,6 +35,7 @@
 #include "third_party/blink/public/platform/web_string.h"
 #include "third_party/blink/public/platform/web_time_range.h"
 #include "third_party/blink/public/platform/web_url.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/heap/persistent.h"
 #include "third_party/blink/renderer/platform/media/media_player_client.h"
 #include "third_party/blink/renderer/platform/media/player_id_generator.h"
@@ -303,6 +304,15 @@ class StubWebMediaPlayer : public WebMediaPlayer,
     main_task_runner_->PostTask(FROM_HERE, base::BindOnce(task, weak_this_));
   }
 
+  // For the tasks. The GC clears |client_| with the media element, while the
+  // player is shut down at the next GC poll (see HTMLMediaElement). Running the
+  // releases due first makes a task find the client gone on both sides or on
+  // neither.
+  bool HasClient() {
+    RecordReplayGCRelease::ForcePoll();
+    return !!client_;
+  }
+
   void StartMediaSource() {
     demuxer_ = std::make_unique<media::ChunkDemuxer>(
         base::BindPostTask(
@@ -320,6 +330,9 @@ class StubWebMediaPlayer : public WebMediaPlayer,
   }
 
   void OpenMediaSource() {
+    if (!HasClient()) {
+      return;
+    }
     client_->MediaSourceOpened(std::make_unique<StubWebMediaSource>(
         demuxer_.get(),
         base::BindPostTask(
@@ -329,6 +342,9 @@ class StubWebMediaPlayer : public WebMediaPlayer,
   }
 
   void OnMediaSourceInitialized(media::PipelineStatus status) {
+    if (!HasClient()) {
+      return;
+    }
     if (status.code() != media::PIPELINE_OK) {
       Fail(status.code());
       return;
@@ -339,18 +355,25 @@ class StubWebMediaPlayer : public WebMediaPlayer,
   void OnProgress() { loading_progressed_ = true; }
 
   void SetEndOfStream(bool end_of_stream) {
+    if (!HasClient()) {
+      return;
+    }
     end_of_stream_ = end_of_stream;
     Refresh();
   }
 
   void OnDurationChanged() {
-    if (ready_state_ == kReadyStateHaveNothing)
+    if (!HasClient() || ready_state_ == kReadyStateHaveNothing) {
       return;
+    }
     client_->DurationChanged();
     Refresh();
   }
 
   void FinishLoad() {
+    if (!HasClient()) {
+      return;
+    }
     loading_progressed_ = true;
     OnMetadata();
     if (load_type_ == kLoadTypeURL)
@@ -363,8 +386,9 @@ class StubWebMediaPlayer : public WebMediaPlayer,
   }
 
   void Fail(media::PipelineStatusCodes code) {
-    if (error_)
+    if (!HasClient() || error_) {
       return;
+    }
     error_ = code;
     horizon_reached_.Cancel();
     if (ready_state_ == kReadyStateHaveNothing)
@@ -378,8 +402,9 @@ class StubWebMediaPlayer : public WebMediaPlayer,
   // Re-evaluates playback after the buffered ranges, the duration or the end
   // of stream changed.
   void Refresh() {
-    if (ready_state_ == kReadyStateHaveNothing || error_)
+    if (!HasClient() || ready_state_ == kReadyStateHaveNothing || error_) {
       return;
+    }
     Rebase();
     horizon_ = Horizon(position_);
     if (seeking_) {
@@ -393,8 +418,9 @@ class StubWebMediaPlayer : public WebMediaPlayer,
   }
 
   void MaybeFinishSeek() {
-    if (!seeking_ || error_)
+    if (!HasClient() || !seeking_ || error_) {
       return;
+    }
     horizon_ = Horizon(position_);
     if (!CanPlayAt(position_)) {
       if (ready_state_ > kReadyStateHaveMetadata)
@@ -427,6 +453,9 @@ class StubWebMediaPlayer : public WebMediaPlayer,
   }
 
   void OnHorizonReached() {
+    if (!HasClient()) {
+      return;
+    }
     position_ = horizon_;
     anchor_ = base::TimeTicks::Now();
     if (IsComplete() && position_ >= Duration()) {
