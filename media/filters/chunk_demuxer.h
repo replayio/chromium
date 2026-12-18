@@ -242,6 +242,11 @@ class MEDIA_EXPORT ChunkDemuxer : public Demuxer {
       const override;
   void AbortPendingReads() override;
 
+  // Hides video streams from the pipeline. They are still created and
+  // buffered, so SourceBuffers behave as without this, but nothing reads them.
+  // Call before Initialize().
+  void RecordReplaySetAudioOnly() { record_replay_audio_only_ = true; }
+
   // ChunkDemuxer reads are abortable. StartWaitingForSeek() and
   // CancelPendingSeek() always abort pending and future reads until the
   // expected seek occurs, so that ChunkDemuxer can stay synchronized with the
@@ -542,6 +547,7 @@ class MEDIA_EXPORT ChunkDemuxer : public Demuxer {
 
   mutable base::Lock lock_;
   State state_ = WAITING_FOR_INIT;
+  bool record_replay_audio_only_ = false;
   bool cancel_next_seek_ = false;
 
   // Found dangling on `linux-rel` in

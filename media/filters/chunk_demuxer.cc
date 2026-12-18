@@ -560,8 +560,9 @@ std::vector<raw_ptr<DemuxerStream>> ChunkDemuxer::GetAllStreams() {
       result.push_back(stream.get());
   }
   for (const auto& stream : video_streams_) {
-    if (stream->IsEnabled())
+    if (stream->IsEnabled() && !record_replay_audio_only_) {
       result.push_back(stream.get());
+    }
   }
   // Put disabled streams at the end of the vector.
   for (const auto& stream : audio_streams_) {
@@ -569,8 +570,9 @@ std::vector<raw_ptr<DemuxerStream>> ChunkDemuxer::GetAllStreams() {
       result.push_back(stream.get());
   }
   for (const auto& stream : video_streams_) {
-    if (!stream->IsEnabled())
+    if (!stream->IsEnabled() && !record_replay_audio_only_) {
       result.push_back(stream.get());
+    }
   }
   return result;
 }

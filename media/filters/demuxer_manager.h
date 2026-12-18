@@ -112,6 +112,9 @@ class MEDIA_EXPORT DemuxerManager {
   void RespondToDemuxerMemoryUsageReport(base::OnceCallback<void(int64_t)> cb);
   void DisableDemuxerCanChangeType();
 
+  // Makes the demuxers this creates leave out video streams.
+  void RecordReplaySetAudioOnly() { record_replay_audio_only_ = true; }
+
   // Returns a forwarded error/success from |on_demuxer_created|, or an error
   // if a demuxer couldn't be created.
   PipelineStatus CreateDemuxer(bool load_media_source,
@@ -206,6 +209,8 @@ class MEDIA_EXPORT DemuxerManager {
   // Holds an optional demuxer that can be passed in at time of creation,
   // which becomes the default demuxer to use.
   std::unique_ptr<Demuxer> demuxer_override_;
+
+  bool record_replay_audio_only_ = false;
 
 #if BUILDFLAG(ENABLE_HLS_DEMUXER)
   bool hls_fallback_ = false;

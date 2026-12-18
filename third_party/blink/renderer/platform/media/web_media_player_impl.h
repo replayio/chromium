@@ -1041,6 +1041,8 @@ class PLATFORM_EXPORT WebMediaPlayerImpl
   // Whether embedded media experience is currently enabled.
   bool embedded_media_experience_enabled_ = false;
 
+  bool record_replay_audio_only_ = false;
+
   // Whether surface layer is currently in use to display frames.
   bool surface_layer_for_video_enabled_ = false;
 

@@ -25,6 +25,7 @@
 #include "base/metrics/histogram_functions.h"
 #include "base/metrics/histogram_macros.h"
 #include "base/numerics/safe_conversions.h"
+#include "base/record_replay.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
@@ -523,6 +524,16 @@ WebMediaPlayerImpl::WebMediaPlayerImpl(
   DCHECK(renderer_factory_selector_);
   DCHECK(client_);
   DCHECK(delegate_);
+
+  // When recording/replaying, an <audio> element plays only its audio. Video
+  // decode and frame rendering run on threads that would race the audio
+  // renderer differently on replay. Leaving video out is observable: a
+  // video-only resource fails to load, captureStream() has no video track and
+  // webkitVideoDecodedByteCount stays 0.
+  if (recordreplay::IsRecordingOrReplaying() && client_->IsAudioElement()) {
+    record_replay_audio_only_ = true;
+    demuxer_manager_->RecordReplaySetAudioOnly();
+  }
 
   if (base::FeatureList::IsEnabled(media::kMediaPowerExperiment)) {
     // The battery monitor is only available through the blink provider.
@@ -1367,6 +1378,9 @@ void WebMediaPlayerImpl::EnabledAudioTracksChanged(
 void WebMediaPlayerImpl::SelectedVideoTrackChanged(
     std::optional<WebMediaPlayer::TrackId> selected_track_id) {
   DCHECK(main_task_runner_->BelongsToCurrentThread());
+  if (record_replay_audio_only_) {
+    return;
+  }
   media_metrics_provider_->SetHasTrackChange();
   auto media_track_id = ConvertTrackType(std::move(selected_track_id));
   media_log_->AddEvent<MediaLogEvent::kVideoTrackChange>(media_track_id);
