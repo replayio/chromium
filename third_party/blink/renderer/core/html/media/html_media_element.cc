@@ -66,6 +66,7 @@
 #include "third_party/blink/renderer/core/dom/events/event_queue.h"
 #include "third_party/blink/renderer/core/dom/shadow_root.h"
 #include "third_party/blink/renderer/core/execution_context/agent.h"
+#include "third_party/blink/renderer/core/execution_context/window_agent.h"
 #include "third_party/blink/renderer/core/fileapi/url_file_api.h"
 #include "third_party/blink/renderer/core/frame/csp/content_security_policy.h"
 #include "third_party/blink/renderer/core/frame/local_dom_window.h"
@@ -508,9 +509,6 @@ void HTMLMediaElement::Dispose() {
 HTMLMediaElement::RecordReplayPlayback::RecordReplayPlayback() = default;
 HTMLMediaElement::RecordReplayPlayback::RecordReplayPlayback(
     RecordReplayPlayback&&) = default;
-HTMLMediaElement::RecordReplayPlayback&
-HTMLMediaElement::RecordReplayPlayback::operator=(RecordReplayPlayback&&) =
-    default;
 
 HTMLMediaElement::RecordReplayPlayback::~RecordReplayPlayback() {
   if (player) {
@@ -526,8 +524,12 @@ void HTMLMediaElement::RecordReplayTakePlayback(HTMLMediaElement* element,
   element->is_disposing_ = true;
   if (element->web_media_player_) {
     taken.player = std::move(element->web_media_player_);
-    taken.task_runner =
-        element->GetDocument().GetTaskRunner(TaskType::kInternalMedia);
+    // Not the document's: when recording this runs in the GC and when
+    // replaying at the poll, and a frame detached in between has already
+    // switched its document to the agent's runner.
+    taken.task_runner = To<WindowAgent>(element->GetDocument().GetAgent())
+                            .GetAgentGroupScheduler()
+                            .DefaultTaskRunner();
   }
   taken.progress_event_timer =
       element->progress_event_timer_.RecordReplayTakeCallback();

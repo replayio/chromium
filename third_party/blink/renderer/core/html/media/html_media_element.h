@@ -929,7 +929,7 @@ class CORE_EXPORT HTMLMediaElement
   struct RecordReplayPlayback {
     RecordReplayPlayback();
     RecordReplayPlayback(RecordReplayPlayback&&);
-    RecordReplayPlayback& operator=(RecordReplayPlayback&&);
+    RecordReplayPlayback& operator=(RecordReplayPlayback&&) = delete;
     ~RecordReplayPlayback();
 
     std::unique_ptr<WebMediaPlayer> player;
