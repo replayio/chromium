@@ -932,6 +932,10 @@ class CORE_EXPORT HTMLMediaElement
     ~RecordReplayPlayback();
 
     std::unique_ptr<WebMediaPlayer> player;
+    // The player's Web Audio tap when the GC takes the player, detached from
+    // the element's Web Audio client at the release: its lock is ordered and
+    // can't be taken in the GC.
+    scoped_refptr<WebAudioSourceProviderImpl> audio_source_provider;
     scoped_refptr<base::SingleThreadTaskRunner> task_runner;
     base::ScopedClosureRunner progress_event_timer;
     base::ScopedClosureRunner playback_progress_timer;
@@ -1074,6 +1078,10 @@ class CORE_EXPORT HTMLMediaElement
 
     // Wraps the given WebAudioSourceProvider.
     void Wrap(scoped_refptr<WebAudioSourceProviderImpl>);
+    // Unwraps the provider. In the GC it is returned still attached to the
+    // client, for the release to detach. Elsewhere it is detached first and
+    // nothing is returned.
+    scoped_refptr<WebAudioSourceProviderImpl> RecordReplayTake();
 
     // AudioSourceProvider
     void SetClient(AudioSourceProviderClient*) override;
@@ -1082,6 +1090,10 @@ class CORE_EXPORT HTMLMediaElement
     void Trace(Visitor*) const;
 
    private:
+    // Not ordered when recording, although the Web Audio render thread
+    // try-locks it: the element's pre-finalizer takes it inside the GC, where
+    // an ordered lock can't be taken. The try-lock fails only while the main
+    // thread switches the element's player or Web Audio client.
     base::Lock provide_input_lock;
     scoped_refptr<WebAudioSourceProviderImpl> web_audio_source_provider_
         GUARDED_BY(provide_input_lock);

@@ -6,6 +6,7 @@
 
 #include <memory>
 
+#include "base/record_replay.h"
 #include "base/synchronization/lock.h"
 #include "media/base/audio_bus.h"
 #include "media/base/sinc_resampler.h"
@@ -19,6 +20,7 @@
 #include "third_party/blink/renderer/modules/webaudio/audio_node_output.h"
 #include "third_party/blink/renderer/platform/audio/audio_utilities.h"
 #include "third_party/blink/renderer/platform/bindings/exception_state.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
 #include "third_party/blink/renderer/platform/weborigin/security_origin.h"
 #include "third_party/blink/renderer/platform/wtf/cross_thread_functional.h"
@@ -180,6 +182,23 @@ void MediaElementAudioSourceHandler::Process(uint32_t number_of_frames) {
   // case.
   base::AutoTryLock try_locker(process_lock_);
   if (try_locker.is_acquired()) {
+    // The recording's GC clears the element here at once, while replaying
+    // keeps it alive until the GC poll (see RecordReplayGCRelease). Render
+    // quanta in between follow what the recording found, and hold the element
+    // for the quantum, so that the recording's GC can't take its Web Audio tap
+    // midway. The replay can have collected it after the poll on a quantum the
+    // recording found it alive, but only on one which took none of the ordered
+    // locks the release takes. Such a quantum stops before the element's
+    // player gives it any audio.
+    CrossThreadPersistent<HTMLMediaElement> recorded_element;
+    if (recordreplay::IsRecordingOrReplaying()) {
+      recorded_element =
+          RecordReplayGCRelease::RecordedAliveIfKept(MediaElement().Get());
+      if (!recorded_element) {
+        output_bus->Zero();
+        return;
+      }
+    }
     if (!MediaElement() || !source_sample_rate_) {
       output_bus->Zero();
       return;

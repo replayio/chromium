@@ -120,7 +120,11 @@ class BLINK_PLATFORM_EXPORT WebAudioSourceProviderImpl
   const std::unique_ptr<TeeFilter> tee_filter_;
 
   // Where audio ends up unless overridden by |client_|.
-  base::Lock sink_lock_;
+  //
+  // Ordered when recording: the Web Audio render thread try-locks it, and
+  // whether that succeeds decides if the element's audio is rendered or
+  // replaced with silence.
+  base::Lock sink_lock_{"WebAudioSourceProviderImpl"};
   scoped_refptr<media::SwitchableAudioRendererSink> sink_
       GUARDED_BY(sink_lock_);
   std::unique_ptr<media::AudioBus> bus_wrapper_;

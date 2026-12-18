@@ -84,7 +84,9 @@ class MODULES_EXPORT MediaElementAudioSourceHandler final
   // It is accessed by both audio and main thread. TODO: we really should
   // try to minimize or avoid the audio thread touching this element.
   CrossThreadWeakPersistent<HTMLMediaElement> media_element_;
-  base::Lock process_lock_;
+  // Ordered when recording, since Process() try-locks it on the render thread
+  // and outputs silence when that fails.
+  base::Lock process_lock_{"MediaElementAudioSourceHandler"};
 
   unsigned source_number_of_channels_ GUARDED_BY(process_lock_) = 0;
   double source_sample_rate_ GUARDED_BY(process_lock_) = 0;

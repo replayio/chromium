@@ -513,6 +513,9 @@ HTMLMediaElement::RecordReplayPlayback::RecordReplayPlayback(
     RecordReplayPlayback&&) = default;
 
 HTMLMediaElement::RecordReplayPlayback::~RecordReplayPlayback() {
+  if (audio_source_provider) {
+    audio_source_provider->SetClient(nullptr);
+  }
   if (player) {
     player->Shutdown();
     // The release can run from a task of the player itself.
@@ -526,6 +529,8 @@ void HTMLMediaElement::RecordReplayTakePlayback(HTMLMediaElement* element,
   element->is_disposing_ = true;
   if (element->web_media_player_) {
     taken.player = std::move(element->web_media_player_);
+    taken.audio_source_provider =
+        element->audio_source_provider_.RecordReplayTake();
     // Not the document's: when recording this runs in the GC and when
     // replaying at the poll, and a frame detached in between has already
     // switched its document to the agent's runner.
@@ -5162,6 +5167,30 @@ void HTMLMediaElement::AudioSourceProviderImpl::Wrap(
   if (web_audio_source_provider_) {
     web_audio_source_provider_->SetClient(client_.Get());
   }
+}
+
+scoped_refptr<WebAudioSourceProviderImpl>
+HTMLMediaElement::AudioSourceProviderImpl::RecordReplayTake() {
+  if (RecordReplayGCRelease::InGC()) {
+    base::AutoLock locker(provide_input_lock);
+    return std::move(web_audio_source_provider_);
+  }
+  // When replaying, this runs at the GC poll, and the Web Audio render thread
+  // can still be rendering quanta which the recording rendered before its GC
+  // took the provider. Detaching it through its ordered lock while it is
+  // still installed waits for those. The render thread try-locks
+  // `provide_input_lock` before that lock, so this doesn't hold it meanwhile.
+  scoped_refptr<WebAudioSourceProviderImpl> provider;
+  {
+    base::AutoLock locker(provide_input_lock);
+    provider = web_audio_source_provider_;
+  }
+  if (provider) {
+    provider->SetClient(nullptr);
+  }
+  base::AutoLock locker(provide_input_lock);
+  web_audio_source_provider_ = nullptr;
+  return nullptr;
 }
 
 void HTMLMediaElement::AudioSourceProviderImpl::SetClient(

@@ -14,12 +14,14 @@
 #include "base/notimplemented.h"
 #include "base/notreached.h"
 #include "base/numerics/safe_conversions.h"
+#include "base/record_replay.h"
 #include "base/task/bind_post_task.h"
 #include "base/thread_annotations.h"
 #include "media/base/audio_bus.h"
 #include "media/base/audio_glitch_info.h"
 #include "media/base/audio_timestamp_helper.h"
 #include "media/base/media_log.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/media/web_audio_source_provider_client.h"
 #include "third_party/blink/renderer/platform/wtf/functional.h"
 
@@ -69,8 +71,10 @@ class WebAudioSourceProviderImpl::TeeFilter
                                    audio_bus->frames() - num_rendered_frames);
     }
 
-    // Avoid taking the copy lock for the vast majority of cases.
-    if (copy_required_) {
+    // Avoid taking the copy lock for the vast majority of cases. Not when
+    // recording or replaying, where the lock orders the check against
+    // SetCopyAudioCallback(), so the same buffers are copied on both sides.
+    if (copy_required_ || record_replay_) {
       base::AutoLock auto_lock(copy_lock_);
       if (!copy_audio_bus_callback_.is_null()) {
         const int64_t frames_delayed =
@@ -126,7 +130,8 @@ class WebAudioSourceProviderImpl::TeeFilter
   // The vast majority of the time we're operating in passthrough mode. So only
   // acquire a lock to read |copy_audio_bus_callback_| when necessary.
   std::atomic<bool> copy_required_;
-  base::Lock copy_lock_;
+  const bool record_replay_ = recordreplay::IsRecordingOrReplaying();
+  base::Lock copy_lock_{"WebAudioSourceProviderImpl::TeeFilter"};
   CopyAudioCB copy_audio_bus_callback_ GUARDED_BY(copy_lock_);
 };
 
@@ -363,6 +368,10 @@ bool WebAudioSourceProviderImpl::IsAudioBeingCaptured() const {
 }
 
 void WebAudioSourceProviderImpl::OnSetFormat() {
+  // When recording, the GC can collect the media element and with it |client_|
+  // before the release detaches it (see HTMLMediaElement). Running the releases
+  // due first finds it detached on both sides.
+  RecordReplayGCRelease::ForcePoll();
   base::AutoLock auto_lock(sink_lock_);
   if (!client_)
     return;
