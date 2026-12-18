@@ -20,6 +20,7 @@
 #include "third_party/blink/renderer/core/dom/document.h"
 #include "third_party/blink/renderer/core/event_type_names.h"
 #include "third_party/blink/renderer/core/events/pointer_event.h"
+#include "third_party/blink/renderer/core/execution_context/agent.h"
 #include "third_party/blink/renderer/core/execution_context/execution_context.h"
 #include "third_party/blink/renderer/core/frame/local_dom_window.h"
 #include "third_party/blink/renderer/core/frame/local_frame.h"
@@ -33,6 +34,7 @@
 #include "third_party/blink/renderer/core/pointer_type_names.h"
 #include "third_party/blink/renderer/core/speculation_rules/document_speculation_rules.h"
 #include "third_party/blink/renderer/core/speculation_rules/speculation_rule_set.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/heap/persistent.h"
 #include "third_party/blink/renderer/platform/instrumentation/use_counter.h"
 #include "third_party/blink/renderer/platform/runtime_enabled_features.h"
@@ -189,6 +191,16 @@ AnchorElementInteractionTracker::MouseMotionEstimator::MouseMotionEstimator(
 void AnchorElementInteractionTracker::MouseMotionEstimator::Trace(
     Visitor* visitor) const {
   visitor->Trace(update_timer_);
+  visitor->Trace(record_replay_watcher_);
+}
+
+void AnchorElementInteractionTracker::MouseMotionEstimator::RecordReplayTrack(
+    v8::Isolate* isolate) {
+  if (recordreplay::IsRecordingOrReplaying()) {
+    record_replay_watcher_ =
+        RecordReplayGCWatcher<MouseMotionEstimator>::Track(isolate, this,
+                                                          base::OnceClosure());
+  }
 }
 
 double AnchorElementInteractionTracker::MouseMotionEstimator::
@@ -307,6 +319,14 @@ void AnchorElementInteractionTracker::MouseMotionEstimator::Update() {
 
 void AnchorElementInteractionTracker::MouseMotionEstimator::OnTimer(
     TimerBase*) {
+  // [RecordReplay] The timer outlives a document the frame navigated away
+  // from. Once the recording's GC collected the estimator, the timer skips
+  // this there, while the replay keeps the estimator alive until the GC poll
+  // after that collection. The timer polls first (see HeapTaskRunnerTimer), so
+  // the estimator is gone on both sides or on neither.
+  if (record_replay_watcher_ && !record_replay_watcher_->target()) {
+    return;
+  }
   RemoveOldDataPoints(clock_->NowTicks());
   Update();
   if (IsEmpty()) {
@@ -355,6 +375,7 @@ AnchorElementInteractionTracker::AnchorElementInteractionTracker(
           document.GetTaskRunner(TaskType::kUserInteraction),
           this,
           &AnchorElementInteractionTracker::EagerViewportHeuristicTimerFired) {
+  mouse_motion_estimator_->RecordReplayTrack(document.GetAgent().isolate());
   document.GetFrame()->GetBrowserInterfaceBroker().GetInterface(
       interaction_host_.BindNewPipeAndPassReceiver(
           document.GetExecutionContext()->GetTaskRunner(

@@ -19,7 +19,14 @@
 #include "third_party/blink/renderer/platform/mojo/heap_mojo_remote.h"
 #include "third_party/blink/renderer/platform/wtf/deque.h"
 
+namespace v8 {
+class Isolate;
+}  // namespace v8
+
 namespace blink {
+
+template <typename T>
+class RecordReplayGCWatcher;
 
 class Document;
 class EventTarget;
@@ -87,6 +94,10 @@ class BLINK_EXPORT AnchorElementInteractionTracker
     gfx::Vector2dF GetMouseVelocity() const { return velocity_; }
     double GetMouseTangentialAcceleration() const;
 
+    // [RecordReplay] While recording or replaying, makes the estimator's
+    // collection replay (see OnTimer()).
+    void RecordReplayTrack(v8::Isolate* isolate);
+
    private:
     void AddDataPoint(base::TimeTicks timestamp, gfx::PointF position);
     void RemoveOldDataPoints(base::TimeTicks now);
@@ -105,6 +116,7 @@ class BLINK_EXPORT AnchorElementInteractionTracker
         update_timer_;
     raw_ptr<const base::TickClock, UnprotectedInRelease | DanglingUntriaged>
         clock_;
+    Member<RecordReplayGCWatcher<MouseMotionEstimator>> record_replay_watcher_;
   };
 
   explicit AnchorElementInteractionTracker(Document& document);

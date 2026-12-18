@@ -32,6 +32,7 @@
 #include "base/dcheck_is_on.h"
 #include "base/location.h"
 #include "base/memory/raw_ptr.h"
+#include "base/record_replay.h"
 #include "base/task/delay_policy.h"
 #include "base/task/delayed_task_handle.h"
 #include "base/task/single_thread_task_runner.h"
@@ -113,6 +114,9 @@ class PLATFORM_EXPORT TimerBase {
   }
 
   void RunInternal();
+
+  // [RecordReplay] Runs the GC releases due (see RecordReplayGCRelease).
+  static void RecordReplayPollGCReleases();
 
  private:
   base::TimeTicks TimerCurrentTimeTicks() const;
@@ -198,6 +202,12 @@ class HeapTaskRunnerTimer final : public TimerBase {
   // enforced by ASAN poisoning).
   static void RunInternalTrampoline(HeapTaskRunnerTimer* timer,
                                     TimerFiredClass* object) {
+    // [RecordReplay] While recording, the GC clears |object| at points which
+    // don't replay. An object whose collection has to replay is tracked, and
+    // the poll makes its timer find it gone on both sides or on neither.
+    if (recordreplay::IsRecordingOrReplaying()) {
+      RecordReplayPollGCReleases();
+    }
     // |object| is null when the garbage collector deemed the timer as
     // unreachable.
     if (object)
