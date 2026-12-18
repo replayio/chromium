@@ -40,7 +40,6 @@
 #include "base/numerics/safe_conversions.h"
 #include "base/strings/to_string.h"
 #include "base/synchronization/lock.h"
-#include "base/task/single_thread_task_runner.h"
 #include "base/time/time.h"
 #include "cc/layers/layer.h"
 #include "media/base/media_content_type.h"
@@ -445,16 +444,13 @@ HTMLMediaElement::HTMLMediaElement(const QualifiedName& tag_name,
           document.GetTaskRunner(TaskType::kInternalMedia),
           this,
           &HTMLMediaElement::OnRemovedFromDocumentTimerFired),
-      progress_event_timer_(
-          document.GetTaskRunner(TaskType::kInternalMedia),
-          BindRepeating(&HTMLMediaElement::RecordReplayTimerFired,
-                        WrapWeakPersistent(this),
-                        &HTMLMediaElement::ProgressEventTimerFired)),
+      progress_event_timer_(document.GetTaskRunner(TaskType::kInternalMedia),
+                            RecordReplayTimerCallback(
+                                &HTMLMediaElement::ProgressEventTimerFired)),
       playback_progress_timer_(
           document.GetTaskRunner(TaskType::kInternalMedia),
-          BindRepeating(&HTMLMediaElement::RecordReplayTimerFired,
-                        WrapWeakPersistent(this),
-                        &HTMLMediaElement::PlaybackProgressTimerFired)),
+          RecordReplayTimerCallback(
+              &HTMLMediaElement::PlaybackProgressTimerFired)),
       async_event_queue_(
           MakeGarbageCollected<EventQueue>(GetExecutionContext(),
                                            TaskType::kMediaElementEvent)),
@@ -520,8 +516,7 @@ HTMLMediaElement::RecordReplayPlayback::~RecordReplayPlayback() {
   if (player) {
     player->Shutdown();
     // The release can run from a task of the player itself.
-    base::SingleThreadTaskRunner::GetCurrentDefault()->DeleteSoon(
-        FROM_HERE, std::move(player));
+    task_runner->DeleteSoon(FROM_HERE, std::move(player));
   }
 }
 
@@ -529,11 +524,24 @@ HTMLMediaElement::RecordReplayPlayback::~RecordReplayPlayback() {
 void HTMLMediaElement::RecordReplayTakePlayback(HTMLMediaElement* element,
                                                 RecordReplayPlayback& taken) {
   element->is_disposing_ = true;
-  taken.player = std::move(element->web_media_player_);
+  if (element->web_media_player_) {
+    taken.player = std::move(element->web_media_player_);
+    taken.task_runner =
+        element->GetDocument().GetTaskRunner(TaskType::kInternalMedia);
+  }
   taken.progress_event_timer =
       element->progress_event_timer_.RecordReplayTakeCallback();
   taken.playback_progress_timer =
       element->playback_progress_timer_.RecordReplayTakeCallback();
+}
+
+base::RepeatingClosure HTMLMediaElement::RecordReplayTimerCallback(
+    void (HTMLMediaElement::*fired)()) {
+  if (!recordreplay::IsRecordingOrReplaying()) {
+    return BindRepeating(fired, WrapWeakPersistent(this));
+  }
+  return BindRepeating(&HTMLMediaElement::RecordReplayTimerFired,
+                       WrapWeakPersistent(this), fired);
 }
 
 // static

@@ -35,6 +35,7 @@
 #include "base/functional/callback_helpers.h"
 #include "base/memory/raw_ptr.h"
 #include "base/synchronization/lock.h"
+#include "base/task/single_thread_task_runner.h"
 #include "base/thread_annotations.h"
 #include "base/time/time.h"
 #include "base/timer/elapsed_timer.h"
@@ -690,8 +691,12 @@ class CORE_EXPORT HTMLMediaElement
   void RequestSaveVideoFrame() override;
 
   void LoadTimerFired(TimerBase*);
-  // Runs `fired` unless the element is gone. While recording or replaying, the
-  // releases due run first, so it is gone on both sides or on neither.
+  // While recording or replaying, the timer runs `fired` through
+  // RecordReplayTimerFired().
+  base::RepeatingClosure RecordReplayTimerCallback(
+      void (HTMLMediaElement::*fired)());
+  // Runs `fired` unless the element is gone. The releases due run first, so it
+  // is gone on both sides or on neither.
   static void RecordReplayTimerFired(HTMLMediaElement* element,
                                      void (HTMLMediaElement::*fired)());
   void ProgressEventTimerFired();
@@ -918,7 +923,9 @@ class CORE_EXPORT HTMLMediaElement
   // [RecordReplay] What Dispose() tears down when the GC collects the element,
   // torn down at the GC poll instead. Shutting the player down removes it from
   // its frame, which schedules an update of the others and requires all of them
-  // to be gone when it is destroyed. The timers repeat until they are stopped.
+  // to be gone when it is destroyed. A frame removed before the poll relies on
+  // its context-destroyed notification polling first. The timers repeat until
+  // they are stopped.
   struct RecordReplayPlayback {
     RecordReplayPlayback();
     RecordReplayPlayback(RecordReplayPlayback&&);
@@ -926,6 +933,7 @@ class CORE_EXPORT HTMLMediaElement
     ~RecordReplayPlayback();
 
     std::unique_ptr<WebMediaPlayer> player;
+    scoped_refptr<base::SingleThreadTaskRunner> task_runner;
     base::ScopedClosureRunner progress_event_timer;
     base::ScopedClosureRunner playback_progress_timer;
   };
