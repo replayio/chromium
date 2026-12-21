@@ -477,6 +477,11 @@ class PLATFORM_EXPORT WebMediaPlayerImpl
   // Simplified watch time reporting.
   void OnSimpleWatchTimerTick();
 
+  // For the delegate's calls, which don't come from tasks of this player: when
+  // recording or replaying, runs the GC releases due and returns whether one
+  // shut this player down (see RecordReplayPollingTaskRunner).
+  bool RecordReplayReleased();
+
   // Actually seek. Avoids causing |should_notify_time_changed_| to be set when
   // |time_updated| is false.
   void DoSeek(base::TimeDelta time, bool time_updated);
@@ -1040,6 +1045,8 @@ class PLATFORM_EXPORT WebMediaPlayerImpl
 
   // Whether embedded media experience is currently enabled.
   bool embedded_media_experience_enabled_ = false;
+
+  bool record_replay_audio_only_ = false;
 
   // Whether surface layer is currently in use to display frames.
   bool surface_layer_for_video_enabled_ = false;

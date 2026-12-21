@@ -25,6 +25,7 @@
 #include "base/metrics/histogram_functions.h"
 #include "base/metrics/histogram_macros.h"
 #include "base/numerics/safe_conversions.h"
+#include "base/record_replay.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
@@ -87,6 +88,7 @@
 #include "third_party/blink/public/platform/web_surface_layer_bridge.h"
 #include "third_party/blink/public/platform/web_url.h"
 #include "third_party/blink/public/strings/grit/blink_strings.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/heap/cross_thread_handle.h"
 #include "third_party/blink/renderer/platform/media/buffered_data_source_host_impl.h"
 #include "third_party/blink/renderer/platform/media/media_player_util.h"
@@ -431,6 +433,70 @@ void ReportLastPipelineStatusForHardwareContextResetRecoveryUMAs(
 }
 #endif  // BUILDFLAG(IS_WIN)
 
+// For a callback which can reach the player from outside its tasks (see
+// RecordReplayPollingTaskRunner), and is bound to its weak pointer.
+base::OnceClosure RecordReplayPollFirst(base::OnceClosure callback) {
+  if (!recordreplay::IsRecordingOrReplaying()) {
+    return callback;
+  }
+  return base::BindOnce(
+      [](base::OnceClosure callback) {
+        RecordReplayGCRelease::ForcePoll();
+        std::move(callback).Run();
+      },
+      std::move(callback));
+}
+
+// When recording, the GC collects a media element and clears the player's
+// |client_| at once, while the player is shut down at the next GC poll (see
+// HTMLMediaElement). Replaying keeps the element alive until that poll. So
+// every task which can reach the player first runs the releases due, and a
+// task of a player shut down by them is dropped with the player's weak
+// pointers. This covers the player's own tasks and those of its pipeline,
+// data source and demuxers.
+class RecordReplayPollingTaskRunner final
+    : public base::SingleThreadTaskRunner {
+ public:
+  static scoped_refptr<base::SingleThreadTaskRunner> WrapIfRecordingOrReplaying(
+      scoped_refptr<base::SingleThreadTaskRunner> runner) {
+    if (!recordreplay::IsRecordingOrReplaying()) {
+      return runner;
+    }
+    return base::MakeRefCounted<RecordReplayPollingTaskRunner>(
+        std::move(runner));
+  }
+
+  explicit RecordReplayPollingTaskRunner(
+      scoped_refptr<base::SingleThreadTaskRunner> runner)
+      : runner_(std::move(runner)) {}
+
+  bool PostDelayedTask(const base::Location& from_here,
+                       base::OnceClosure task,
+                       base::TimeDelta delay) override {
+    return runner_->PostDelayedTask(from_here, Polled(std::move(task)), delay);
+  }
+
+  bool PostNonNestableDelayedTask(const base::Location& from_here,
+                                  base::OnceClosure task,
+                                  base::TimeDelta delay) override {
+    return runner_->PostNonNestableDelayedTask(from_here,
+                                               Polled(std::move(task)), delay);
+  }
+
+  bool RunsTasksInCurrentSequence() const override {
+    return runner_->RunsTasksInCurrentSequence();
+  }
+
+ private:
+  ~RecordReplayPollingTaskRunner() override = default;
+
+  static base::OnceClosure Polled(base::OnceClosure task) {
+    return RecordReplayPollFirst(std::move(task));
+  }
+
+  const scoped_refptr<base::SingleThreadTaskRunner> runner_;
+};
+
 }  // namespace
 
 STATIC_ASSERT_ENUM(WebMediaPlayer::kCorsModeUnspecified,
@@ -478,7 +544,8 @@ WebMediaPlayerImpl::WebMediaPlayerImpl(
       has_transient_user_activation_cb_(
           std::move(has_transient_user_activation_cb)),
       main_task_runner_(
-          frame_scheduler->GetTaskRunner(TaskType::kMediaElementEvent)),
+          RecordReplayPollingTaskRunner::WrapIfRecordingOrReplaying(
+              frame_scheduler->GetTaskRunner(TaskType::kMediaElementEvent))),
       media_task_runner_(std::move(media_task_runner)),
       worker_task_runner_(std::move(worker_task_runner)),
       media_player_id_(player_id),
@@ -523,6 +590,23 @@ WebMediaPlayerImpl::WebMediaPlayerImpl(
   DCHECK(renderer_factory_selector_);
   DCHECK(client_);
   DCHECK(delegate_);
+
+  // When recording/replaying, an <audio> element plays only its audio. Video
+  // decode and frame rendering run on threads that would race the audio
+  // renderer differently on replay. Leaving video out is observable: a
+  // video-only resource fails to load, captureStream() has no video track and
+  // webkitVideoDecodedByteCount stays 0.
+  if (recordreplay::IsRecordingOrReplaying() && client_->IsAudioElement()) {
+    record_replay_audio_only_ = true;
+    demuxer_manager_->RecordReplaySetAudioOnly();
+  }
+  if (recordreplay::IsRecordingOrReplaying()) {
+    // The demuxers' callbacks reach this player too, so they run the GC
+    // releases first, like the tasks of |main_task_runner_|.
+    demuxer_manager_->RecordReplaySetClientTaskRunner(
+        base::MakeRefCounted<RecordReplayPollingTaskRunner>(
+            base::SingleThreadTaskRunner::GetCurrentDefault()));
+  }
 
   if (base::FeatureList::IsEnabled(media::kMediaPowerExperiment)) {
     // The battery monitor is only available through the blink provider.
@@ -754,9 +838,10 @@ WebMediaPlayer::LoadTiming WebMediaPlayerImpl::Load(
   bool is_deferred = false;
 
   if (defer_load_cb_) {
-    is_deferred = defer_load_cb_.Run(
+    // The deferrer can run the load from the browser's reply.
+    is_deferred = defer_load_cb_.Run(RecordReplayPollFirst(
         blink::BindOnce(&WebMediaPlayerImpl::DoLoad, weak_this_, load_type, url,
-                        cors_mode, is_cache_disabled));
+                        cors_mode, is_cache_disabled)));
   } else {
     DoLoad(load_type, url, cors_mode, is_cache_disabled);
   }
@@ -1367,6 +1452,9 @@ void WebMediaPlayerImpl::EnabledAudioTracksChanged(
 void WebMediaPlayerImpl::SelectedVideoTrackChanged(
     std::optional<WebMediaPlayer::TrackId> selected_track_id) {
   DCHECK(main_task_runner_->BelongsToCurrentThread());
+  if (record_replay_audio_only_) {
+    return;
+  }
   media_metrics_provider_->SetHasTrackChange();
   auto media_track_id = ConvertTrackType(std::move(selected_track_id));
   media_log_->AddEvent<MediaLogEvent::kVideoTrackChange>(media_track_id);
@@ -2654,8 +2742,19 @@ void WebMediaPlayerImpl::OnVideoPipelineInfoChange(
   UpdateSecondaryProperties();
 }
 
+bool WebMediaPlayerImpl::RecordReplayReleased() {
+  if (!recordreplay::IsRecordingOrReplaying()) {
+    return false;
+  }
+  RecordReplayGCRelease::ForcePoll();
+  return !client_;
+}
+
 void WebMediaPlayerImpl::OnPageHidden() {
   DCHECK(main_task_runner_->BelongsToCurrentThread());
+  if (RecordReplayReleased()) {
+    return;
+  }
 
   // Backgrounding a video requires a user gesture to resume playback.
   if (IsPageHidden()) {
@@ -2689,6 +2788,9 @@ void WebMediaPlayerImpl::SuspendForFrameClosed() {
 
 void WebMediaPlayerImpl::OnPageShown() {
   DCHECK(main_task_runner_->BelongsToCurrentThread());
+  if (RecordReplayReleased()) {
+    return;
+  }
 
   // Foreground videos don't require user gesture to continue playback.
   allow_background_video_playback_ = true;
@@ -2724,6 +2826,9 @@ void WebMediaPlayerImpl::OnPageShown() {
 
 void WebMediaPlayerImpl::OnIdleTimeout() {
   DCHECK(main_task_runner_->BelongsToCurrentThread());
+  if (RecordReplayReleased()) {
+    return;
+  }
 
   // This should never be called when stale state testing overrides are used.
   DCHECK(!stale_state_override_for_testing_.has_value());

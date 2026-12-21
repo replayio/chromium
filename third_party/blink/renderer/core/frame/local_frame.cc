@@ -225,6 +225,7 @@
 #include "third_party/blink/renderer/core/svg/svg_document_extensions.h"
 #include "third_party/blink/renderer/core/timing/dom_window_performance.h"
 #include "third_party/blink/renderer/platform/back_forward_cache_utils.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/bindings/script_forbidden_scope.h"
 #include "third_party/blink/renderer/platform/bindings/source_location.h"
 #include "third_party/blink/renderer/platform/bindings/v8_binding.h"
@@ -4572,6 +4573,11 @@ void LocalFrame::OnFrameVisibilityChangedForMediaPlayback(bool is_hidden) {
   }
 
   is_hidden_for_media_playback_ = is_hidden;
+
+  // When replaying, media elements the recording's GC collected stay
+  // observers until the next GC poll. Running it first marks them disposing,
+  // and they ignore the change (see HTMLMediaElement::OnFrameHidden()).
+  RecordReplayGCRelease::ForcePoll();
 
   // Iterate on a copy of the vector to avoid invalidating the iterator if
   // `OnFrameHidden` or `OnFrameShown` happens to remove the observer from

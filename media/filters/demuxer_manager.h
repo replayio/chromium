@@ -11,7 +11,9 @@
 #include "base/functional/callback.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
+#include "base/task/bind_post_task.h"
 #include "base/task/sequenced_task_runner.h"
+#include "base/task/single_thread_task_runner.h"
 #include "media/base/data_source.h"
 #include "media/base/demuxer.h"
 #include "media/base/eme_constants.h"
@@ -112,6 +114,16 @@ class MEDIA_EXPORT DemuxerManager {
   void RespondToDemuxerMemoryUsageReport(base::OnceCallback<void(int64_t)> cb);
   void DisableDemuxerCanChangeType();
 
+  // Makes the demuxers this creates leave out video streams.
+  void RecordReplaySetAudioOnly() { record_replay_audio_only_ = true; }
+
+  // Posts the demuxers' callbacks to |task_runner| instead of the current
+  // thread's default runner.
+  void RecordReplaySetClientTaskRunner(
+      scoped_refptr<base::SingleThreadTaskRunner> task_runner) {
+    record_replay_client_task_runner_ = std::move(task_runner);
+  }
+
   // Returns a forwarded error/success from |on_demuxer_created|, or an error
   // if a demuxer couldn't be created.
   PipelineStatus CreateDemuxer(bool load_media_source,
@@ -206,6 +218,18 @@ class MEDIA_EXPORT DemuxerManager {
   // Holds an optional demuxer that can be passed in at time of creation,
   // which becomes the default demuxer to use.
   std::unique_ptr<Demuxer> demuxer_override_;
+
+  bool record_replay_audio_only_ = false;
+  scoped_refptr<base::SingleThreadTaskRunner> record_replay_client_task_runner_;
+
+  template <typename Callback>
+  Callback BindPostTaskToClient(Callback callback) {
+    if (record_replay_client_task_runner_) {
+      return base::BindPostTask(record_replay_client_task_runner_,
+                                std::move(callback));
+    }
+    return base::BindPostTaskToCurrentDefault(std::move(callback));
+  }
 
 #if BUILDFLAG(ENABLE_HLS_DEMUXER)
   bool hls_fallback_ = false;

@@ -13,9 +13,11 @@
 #include "base/location.h"
 #include "base/memory/raw_span.h"
 #include "base/numerics/safe_conversions.h"
+#include "base/record_replay.h"
 #include "base/task/single_thread_task_runner.h"
 #include "media/base/media_log.h"
 #include "net/base/net_errors.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/media/buffered_data_source_host_impl.h"
 #include "third_party/blink/renderer/platform/media/multi_buffer_reader.h"
 #include "third_party/blink/renderer/platform/scheduler/public/post_cross_thread_task.h"
@@ -24,8 +26,6 @@
 #include "third_party/blink/renderer/platform/wtf/cross_thread_functional.h"
 #include "third_party/blink/renderer/platform/wtf/functional.h"
 #include "url/gurl.h"
-
-#include "base/record_replay.h"
 
 namespace blink {
 
@@ -227,6 +227,11 @@ void MultiBufferDataSource::Initialize(InitializeCB init_cb) {
 
 void MultiBufferDataSource::OnRedirected(
     const scoped_refptr<UrlData>& new_destination) {
+  // The loader redirects from its own callbacks, not from a task of the
+  // player's polling runner, and progress reported from here reaches the
+  // player. Polling has to happen before `lock_` is taken: a release can stop
+  // this data source.
+  RecordReplayGCRelease::ForcePoll();
   did_redirect_ = true;
 
   if (!new_destination || !url_data_) {

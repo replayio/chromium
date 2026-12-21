@@ -13,6 +13,7 @@
 #include "base/functional/callback_helpers.h"
 #include "base/memory/raw_ptr.h"
 #include "base/not_fatal_until.h"
+#include "base/record_replay.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/task/bind_post_task.h"
 #include "base/trace_event/trace_event.h"
@@ -174,7 +175,8 @@ void ChunkDemuxerStream::OnSetDuration(base::TimeDelta duration) {
 
 Ranges<base::TimeDelta> ChunkDemuxerStream::GetBufferedRanges(
     base::TimeDelta duration) const {
-  base::AutoLock auto_lock(lock_);
+  // Reached from the GC (see ChunkDemuxer::GetDuration()).
+  recordreplay::AutoLockMaybeEventsDisallowed auto_lock(lock_);
 
   Ranges<base::TimeDelta> range = stream_->GetBufferedTime();
 
@@ -560,8 +562,9 @@ std::vector<raw_ptr<DemuxerStream>> ChunkDemuxer::GetAllStreams() {
       result.push_back(stream.get());
   }
   for (const auto& stream : video_streams_) {
-    if (stream->IsEnabled())
+    if (stream->IsEnabled() && !record_replay_audio_only_) {
       result.push_back(stream.get());
+    }
   }
   // Put disabled streams at the end of the vector.
   for (const auto& stream : audio_streams_) {
@@ -569,8 +572,9 @@ std::vector<raw_ptr<DemuxerStream>> ChunkDemuxer::GetAllStreams() {
       result.push_back(stream.get());
   }
   for (const auto& stream : video_streams_) {
-    if (!stream->IsEnabled())
+    if (!stream->IsEnabled() && !record_replay_audio_only_) {
       result.push_back(stream.get());
+    }
   }
   return result;
 }
@@ -834,7 +838,8 @@ void ChunkDemuxer::RemoveId(const std::string& id) {
 
 Ranges<base::TimeDelta> ChunkDemuxer::GetBufferedRanges(
     const std::string& id) const {
-  base::AutoLock auto_lock(lock_);
+  // Reached from the GC (see GetDuration()).
+  recordreplay::AutoLockMaybeEventsDisallowed auto_lock(lock_);
   DCHECK(!id.empty());
 
   auto itr = source_state_map_.find(id);
@@ -1190,7 +1195,14 @@ void ChunkDemuxer::ChangeType(const std::string& id,
 }
 
 double ChunkDemuxer::GetDuration() {
-  base::AutoLock auto_lock(lock_);
+  // The GC asks a media element whether it may still play, which for one with
+  // an error reads its Media Source's seekable range, so this can run where
+  // recording events are disallowed. The GC then waits for the lock without
+  // an ordered turn, so a replay would deadlock if the media thread held it
+  // while waiting for a turn which follows one of the main thread's. Nothing
+  // known reaches that: it needs the errored element's pipeline to still be
+  // seeking.
+  recordreplay::AutoLockMaybeEventsDisallowed auto_lock(lock_);
   return GetDuration_Locked();
 }
 
@@ -1524,7 +1536,11 @@ ChunkDemuxerStream* ChunkDemuxer::CreateDemuxerStream(
          track_id_to_demux_stream_map_.end());
   track_id_to_demux_stream_map_[media_track_id] = stream.get();
   id_to_streams_map_[source_id].push_back(stream.get());
-  stream->SetEnabled(owning_vector->empty(), base::TimeDelta());
+  // A video stream left out of an audio-only player starts disabled, so that
+  // GarbageCollect() keeps advancing it and the source buffer can evict.
+  stream->SetEnabled(owning_vector->empty() && !(type == DemuxerStream::VIDEO &&
+                                                 record_replay_audio_only_),
+                     base::TimeDelta());
   owning_vector->push_back(std::move(stream));
   return owning_vector->back().get();
 }
