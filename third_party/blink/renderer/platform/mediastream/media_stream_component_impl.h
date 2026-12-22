@@ -39,8 +39,10 @@
 #include "third_party/blink/public/platform/media/video_capture.h"
 #include "third_party/blink/public/platform/modules/mediastream/web_media_stream_sink.h"
 #include "third_party/blink/public/platform/modules/mediastream/web_media_stream_track.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
 #include "third_party/blink/renderer/platform/heap/member.h"
+#include "third_party/blink/renderer/platform/heap/persistent.h"
 #include "third_party/blink/renderer/platform/heap/prefinalizer.h"
 #include "third_party/blink/renderer/platform/mediastream/media_stream_component.h"
 #include "third_party/blink/renderer/platform/mediastream/media_stream_source.h"
@@ -118,6 +120,10 @@ class PLATFORM_EXPORT MediaStreamComponentImpl final
 
   String ToString() const override;
 
+  bool RecordReplayStopsWhenCollected() const override {
+    return record_replay_track_.IsTracked();
+  }
+
   void Trace(Visitor*) const override;
 
  private:
@@ -135,6 +141,23 @@ class PLATFORM_EXPORT MediaStreamComponentImpl final
   // the GCed core class LocalFrame, as this platform/ class can't depend on
   // core/.
   base::RepeatingCallback<WebLocalFrame*()> creation_frame_getter_;
+
+  // While recording or replaying, the platform track of a collected component
+  // is destroyed at the GC poll. Destroying it stops it: an audio track's
+  // consumer leaves the source, which the capture thread delivers to, and the
+  // last track to go stops the source, which stops the capture over IPC. That
+  // needs the source alive.
+  struct RecordReplayTrack {
+    Persistent<MediaStreamSource> source;
+    std::unique_ptr<MediaStreamTrackPlatform> platform_track;
+  };
+  static void RecordReplayTakeTrack(MediaStreamComponentImpl* component,
+                                    RecordReplayTrack& taken);
+  RecordReplayGCReleasedResources<
+      MediaStreamComponentImpl,
+      RecordReplayTrack,
+      &MediaStreamComponentImpl::RecordReplayTakeTrack>
+      record_replay_track_;
 };
 
 }  // namespace blink

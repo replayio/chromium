@@ -86,7 +86,6 @@
 #include "third_party/blink/renderer/bindings/core/v8/capture_source_location.h"
 #include "third_party/blink/renderer/bindings/core/v8/frozen_array.h"
 #include "third_party/blink/renderer/bindings/core/v8/isolated_world_csp.h"
-#include "third_party/blink/renderer/bindings/core/v8/record_replay_interface.h"
 #include "third_party/blink/renderer/bindings/core/v8/script_controller.h"
 #include "third_party/blink/renderer/bindings/core/v8/script_promise_resolver.h"
 #include "third_party/blink/renderer/bindings/core/v8/script_value.h"
@@ -1383,7 +1382,7 @@ AtomicString Document::ConvertLocalName(const AtomicString& name) {
 // and SVGElementFactory because they don't support prefixes correctly.
 Element* Document::CreateRawElement(const QualifiedName& qname,
                                     CreateElementFlags flags) {
-  recordreplay::Assert("[RUN-1492-2299] Document::CreateRawElement %s",
+  recordreplay::Assert("Document::CreateRawElement %s",
                        qname.ToString().Utf8().c_str());
   Element* element = nullptr;
   if (qname.NamespaceURI() == html_names::xhtmlNamespaceURI) {
@@ -2689,14 +2688,29 @@ void Document::UpdateStyleAndLayoutTree() {
   UpdateStyleAndLayoutTree(upgrade);
 }
 
+// Replay code and diverged code can still run inside a style recalc or layout,
+// such as a pause the driver serves in place because waiting for the update to
+// finish crashed before. They can't update style or layout there without
+// re-entering that update, so they read what the page computed so far.
+// Replayed page code never runs there.
+static bool RecordReplayInLifecycleUpdate(const Document& document) {
+  return (document.InStyleRecalc() ||
+          !document.Lifecycle().StateAllowsTreeMutations()) &&
+         (recordreplay::IsInReplayCode() ||
+          recordreplay::HasDivergedFromRecording());
+}
+
 void Document::UpdateStyleAndLayoutTree(LayoutUpgrade& upgrade) {
   DCHECK(IsMainThread());
   DCHECK(ThreadState::Current()->IsAllocationAllowed());
   if (!IsActive() || !View() || View()->ShouldThrottleRendering() ||
-      Lifecycle().LifecyclePostponed()) {
+      Lifecycle().LifecyclePostponed() ||
+      RecordReplayInLifecycleUpdate(*this)) {
     return;
   }
 
+  // A pause whose point is inside this update is served once it finishes.
+  recordreplay::AutoPauseUnsafeRegion pause_unsafe_region;
   ScriptForbiddenScope forbid_script;
 
   if (HTMLFrameOwnerElement* owner = LocalOwner()) {
@@ -3201,21 +3215,23 @@ void Document::UpdateStyleAndLayout(DocumentUpdateReason reason) {
   // TODO(paint-dev): LifecyclePostponed() and
   // LocalFrameView::IsUpdatingLifecycle() overlap in functionality, but with
   // slight differences. We should combine them.
-  if (Lifecycle().LifecyclePostponed()) {
+  if (Lifecycle().LifecyclePostponed() ||
+      RecordReplayInLifecycleUpdate(*this)) {
     return;
   }
   TRACE_EVENT("blink", "Document::UpdateStyleAndLayout");
   LocalFrameView* frame_view = View();
 
-  // Refuse to update style and layout state if side effects or events
-  // are not allowed.
-  // We are doing something while replaying that didn't happen while recording and
-  // isn't supposed to interact with the recording, like getting object previews.
-  // A pause that has diverged from the recording can lay out, as repaints do,
-  // so its commands see the page as it is at the pause.
-  if (!recordreplay::AllowSideEffects() ||
-      (recordreplay::AreEventsDisallowed() &&
-       !recordreplay::HasDivergedFromRecording()))
+  // Replay's own work in a process that keeps replaying, such as describing a
+  // console message's arguments, didn't happen while recording, and the page's
+  // own later reads would see the layout it left. A pause has diverged from the
+  // recording and lays out whenever it needs to, as repaints do, even for a
+  // command that allows no side effects: a later read in the pause would lay
+  // the page out the same way, so it can't tell, and the command sees the page
+  // as it is at the pause instead of its last layout.
+  if (!recordreplay::HasDivergedFromRecording() &&
+      (!recordreplay::AllowSideEffects() ||
+       recordreplay::AreEventsDisallowed()))
     return;
 
   bool is_potentially_clean =
@@ -3225,6 +3241,8 @@ void Document::UpdateStyleAndLayout(DocumentUpdateReason reason) {
   if (reason != DocumentUpdateReason::kBeginMainFrame && frame_view)
     frame_view->WillStartForcedLayout(reason, is_potentially_clean);
 
+  // A pause whose point is inside this update is served once it finishes.
+  recordreplay::AutoPauseUnsafeRegion pause_unsafe_region;
   ScriptForbiddenScope forbid_script;
 
   DCHECK(!frame_view || !frame_view->IsInPerformLayout())
@@ -3341,13 +3359,15 @@ void Document::SetIsXrOverlay(bool val, Element* overlay_element) {
 }
 
 void Document::ScheduleUseShadowTreeUpdate(SVGUseElement& element) {
-  recordreplay::Assert("[RUN-1436-2260] Document::ScheduleUseShadowTreeUpdate %d", element.RecordReplayId());
+  recordreplay::Assert("Document::ScheduleUseShadowTreeUpdate %d",
+                       element.RecordReplayId());
   use_elements_needing_update_.insert(&element);
   ScheduleLayoutTreeUpdateIfNeeded();
 }
 
 void Document::UnscheduleUseShadowTreeUpdate(SVGUseElement& element) {
-  recordreplay::Assert("[RUN-1436-2260] Document::UnscheduleUseShadowTreeUpdate %d", element.RecordReplayId());
+  recordreplay::Assert("Document::UnscheduleUseShadowTreeUpdate %d",
+                       element.RecordReplayId());
   use_elements_needing_update_.erase(&element);
 }
 
@@ -3370,7 +3390,8 @@ void Document::ScheduleSVGResourceInvalidation(LocalSVGResource& resource) {
 }
 
 void Document::InvalidatePendingSVGResources() {
-  HeapHashSet<Member<LocalSVGResource>> pending_resources;
+  HeapHashSet<Member<LocalSVGResource>, blink::MemberHashRecordReplayId<LocalSVGResource>>
+      pending_resources;
   svg_resources_needing_invalidation_.swap(pending_resources);
   for (LocalSVGResource* resource : pending_resources) {
     resource->NotifyContentChanged();
@@ -3412,10 +3433,6 @@ void Document::Shutdown() {
         ConnectedSubframeCount() == 0);
   if (!IsActive())
     return;
-
-  // Replay: seal the last live root document state. Precedes the scopers
-  // below, since command handling at the checkpoint can run script.
-  RecordReplayBeforeDocumentShutdown(*this);
 
   // An active Document must have an associated window.
   CHECK(dom_window_);
@@ -8669,7 +8686,7 @@ ukm::UkmRecorder* Document::UkmRecorder() {
     }
     ukm_recorder_ = std::move(mojo_recorder);
 
-    recordreplay::Assert("Document::UkmRecorder mint doc=%d sourceId=%lld",
+    recordreplay::Assert("Document::UkmRecorder.mint doc=%d sourceId=%lld",
                          recordreplay::PointerId(this),
                          (long long)UkmSourceID());
   }

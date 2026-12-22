@@ -113,6 +113,24 @@ function copyBuildFiles(dstDir) {
   }
   copySync(outDir, dstDir, "locales");
   copySync(outDir, dstDir, "replay-assets");
+  writeVersionFile(dstDir);
+}
+
+// The backend's release reads the version from this file, because its agents
+// cannot run the binary to ask it.
+function writeVersionFile(dstDir) {
+  const parts = Object.fromEntries(
+    fs
+      .readFileSync(path.join("chrome", "VERSION"), "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => line.split("="))
+  );
+  const version = ["MAJOR", "MINOR", "BUILD", "PATCH"].map((key) => {
+    assert(/^\d+$/.test(parts[key]), `Bad ${key} in chrome/VERSION`);
+    return parts[key];
+  });
+  fs.writeFileSync(path.join(dstDir, "VERSION"), `${version.join(".")}\n`);
 }
 
 // every prepare function below does the same steps:

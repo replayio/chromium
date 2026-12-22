@@ -54,34 +54,31 @@ class KURL;
 // WeakMember<Resource> + Resource's prefinalizer cannot determine whether the
 // Resource was on MemoryCache or not, because WeakMember is already cleared
 // when the prefinalizer is executed.
+//
+// While recording or replaying, the GC collecting the resource leaves the
+// entry in the cache until the GC poll after the recording's GC collected it,
+// where both sides remove it (see MemoryCache::RecordReplayTrack()). Until
+// then GetResource() returns null when recording.
 class MemoryCacheEntry final : public GarbageCollected<MemoryCacheEntry> {
  public:
-  explicit MemoryCacheEntry(Resource* resource) {
-    if (recordreplay::IsRecordingOrReplaying("leak-references", "MemoryCacheEntry")) {
-      strong_resource_ = resource;
-    } else {
-      resource_ = resource;
-    }
-  }
+  explicit MemoryCacheEntry(Resource* resource) : resource_(resource) {}
 
   void Trace(Visitor*) const;
-  Resource* GetResource() const {
-    if (recordreplay::IsRecordingOrReplaying("leak-references", "MemoryCacheEntry")) {
-      return strong_resource_.Get();
-    } else {
-      return resource_.Get();
-    }
-  }
+  Resource* GetResource() const { return resource_.Get(); }
+
+  void RecordReplayTrack(int release_id);
+  void RecordReplayUntrack();
 
  private:
   void ClearResourceWeak(const LivenessBroker&);
 
   // We use UntracedMember<> here to do custom weak processing.
   UntracedMember<Resource> resource_;
-  
-  // Replay uses Member<> here to maintain a strong ref to avoid non-deterministic
-  // GC of resources.
-  Member<Resource> strong_resource_;
+
+  int record_replay_release_id_ = 0;
+  // While recording or replaying, the resource of an entry whose release
+  // can't be tracked, which then stays until the entry leaves the cache.
+  Member<Resource> record_replay_pinned_;
 };
 
 // This cache holds subresources used by Web pages: images, scripts,
@@ -199,6 +196,11 @@ class PLATFORM_EXPORT MemoryCache final : public GarbageCollected<MemoryCache>,
 
   void AddInternal(ResourceMap*, MemoryCacheEntry*);
   void RemoveInternal(ResourceMap*, const ResourceMap::iterator&);
+
+  void RecordReplayTrack(MemoryCacheEntry*, const String& url);
+  void RecordReplayRelease(MemoryCacheEntry*,
+                           const String& cache_identifier,
+                           const String& url);
   void RemoveAllResourcesFromMap(ResourceMap* resources);
 
   // Multi-tiered pruning strategy for strong references.

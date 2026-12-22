@@ -30,6 +30,13 @@ class PLATFORM_EXPORT IDLMemberInstaller final {
     kPrototype,
     kInterface,
   };
+  // Replay: where Replay's own previews may call an attribute's getter
+  // ([ReplayPreviewable], see v8::replayio::ReplayPreviewable)
+  enum class FlagReplayPreviewable {
+    kNo,
+    kAlways,
+    kWhenDiverged,
+  };
   // In which world the property is defined
   enum class FlagWorld {
     kMainWorld = 1 << 0,
@@ -62,6 +69,7 @@ class PLATFORM_EXPORT IDLMemberInstaller final {
     unsigned cross_origin_check_for_set : 1;  // FlagCrossOriginCheck
     unsigned v8_side_effect : 2;              // v8::SideEffectType
     unsigned v8_cached_accessor : 2;  // V8PrivateProperty::CachedAccessor
+    unsigned replay_previewable : 2;  // FlagReplayPreviewable
   };
   static void InstallAttributes(v8::Isolate* isolate,
                                 const DOMWrapperWorld& world,

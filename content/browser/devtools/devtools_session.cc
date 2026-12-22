@@ -569,7 +569,7 @@ void DevToolsSession::SendProtocolNotification(
 
 void DevToolsSession::FlushProtocolNotifications() {
   // https://linear.app/replay/issue/RUN-885
-  recordreplay::Assert("DevToolsSession::FlushProtocolNotifications ALTERNATE");
+  recordreplay::Assert("DevToolsSession::FlushProtocolNotifications.ALTERNATE");
 }
 
 // The following methods handle responses or notifications coming from the

@@ -65,7 +65,7 @@ int PkeyAlloc(int access_rights) {
   // pkey_alloc is a syscall; its result drives thread-isolation enablement and
   // a record/replay divergence here flips a partition_alloc branch downstream.
   int pkey = pkey_alloc(0, access_rights);
-  recordreplay::Assert("[thread-isolation] PkeyAlloc %d", pkey);
+  recordreplay::Assert("PkeyAlloc %d", pkey);
   return pkey;
 }
 
@@ -109,7 +109,7 @@ void ThreadIsolationData::InitializeBeforeThreadCreation() {
   }
 
   pkey = PkeyAlloc(0);
-  recordreplay::Assert("[thread-isolation] InitializeBeforeThreadCreation pkey %d", pkey);
+  recordreplay::Assert("InitializeBeforeThreadCreation pkey=%d", pkey);
   if (pkey == -1) {
     return;
   }

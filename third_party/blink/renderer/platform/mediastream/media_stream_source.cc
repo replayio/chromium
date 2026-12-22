@@ -30,7 +30,6 @@
 
 #include "third_party/blink/renderer/platform/mediastream/media_stream_source.h"
 
-#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -117,27 +116,6 @@ void GetSourceSettings(const blink::WebMediaStreamSource& web_source,
   }
 }
 
-// Calls |callback| on each observer in |observers|, in pointer-id order while
-// recording/replaying: the set's bucket order also depends on which entries
-// GC has removed from it, which can differ between recording and replay.
-template <typename ObserverSet, typename Callback>
-void RecordReplayForEachObserverInOrder(const ObserverSet& observers,
-                                        Callback callback) {
-  if (!recordreplay::IsRecordingOrReplaying("pointer-ids")) {
-    for (const auto& observer : observers) {
-      callback(observer.Get());
-    }
-    return;
-  }
-  HeapVector<Member<MediaStreamSource::Observer>> sorted(observers);
-  std::sort(sorted.begin(), sorted.end(),
-            recordreplay::CompareMemberByPointerId<
-                Member<MediaStreamSource::Observer>>());
-  for (const auto& observer : sorted) {
-    callback(observer.Get());
-  }
-}
-
 }  // namespace
 
 MediaStreamSource::MediaStreamSource(
@@ -199,10 +177,10 @@ void MediaStreamSource::SetReadyState(ReadyState ready_state) {
     // weak persistents to allow cancelling callbacks in case they are reclaimed
     // until the callback is executed.
     Vector<base::OnceClosure> observer_callbacks;
-    RecordReplayForEachObserverInOrder(observers_, [&](Observer* observer) {
+    for (const auto& it : observers_.RecordReplayLive()) {
       observer_callbacks.push_back(BindOnce(&Observer::SourceChangedState,
-                                            WrapWeakPersistent(observer)));
-    });
+                                            WrapWeakPersistent(it.Get())));
+    }
     for (auto& observer_callback : observer_callbacks) {
       std::move(observer_callback).Run();
     }
@@ -260,10 +238,7 @@ void MediaStreamSource::OnDeviceCaptureConfigurationChange(
   // Observers may dispatch events which create and add new Observers;
   // take a snapshot so as to safely iterate.
   HeapVector<Member<Observer>> observers(observers_);
-  if (recordreplay::IsRecordingOrReplaying("pointer-ids")) {
-    std::sort(observers.begin(), observers.end(),
-              recordreplay::CompareMemberByPointerId<Member<Observer>>());
-  }
+  observers_.RecordReplayDropReleased(observers);
   for (auto observer : observers) {
     observer->SourceChangedCaptureConfiguration();
   }
@@ -285,10 +260,7 @@ void MediaStreamSource::OnDeviceCaptureHandleChange(
   // Observers may dispatch events which create and add new Observers;
   // take a snapshot so as to safely iterate.
   HeapVector<Member<Observer>> observers(observers_);
-  if (recordreplay::IsRecordingOrReplaying("pointer-ids")) {
-    std::sort(observers.begin(), observers.end(),
-              recordreplay::CompareMemberByPointerId<Member<Observer>>());
-  }
+  observers_.RecordReplayDropReleased(observers);
   for (auto observer : observers) {
     observer->SourceChangedCaptureHandle();
   }
@@ -304,10 +276,7 @@ void MediaStreamSource::OnZoomLevelChange(const MediaStreamDevice& device,
   // Observers may dispatch events which create and add new Observers;
   // take a snapshot so as to safely iterate.
   HeapVector<Member<Observer>> observers(observers_);
-  if (recordreplay::IsRecordingOrReplaying("pointer-ids")) {
-    std::sort(observers.begin(), observers.end(),
-              recordreplay::CompareMemberByPointerId<Member<Observer>>());
-  }
+  observers_.RecordReplayDropReleased(observers);
   for (auto observer : observers) {
     observer->SourceChangedZoomLevel(zoom_level);
   }

@@ -44,6 +44,7 @@ class CORE_EXPORT AbortController : public ScriptWrappable {
 
  private:
   Member<AbortSignal> signal_;
+  int record_replay_release_id_ = 0;
 };
 
 }  // namespace blink

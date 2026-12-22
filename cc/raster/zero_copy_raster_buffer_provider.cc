@@ -7,15 +7,19 @@
 #include <stdint.h>
 
 #include <algorithm>
+#include <optional>
 #include <utility>
 
 #include "base/feature_list.h"
 #include "base/logging.h"
 #include "base/memory/raw_ptr.h"
+#include "base/record_replay.h"
 #include "base/trace_event/process_memory_dump.h"
 #include "base/trace_event/trace_event.h"
 #include "base/trace_event/traced_value.h"
 #include "cc/base/features.h"
+#include "cc/paint/record_replay_isolated_draw.h"
+#include "cc/paint/record_replay_raster_notes.h"
 #include "cc/resources/resource_pool.h"
 #include "cc/trees/layer_tree_frame_sink.h"
 #include "components/viz/client/client_resource_provider.h"
@@ -25,6 +29,8 @@
 #include "gpu/command_buffer/client/shared_image_interface.h"
 #include "gpu/command_buffer/common/shared_image_trace_utils.h"
 #include "gpu/command_buffer/common/shared_image_usage.h"
+#include "third_party/skia/include/utils/SkNoDrawCanvas.h"
+#include "ui/gfx/geometry/axis_transform2d.h"
 #include "url/gurl.h"
 
 namespace cc {
@@ -32,6 +38,121 @@ namespace {
 
 constexpr static auto kBufferUsage = gfx::BufferUsage::GPU_READ_CPU_READ_WRITE;
 
+// A tile's raster source, which both modes keep until the tile is rastered
+// again or destroyed, and, for a replay that skipped the raster, what else it
+// needs to raster the tile in full.
+class RecordReplayTileRasterNote : public RecordReplayRasterNote {
+ public:
+  explicit RecordReplayTileRasterNote(
+      scoped_refptr<const RasterSource> raster_source)
+      : raster_source_(std::move(raster_source)) {}
+
+  RecordReplayTileRasterNote(
+      scoped_refptr<const RasterSource> raster_source,
+      viz::SharedImageFormat format,
+      const gfx::Size& size,
+      const gfx::Rect& raster_full_rect,
+      const gfx::AxisTransform2d& transform,
+      const gfx::ColorSpace& color_space,
+      const RasterSource::PlaybackSettings& playback_settings,
+      std::unique_ptr<RecordReplayPrefetchedImageProvider> images)
+      : raster_source_(std::move(raster_source)),
+        format_(format),
+        size_(size),
+        raster_full_rect_(raster_full_rect),
+        transform_(transform),
+        color_space_(color_space),
+        playback_settings_(playback_settings),
+        images_(std::move(images)) {
+    if (playback_settings.raster_inducing_scroll_offsets) {
+      scroll_offsets_ = *playback_settings.raster_inducing_scroll_offsets;
+    }
+    playback_settings_.image_provider = nullptr;
+    playback_settings_.raster_inducing_scroll_offsets = nullptr;
+  }
+
+  bool NeedsRaster() const override { return !!images_; }
+
+  void RasterInto(void* memory, size_t stride) override {
+    {
+      RasterSource::PlaybackSettings settings = playback_settings_;
+      settings.image_provider = images_.get();
+      if (scroll_offsets_) {
+        settings.raster_inducing_scroll_offsets = &*scroll_offsets_;
+      }
+      RasterBufferProvider::PlaybackToMemory(
+          memory, format_, size_, stride, raster_source_.get(),
+          raster_full_rect_, raster_full_rect_, transform_, color_space_,
+          settings);
+    }
+    images_.reset();
+  }
+
+ private:
+  scoped_refptr<const RasterSource> raster_source_;
+  viz::SharedImageFormat format_;
+  gfx::Size size_;
+  gfx::Rect raster_full_rect_;
+  gfx::AxisTransform2d transform_;
+  gfx::ColorSpace color_space_;
+  RasterSource::PlaybackSettings playback_settings_;
+  std::optional<ScrollOffsetMap> scroll_offsets_;
+  std::unique_ptr<RecordReplayPrefetchedImageProvider> images_;
+};
+
+}  // namespace
+
+void ZeroCopyRasterBufferImpl::RecordReplayEventFreePlayback(
+    void* memory,
+    size_t stride,
+    const RasterSource* raster_source,
+    const gfx::Rect& raster_full_rect,
+    const gfx::AxisTransform2d& transform,
+    const RasterSource::PlaybackSettings& playback_settings) {
+  const gpu::Mailbox mailbox = backing_->shared_image()->mailbox();
+  const viz::SharedImageFormat format = backing_->shared_image()->format();
+  const gfx::Size size = backing_->shared_image()->size();
+  const gfx::ColorSpace color_space = backing_->shared_image()->color_space();
+
+  // Both modes ask the decode cache for what the raster draws, in a walk that
+  // draws nothing.
+  auto images = std::make_unique<RecordReplayPrefetchedImageProvider>();
+  if (playback_settings.image_provider) {
+    RecordReplayPrefetchingImageProvider prefetching(
+        playback_settings.image_provider, images.get());
+    RasterSource::PlaybackSettings walk_settings = playback_settings;
+    walk_settings.image_provider = &prefetching;
+    SkNoDrawCanvas canvas(size.width(), size.height());
+    raster_source->PlaybackToCanvas(
+        &canvas, raster_source->GetContentSize(transform.scale()),
+        raster_full_rect, raster_full_rect, transform, walk_settings);
+  }
+
+  std::unique_ptr<RecordReplayTileRasterNote> note;
+  if (recordreplay::IsReplaying() &&
+      !recordreplay::HasDivergedFromRecording()) {
+    images->CopyDecodedImages();
+    images->ReleaseDecodeCache();
+    note = std::make_unique<RecordReplayTileRasterNote>(
+        base::WrapRefCounted(raster_source), format, size, raster_full_rect,
+        transform, color_space, playback_settings, std::move(images));
+  } else {
+    {
+      RecordReplayScopedIsolatedDraw isolated("RecordReplayEventFreeRaster");
+      RasterSource::PlaybackSettings settings = playback_settings;
+      settings.image_provider = images.get();
+      RasterBufferProvider::PlaybackToMemory(memory, format, size, stride,
+                                             raster_source, raster_full_rect,
+                                             raster_full_rect, transform,
+                                             color_space, settings);
+    }
+    images->ReleaseDecodeCache();
+    images.reset();
+    note = std::make_unique<RecordReplayTileRasterNote>(
+        base::WrapRefCounted(raster_source));
+  }
+  record_replay_replaced_note_ =
+      RecordReplaySetRasterNote(mailbox, std::move(note));
 }
 
 ZeroCopyRasterBufferImpl::ZeroCopyRasterBufferImpl(
@@ -78,6 +199,9 @@ ZeroCopyRasterBufferImpl::~ZeroCopyRasterBufferImpl() {
 
   // Drop the SharedImage if it was not possible to map it.
   if (failed_to_map_shared_image_) {
+    if (is_software_ && RecordReplayEventFreeRaster()) {
+      RecordReplayForgetRasterNote(backing_->shared_image()->mailbox());
+    }
     backing_->shared_image()->UpdateDestructionSyncToken(gpu::SyncToken());
     backing_->clear_shared_image();
   }
@@ -150,6 +274,14 @@ void ZeroCopyRasterBufferImpl::Playback(
     return;
   }
 
+  if (is_software_ && RecordReplayEventFreeRaster()) {
+    RecordReplayEventFreePlayback(mapping->GetMemoryForPlane(0).data(),
+                                  mapping->Stride(0), raster_source,
+                                  raster_full_rect, transform,
+                                  playback_settings);
+    return;
+  }
+
   // TODO(danakj): Implement partial raster with raster_dirty_rect for GPU
   // compositing.
   RasterBufferProvider::PlaybackToMemory(
@@ -191,6 +323,11 @@ void ZeroCopyRasterBufferProvider::Flush() {}
 
 bool ZeroCopyRasterBufferProvider::CanPartialRasterIntoProvidedResource()
     const {
+  // [RecordReplay] Event-free raster rasters tiles in full, so the images
+  // whose decodes and animation frames tiles prepare are the ones it draws.
+  if (is_software_ && RecordReplayEventFreeRaster()) {
+    return false;
+  }
   return true;
 }
 

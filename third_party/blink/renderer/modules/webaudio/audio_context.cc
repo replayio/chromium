@@ -1731,7 +1731,7 @@ void AudioContext::HandleAudibility(AudioBus* destination_bus) {
     new_audible_state = false;
   }
 
-  REPLAY_ASSERT("AudioContext::HandleAudibility bus %d %u %u",
+  REPLAY_ASSERT("AudioContext::HandleAudibility.bus %d %u %u",
                 destination_bus && destination_bus->IsSilent(),
                 destination_bus ? destination_bus->NumberOfChannels() : 0u,
                 destination_bus ? destination_bus->length() : 0u);

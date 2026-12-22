@@ -36,6 +36,7 @@
 #include "base/task/single_thread_task_runner.h"
 #include "third_party/blink/public/common/features.h"
 #include "third_party/blink/public/platform/platform.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
 #include "third_party/blink/renderer/platform/heap/thread_state.h"
 #include "third_party/blink/renderer/platform/heap/visitor.h"
@@ -131,6 +132,12 @@ int GetResourceTypePriority(ResourceType type) {
   }
 }
 
+// While recording or replaying, removes the entries whose resources the
+// recording's GC collected, so that both sides find the same ones.
+void RecordReplayDropReleased() {
+  RecordReplayGCRelease::ForcePoll();
+}
+
 }  // namespace
 
 static Persistent<MemoryCache>* g_memory_cache;
@@ -163,20 +170,34 @@ ScopedMemoryCacheForTesting::~ScopedMemoryCacheForTesting() {
 }
 
 void MemoryCacheEntry::Trace(Visitor* visitor) const {
-  // Don't bother to register for tracing events if we're instrumented.
-  if (recordreplay::IsRecordingOrReplaying("leak-references", "MemoryCacheEntry")) {
-    visitor->Trace(strong_resource_);
-  } else {
-    visitor->template RegisterWeakCallbackMethod<
-        MemoryCacheEntry, &MemoryCacheEntry::ClearResourceWeak>(this);
-  }
+  visitor->Trace(record_replay_pinned_);
+  visitor->template RegisterWeakCallbackMethod<
+      MemoryCacheEntry, &MemoryCacheEntry::ClearResourceWeak>(this);
 }
 
 void MemoryCacheEntry::ClearResourceWeak(const LivenessBroker& info) {
   if (!resource_ || info.IsHeapObjectAlive(resource_))
     return;
-  MemoryCache::Get()->Remove(resource_.Get());
+  if (RecordReplayGCRelease::OnCollected(record_replay_release_id_)) {
+    // The release removes the entry, so only the size goes now.
+    MemoryCache::Get()->Update(resource_.Get(), resource_->size(), 0);
+  } else {
+    MemoryCache::Get()->Remove(resource_.Get());
+  }
   resource_.Clear();
+}
+
+void MemoryCacheEntry::RecordReplayTrack(int release_id) {
+  record_replay_release_id_ = release_id;
+  if (!release_id) {
+    record_replay_pinned_ = resource_;
+  }
+}
+
+void MemoryCacheEntry::RecordReplayUntrack() {
+  RecordReplayGCRelease::Untrack(record_replay_release_id_);
+  record_replay_release_id_ = 0;
+  record_replay_pinned_ = nullptr;
 }
 
 // static
@@ -260,6 +281,7 @@ void MemoryCache::AddInternal(ResourceMap* resource_map,
                               MemoryCacheEntry* entry) {
   DCHECK(IsMainThread());
   DCHECK(resource_map);
+  RecordReplayDropReleased();
 
   Resource* resource = entry->GetResource();
   if (!resource)
@@ -271,6 +293,7 @@ void MemoryCache::AddInternal(ResourceMap* resource_map,
   if (it != resource_map->end()) {
     Resource* old_resource = it->value->GetResource();
     CHECK_NE(old_resource, resource);
+    it->value->RecordReplayUntrack();
     RemoveDataURIStrongReference(old_resource);
     Update(old_resource, old_resource->size(), 0);
     strong_references_.erase(old_resource);
@@ -278,6 +301,43 @@ void MemoryCache::AddInternal(ResourceMap* resource_map,
   resource_map->Set(url, entry);
   Update(resource, 0, resource->size());
   AddOrTouchDataURIStrongReference(resource);
+  RecordReplayTrack(entry, url);
+}
+
+// While recording or replaying, the GC collecting a resource leaves its entry
+// in the cache, and the release removes it at the GC poll on both sides. A
+// later load of the URL then fetches it again at the same point, as it does
+// upstream after the GC.
+void MemoryCache::RecordReplayTrack(MemoryCacheEntry* entry,
+                                    const String& url) {
+  if (!recordreplay::IsRecordingOrReplaying("leak-references",
+                                            "MemoryCacheEntry")) {
+    return;
+  }
+  Resource* resource = entry->GetResource();
+  entry->RecordReplayTrack(RecordReplayGCRelease::Track(
+      v8::Isolate::TryGetCurrent(), resource,
+      blink::BindOnce(&MemoryCache::RecordReplayRelease,
+                      WrapWeakPersistent(this), WrapWeakPersistent(entry),
+                      resource->CacheIdentifier(), url)));
+}
+
+void MemoryCache::RecordReplayRelease(MemoryCacheEntry* entry,
+                                      const String& cache_identifier,
+                                      const String& url) {
+  // Gone with the entry when another one replaced it.
+  if (!entry) {
+    return;
+  }
+  const auto resource_maps_it = resource_maps_.find(cache_identifier);
+  if (resource_maps_it == resource_maps_.end()) {
+    return;
+  }
+  ResourceMap* resources = resource_maps_it->value.Get();
+  ResourceMap::iterator it = resources->find(url);
+  if (it != resources->end() && it->value == entry) {
+    RemoveInternal(resources, it);
+  }
 }
 
 void MemoryCache::Remove(Resource* resource) {
@@ -313,7 +373,12 @@ void MemoryCache::RemoveInternal(ResourceMap* resource_map,
   DCHECK(resource_map);
 
   Resource* resource = it->value->GetResource();
-  DCHECK(resource);
+  it->value->RecordReplayUntrack();
+  // When recording, the GC collected the resource and took its size.
+  if (!resource) {
+    resource_map->erase(it);
+    return;
+  }
 
   RemoveDataURIStrongReference(resource);
   Update(resource, resource->size(), 0);
@@ -360,6 +425,7 @@ Resource* MemoryCache::ResourceForURL(const KURL& resource_url,
     return nullptr;
   DCHECK(!cache_identifier.IsNull());
 
+  RecordReplayDropReleased();
   const auto resource_maps_it = resource_maps_.find(cache_identifier);
   if (resource_maps_it == resource_maps_.end()) {
     return nullptr;
@@ -389,6 +455,11 @@ HeapVector<Member<Resource>> MemoryCache::ResourcesForURL(
   DCHECK(IsMainThread());
   KURL url = RemoveFragmentIdentifierIfNeeded(resource_url);
   HeapVector<Member<Resource>> results;
+  if (recordreplay::IsRecordingOrReplaying()) {
+    // Allocates before the GC poll, so no GC collects a resource after it.
+    results.reserve(resource_maps_.size());
+    RecordReplayDropReleased();
+  }
   for (const auto& resource_maps_it : resource_maps_) {
     const auto resources_it = resource_maps_it.value->find(url);
     if (resources_it == resource_maps_it.value->end())
@@ -450,7 +521,10 @@ MemoryCache::Statistics MemoryCache::GetStatistics() const {
   for (const auto& resource_map_iter : resource_maps_) {
     for (const auto& resource_iter : *resource_map_iter.value) {
       Resource* resource = resource_iter.value->GetResource();
-      DCHECK(resource);
+      // When recording, the GC collected it, and the GC poll removes it.
+      if (!resource) {
+        continue;
+      }
       switch (resource->GetType()) {
         case ResourceType::kImage:
           stats.images.AddResource(resource);
@@ -505,9 +579,6 @@ void MemoryCache::RemoveAllResourcesFromMap(ResourceMap* resources) {
        resource_iter != resources->end(); resource_iter = resources->begin()) {
     DCHECK(resource_iter.Get());
     DCHECK(resource_iter->value.Get());
-    DCHECK(resource_iter->value->GetResource());
-    Resource* resource = resource_iter->value->GetResource();
-    DCHECK(resource);
     RemoveInternal(resources, resource_iter);
   }
 }
@@ -555,8 +626,10 @@ bool MemoryCache::OnMemoryDump(WebMemoryDumpLevelOfDetail level_of_detail,
 
   for (const auto& resource_map_iter : resource_maps_) {
     for (const auto& resource_iter : *resource_map_iter.value) {
-      Resource* resource = resource_iter.value->GetResource();
-      resource->OnMemoryDump(level_of_detail, memory_dump);
+      // When recording, null if the GC collected it.
+      if (Resource* resource = resource_iter.value->GetResource()) {
+        resource->OnMemoryDump(level_of_detail, memory_dump);
+      }
     }
   }
   return true;

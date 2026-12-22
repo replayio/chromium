@@ -12,6 +12,7 @@
 #include "third_party/blink/renderer/core/core_export.h"
 #include "third_party/blink/renderer/core/dom/dom_high_res_time_stamp.h"
 #include "third_party/blink/renderer/core/intersection_observer/intersection_geometry.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_weak_persistent.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_vector.h"
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
 
@@ -99,7 +100,8 @@ class CORE_EXPORT IntersectionObservation final
                                    ComputeIntersectionsContext&);
 
   Member<IntersectionObserver> observer_;
-  WeakMember<Element> target_;
+  // The controller polls before it reads the targets.
+  RecordReplayWeakMember<Element> target_;
   HeapVector<Member<IntersectionObserverEntry>> entries_;
   base::TimeTicks last_run_time_;
 

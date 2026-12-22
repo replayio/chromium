@@ -65,6 +65,7 @@
 #include "third_party/blink/renderer/core/layout/geometry/axis.h"
 #include "third_party/blink/renderer/core/style/position_try_fallbacks.h"
 #include "third_party/blink/renderer/platform/bindings/name_client.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_weak_set.h"
 #include "third_party/blink/renderer/platform/fonts/font_selector_client.h"
 #include "third_party/blink/renderer/platform/graphics/color.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_map.h"
@@ -792,11 +793,6 @@ class CORE_EXPORT StyleEngine final : public GarbageCollected<StyleEngine>,
                                                 params);
   }
 
-  // Replay: see StyleImageCache::RetainStyleImageForReplay.
-  void RetainStyleImageForReplay(StyleFetchedImage* image) {
-    style_image_cache_.RetainStyleImageForReplay(image);
-  }
-
   void AddCachedFillOrClipPathURIValue(const AtomicString& string,
                                        const CSSValue& value);
   const CSSValue* GetCachedFillOrClipPathURIValue(const AtomicString& string);
@@ -1163,10 +1159,8 @@ class CORE_EXPORT StyleEngine final : public GarbageCollected<StyleEngine>,
 
   HeapHashMap<AtomicString, WeakMember<StyleSheetContents>>
       text_to_sheet_cache_;
-
-  // Keep strong pointer on cached `StyleSheetContents` to prevent divergence.
-  // see https://linear.app/replay/issue/RUN-1065#comment-7e345cbc
-  HeapHashSet<Member<StyleSheetContents>> style_sheet_contents_strong_;
+  // Parses a sheet again at the same lookups when recording and replaying.
+  RecordReplayWeakValues<StyleSheetContents> record_replay_sheet_contents_;
 
   std::unique_ptr<StyleResolverStats> style_resolver_stats_;
   unsigned style_for_element_count_{0};

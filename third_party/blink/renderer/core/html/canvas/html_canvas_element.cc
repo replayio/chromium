@@ -319,6 +319,7 @@ bool HTMLCanvasElement::PrepareTransferableResource(
 }
 
 void HTMLCanvasElement::Dispose() {
+  record_replay_compositing_.OnCollected();
   disposing_ = true;
   // It's possible that the placeholder frame has been disposed but its ID still
   // exists. Make sure that it gets unregistered here
@@ -966,6 +967,39 @@ void HTMLCanvasElement::ResetLayer() {
   }
 }
 
+HTMLCanvasElement::RecordReplayCompositing::RecordReplayCompositing() = default;
+HTMLCanvasElement::RecordReplayCompositing::RecordReplayCompositing(
+    RecordReplayCompositing&&) = default;
+HTMLCanvasElement::RecordReplayCompositing&
+HTMLCanvasElement::RecordReplayCompositing::operator=(
+    RecordReplayCompositing&&) = default;
+
+HTMLCanvasElement::RecordReplayCompositing::~RecordReplayCompositing() {
+  if (layer) {
+    layer->RemoveFromParent();
+    layer->ClearClient();
+  }
+}
+
+void HTMLCanvasElement::RecordReplayTrackCompositingRelease(
+    v8::Isolate* isolate) {
+  record_replay_compositing_.Track(isolate, this);
+}
+
+// static
+void HTMLCanvasElement::RecordReplayTakeCompositing(
+    HTMLCanvasElement* canvas,
+    RecordReplayCompositing& taken) {
+  if (canvas->cc_layer_) {
+    // The canvas can be freed before the release runs, and the layer must not
+    // call into it meanwhile.
+    canvas->cc_layer_->RecordReplayDetachClient();
+    taken.layer = std::move(canvas->cc_layer_);
+  }
+  // The dispatcher has no client, so it can outlive the canvas.
+  taken.frame_dispatcher = std::move(canvas->frame_dispatcher_);
+}
+
 ElementImageDefaultSize* HTMLCanvasElement::getElementImageDefaultSize(
     const V8UnionElementOrElementImage* element_or_image,
     ExceptionState& exception_state) const {
@@ -1162,8 +1196,9 @@ bool HTMLCanvasElement::PaintsIntoCanvasBuffer() const {
 }
 
 void HTMLCanvasElement::NotifyListenersCanvasChanged() {
-  if (listeners_.size() == 0)
+  if (listeners_.empty()) {
     return;
+  }
 
   if (!OriginClean()) {
     listeners_.clear();
@@ -1698,6 +1733,7 @@ void HTMLCanvasElement::Trace(Visitor* visitor) const {
   visitor->Trace(context_);
   visitor->Trace(accessibility_manager_);
   visitor->Trace(hit_testable_descendants_);
+  visitor->Trace(record_replay_compositing_);
   ExecutionContextLifecycleObserver::Trace(visitor);
   PageVisibilityObserver::Trace(visitor);
   CanvasRenderingContextHost::Trace(visitor);

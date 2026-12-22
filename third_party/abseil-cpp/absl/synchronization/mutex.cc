@@ -542,6 +542,17 @@ static void PostSynchEvent(void* obj, int ev) {
 
 //------------------------------------------------------------------
 
+// The start time of a wait for contention profiling. Where there is no
+// hardware cycle counter (Apple platforms), CycleClock reads the clock, which is
+// a recorded call. CondVar::WaitCommon and Mutex::AwaitCommon make these outside
+// the disallow regions below, and whether a thread waits at all is contention,
+// which does not replay, so the read is kept out of the recording. The value
+// only feeds the profiling.
+static int64_t RecordReplayContentionStartCycles() {
+  RecordReplayAutoDisallowEvents disallow("absl::SynchWaitParams");
+  return CycleClock::Now();
+}
+
 // The SynchWaitParams struct encapsulates the way in which a thread is waiting:
 // whether it has a timeout, the condition, exclusive/shared, and whether a
 // condition variable wait has an associated Mutex (as opposed to another
@@ -567,7 +578,7 @@ struct SynchWaitParams {
         cvmu(cvmu_arg),
         thread(thread_arg),
         cv_word(cv_word_arg),
-        contention_start_cycles(CycleClock::Now()),
+        contention_start_cycles(RecordReplayContentionStartCycles()),
         should_submit_contention_data(false) {}
 
   const Mutex::MuHow how;  // How this thread needs to wait.

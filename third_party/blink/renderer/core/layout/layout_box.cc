@@ -972,7 +972,7 @@ void LayoutBox::UpdateFromStyle() {
 
 void LayoutBox::LayoutSubtreeRoot() {
   // https://linear.app/replay/issue/RUN-546
-  recordreplay::Assert("LayoutBox::LayoutSubtreeRoot Start %d",
+  recordreplay::Assert("LayoutBox::LayoutSubtreeRoot.Start %d",
                        RecordReplayId());
 
   NOT_DESTROYED();
@@ -2746,9 +2746,8 @@ const LayoutResult* LayoutBox::GetCachedLayoutResult(
   NOT_DESTROYED();
   wtf_size_t index = FragmentIndex(break_token);
 
-  recordreplay::Assert(
-      "[RUN-1239-1384] LayoutBox::GetCachedLayoutResult %lu %lu", index,
-      layout_results_.size());
+  recordreplay::Assert("LayoutBox::GetCachedLayoutResult %lu %lu", index,
+                       layout_results_.size());
 
   if (index >= layout_results_.size())
     return nullptr;

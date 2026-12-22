@@ -47,9 +47,11 @@ enum ReplaceState { "active", "removed", "persisted" };
     [Measure, RaisesException=Setter] attribute double playbackRate;
     [Measure, RaisesException=Setter] attribute (TimelineRangeOffset or DOMString) rangeStart;
     [Measure, RaisesException=Setter] attribute (TimelineRangeOffset or DOMString) rangeEnd;
-    [Measure] readonly attribute AnimationPlayState playState;
+    // Replay: only in a pause, as they update the document's style (see
+    // ReplayPreviewable).
+    [Measure, ReplayPreviewable=Diverged] readonly attribute AnimationPlayState playState;
     [Measure] readonly attribute ReplaceState replaceState;
-    [Measure] readonly attribute boolean pending;
+    [Measure, ReplayPreviewable=Diverged] readonly attribute boolean pending;
     [Measure, RaisesException, CEReactions] void commitStyles();
     [Measure, RaisesException] void finish();
     [Measure, RaisesException] void play();

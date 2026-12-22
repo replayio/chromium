@@ -113,13 +113,13 @@ bool Agent::IsWindowAgent() const {
 }
 
 void Agent::PerformMicrotaskCheckpoint() {
-  recordreplay::Assert("[RUN-2056-2211] Agent::PerformMicrotaskCheckpoint %d Start",
-    (int) RecordReplayId());
+  recordreplay::Assert("Agent::PerformMicrotaskCheckpoint.Start %d",
+                       (int)RecordReplayId());
 
   event_loop_->PerformMicrotaskCheckpoint();
 
-  recordreplay::Assert("[RUN-2056-2211] Agent::PerformMicrotaskCheckpoint %d Done",
-    (int) RecordReplayId());
+  recordreplay::Assert("Agent::PerformMicrotaskCheckpoint.Done %d",
+                       (int)RecordReplayId());
 }
 
 RejectedPromises& Agent::GetRejectedPromises() {

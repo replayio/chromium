@@ -52,6 +52,7 @@
 #include "third_party/blink/renderer/core/layout/hit_test_request.h"
 #include "third_party/blink/renderer/core/paint/layout_object_counter.h"
 #include "third_party/blink/renderer/core/view_transition/view_transition_request_forward.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_weak_set.h"
 #include "third_party/blink/renderer/platform/geometry/physical_offset.h"
 #include "third_party/blink/renderer/platform/graphics/color.h"
 #include "third_party/blink/renderer/platform/graphics/compositor_element_id.h"
@@ -176,6 +177,20 @@ class CORE_EXPORT LocalFrameView final
     // Called when the LocalFrameView is being disposed (e.g. during
     // Document::Shutdown).
     virtual void WillDisposeView() {}
+
+    // [RecordReplay] Not named RecordReplayId() because elements also inherit
+    // ScriptWrappable::RecordReplayId(), and the ambiguity would silently turn
+    // off id hashing for every container of those elements. Zero when not
+    // recording or replaying, or when events were disallowed.
+    int RecordReplayObserverId() const { return record_replay_observer_id_; }
+
+   protected:
+    LifecycleNotificationObserver()
+        : record_replay_observer_id_(
+              recordreplay::NewIdMainThread("LifecycleNotificationObserver")) {}
+
+   private:
+    const int record_replay_observer_id_;
   };
 
   explicit LocalFrameView(LocalFrame&);
@@ -1119,9 +1134,31 @@ class CORE_EXPORT LocalFrameView final
   void ForAllChildViewsAndPlugins(
       base::FunctionRef<void(EmbeddedContentView&)>);
 
+  // [RecordReplay] Hashes observers by their id when recording or replaying, so
+  // the frame view notifies them in the same order on both sides rather than in
+  // the order of their addresses' hashes. This does not cover an observer that
+  // becomes garbage while still registered: the GC drops its entry at a point a
+  // replay does not repeat, and until then it is still notified on the side
+  // that has not collected it.
+  struct LifecycleObserverHashTraits
+      : WeakMemberHashTraits<LifecycleNotificationObserver> {
+    static unsigned GetHash(const LifecycleNotificationObserver* key) {
+      if (int id = key->RecordReplayObserverId(); id > 0) {
+        return blink::GetHash(id);
+      }
+      return WeakMemberHashTraits<LifecycleNotificationObserver>::GetHash(key);
+    }
+    template <typename Member>
+      requires(IsAnyMemberType<Member>::value)
+    static unsigned GetHash(const Member& m) {
+      return GetHash(m.Get());
+    }
+    static constexpr bool kIsRecordReplayDeterministicHash = true;
+  };
   using LifecycleObserverMap =
       HeapHashMap<WeakMember<LifecycleNotificationObserver>,
-                  PostLifecycleNotificationBehavior>;
+                  PostLifecycleNotificationBehavior,
+                  LifecycleObserverHashTraits>;
   void NotifyPostLifecycleObservers();
 
   enum TraversalOrder { kPreOrder, kPostOrder };
@@ -1390,7 +1427,10 @@ class CORE_EXPORT LocalFrameView final
   scoped_refptr<const cc::AnimatedImageFrameIndexMap>
       animated_image_frame_indexes_;
 
-  HeapHashSet<WeakMember<HTMLVideoElement>> fullscreen_video_elements_;
+  // The overlay popup detector reads whether this is empty after each frame,
+  // and the recording and its replay collect a removed video at different
+  // points, so a removed video leaves at the same point on both sides.
+  RecordReplayWeakSet<HTMLVideoElement> fullscreen_video_elements_;
 
   std::unique_ptr<OverlayInterstitialAdDetector>
       overlay_interstitial_ad_detector_;

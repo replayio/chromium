@@ -334,6 +334,12 @@ void SharedImageInterfaceProxy::UpdateSharedImage(
 void SharedImageInterfaceProxy::DestroySharedImage(
     std::vector<SyncToken> sync_tokens,
     const Mailbox& mailbox) {
+  // [RecordReplay] A canvas's resource provider also frees its images where
+  // events are disallowed: a worker's isolate teardown runs the pre-finalizer
+  // that disposes of its canvas context. The message is for the GPU process,
+  // which a replay doesn't have, and whether a flush has anything to send is
+  // recorded where the flush happens.
+  recordreplay::AutoPassThroughEventsIfDisallowed pass_through;
   std::vector<SyncToken> dependencies =
       GenerateDependenciesFromSyncTokens(std::move(sync_tokens), host_);
   {

@@ -43,7 +43,7 @@ ElementAnimations::ElementAnimations() : animation_style_change_(false) {}
 ElementAnimations::~ElementAnimations() = default;
 
 void ElementAnimations::RestartAnimationOnCompositor() {
-  for (const auto& entry : animations_)
+  for (const auto& entry : animations_.RecordReplayLive())
     entry.key->RestartAnimationOnCompositor();
 }
 
@@ -61,7 +61,7 @@ void ElementAnimations::Trace(Visitor* visitor) const {
 bool ElementAnimations::UpdateBoxSizeAndCheckTransformAxisAlignment(
     const gfx::SizeF& box_size) {
   bool preserves_axis_alignment = true;
-  for (auto& entry : animations_) {
+  for (auto& entry : Animations()) {
     Animation& animation = *entry.key;
     if (auto* effect = DynamicTo<KeyframeEffect>(animation.effect())) {
       if (!effect->IsCurrent() && !effect->IsInEffect())
@@ -74,6 +74,7 @@ bool ElementAnimations::UpdateBoxSizeAndCheckTransformAxisAlignment(
 }
 
 bool ElementAnimations::IsIdentityOrTranslation() const {
+  animations_.RecordReplayDropReleased();
   for (auto& entry : animations_) {
     if (auto* effect = DynamicTo<KeyframeEffect>(entry.key->effect())) {
       if (!effect->IsCurrent() && !effect->IsInEffect())
@@ -244,7 +245,7 @@ bool ElementAnimations::SetCompositedBackgroundColorStatus(
 
 void ElementAnimations::CancelCompositedAnimationsAffectingProperties(
     const CSSBitset& property_bitset) {
-  for (auto& entry : animations_) {
+  for (auto& entry : animations_.RecordReplayLive()) {
     if (!entry.key->HasActiveAnimationsOnCompositor()) {
       continue;
     }
@@ -267,7 +268,7 @@ void ElementAnimations::CancelCompositedAnimationsAffectingProperties(
 
 void ElementAnimations::DowngradeCompositedAnimationsAffectingProperties(
     const AnimatedSourceBitset& properties) {
-  for (auto& entry : animations_) {
+  for (auto& entry : animations_.RecordReplayLive()) {
     if (!entry.key->HasActiveAnimationsOnCompositor()) {
       continue;
     }

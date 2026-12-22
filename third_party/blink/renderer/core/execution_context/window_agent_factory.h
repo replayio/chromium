@@ -7,6 +7,7 @@
 
 #include "base/memory/scoped_refptr.h"
 #include "third_party/blink/renderer/core/execution_context/agent_cluster_key.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_weak_set.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_map.h"
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
 #include "third_party/blink/renderer/platform/heap/member.h"
@@ -59,6 +60,10 @@ class WindowAgentFactory final : public GarbageCollected<WindowAgentFactory> {
   AgentsMap agents_map_;
 
   Member<AgentGroupScheduler> agent_group_scheduler_;
+
+  // Creates an agent again at the same lookups when recording and replaying.
+  void RecordReplayDropReleased();
+  RecordReplayWeakValues<WindowAgent> record_replay_agents_;
 };
 
 }  // namespace blink

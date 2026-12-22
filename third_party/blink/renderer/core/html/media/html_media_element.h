@@ -32,8 +32,10 @@
 #include <optional>
 #include <variant>
 
+#include "base/functional/callback_helpers.h"
 #include "base/memory/raw_ptr.h"
 #include "base/synchronization/lock.h"
+#include "base/task/single_thread_task_runner.h"
 #include "base/thread_annotations.h"
 #include "base/time/time.h"
 #include "base/timer/elapsed_timer.h"
@@ -52,6 +54,7 @@
 #include "third_party/blink/renderer/core/intersection_observer/intersection_observer.h"
 #include "third_party/blink/renderer/platform/audio/audio_source_provider.h"
 #include "third_party/blink/renderer/platform/bindings/exception_state.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/heap/disallow_new_wrapper.h"
 #include "third_party/blink/renderer/platform/heap/prefinalizer.h"
 #include "third_party/blink/renderer/platform/media/media_player_client.h"
@@ -688,6 +691,14 @@ class CORE_EXPORT HTMLMediaElement
   void RequestSaveVideoFrame() override;
 
   void LoadTimerFired(TimerBase*);
+  // While recording or replaying, the timer runs `fired` through
+  // RecordReplayTimerFired().
+  base::RepeatingClosure RecordReplayTimerCallback(
+      void (HTMLMediaElement::*fired)());
+  // Runs `fired` unless the element is gone. The releases due run first, so it
+  // is gone on both sides or on neither.
+  static void RecordReplayTimerFired(HTMLMediaElement* element,
+                                     void (HTMLMediaElement::*fired)());
   void ProgressEventTimerFired();
   void PlaybackProgressTimerFired();
   void ScheduleTimeupdateEvent(bool periodic_event);
@@ -907,7 +918,33 @@ class CORE_EXPORT HTMLMediaElement
 
   LazyMediaLoadState lazy_media_load_state_ = LazyMediaLoadState::kNone;
 
+  // [RecordReplay] What Dispose() tears down when the GC collects the element,
+  // torn down at the GC poll instead. Shutting the player down removes it from
+  // its frame, which schedules an update of the others and requires all of them
+  // to be gone when it is destroyed. A frame removed before the poll relies on
+  // its context-destroyed notification polling first. The timers repeat until
+  // they are stopped. The member fills the padding after
+  // |lazy_media_load_state_|.
+  struct RecordReplayPlayback {
+    RecordReplayPlayback();
+    RecordReplayPlayback(RecordReplayPlayback&&);
+    RecordReplayPlayback& operator=(RecordReplayPlayback&&) = delete;
+    ~RecordReplayPlayback();
+
+    std::unique_ptr<WebMediaPlayer> player;
+    scoped_refptr<base::SingleThreadTaskRunner> task_runner;
+    base::ScopedClosureRunner progress_event_timer;
+    base::ScopedClosureRunner playback_progress_timer;
+  };
+  static void RecordReplayTakePlayback(HTMLMediaElement* element,
+                                       RecordReplayPlayback& taken);
+  RecordReplayGCReleasedResources<HTMLMediaElement,
+                                  RecordReplayPlayback,
+                                  &HTMLMediaElement::RecordReplayTakePlayback>
+      record_replay_playback_;
+
   std::unique_ptr<WebMediaPlayer> web_media_player_;
+
   raw_ptr<cc::Layer, UnprotectedInRelease | DanglingUntriaged> cc_layer_ =
       nullptr;
 

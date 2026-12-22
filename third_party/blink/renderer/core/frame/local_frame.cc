@@ -387,8 +387,9 @@ mojom::blink::StorageTypeAccessed ToMojoStorageType(
 }
 
 HeapVector<Member<PostLayoutSnapshotClient>> CopyClients(
-    const HeapHashSet<WeakMember<PostLayoutSnapshotClient>>& clients) {
+    const RecordReplayWeakSet<PostLayoutSnapshotClient>& clients) {
   HeapVector<Member<PostLayoutSnapshotClient>> copy(clients);
+  clients.RecordReplayDropReleased(copy);
   return copy;
 }
 
@@ -2183,7 +2184,7 @@ void LocalFrame::ScheduleVisualUpdateUnlessThrottled(
     return;
   }
 
-  recordreplay::Assert("[RUN-1436] LocalFrame::ScheduleVisualUpdateUnlessThrottled #1");
+  recordreplay::Assert("LocalFrame::ScheduleVisualUpdateUnlessThrottled.1");
 
   GetPage()->Animator().ScheduleVisualUpdate(this, reason);
 }
@@ -4452,7 +4453,7 @@ void LocalFrame::ScheduleNextServiceForPostLayoutSnapshotClients() {
 }
 
 void LocalFrame::CheckPositionAnchorsForCssVisibilityChanges() {
-  for (auto& client : post_layout_snapshot_clients_) {
+  for (auto& client : post_layout_snapshot_clients_.RecordReplayLive()) {
     auto* scroll_data = DynamicTo<AnchorPositionScrollData>(client.Get());
     if (scroll_data && scroll_data->IsActive()) {
       if (auto* observer = scroll_data->GetAnchorPositionVisibilityObserver()) {

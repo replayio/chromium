@@ -24,7 +24,9 @@
     Exposed=Window
 ] interface CSSStyleDeclaration {
     [CEReactions, RaisesException=Setter, SetterCallWith=ExecutionContext] attribute DOMString cssText;
-    readonly attribute unsigned long length;
+    // Replay: only in a pause, as a computed style updates the document's style
+    // and layout for it (see ReplayPreviewable).
+    [ReplayPreviewable=Diverged] readonly attribute unsigned long length;
     [Affects=Nothing] getter DOMString item(unsigned long index);
     DOMString getPropertyValue(DOMString property);
     DOMString getPropertyPriority(DOMString property);
@@ -33,7 +35,8 @@
     // void setPropertyPriority(DOMString property, [LegacyNullToEmptyString] DOMString priority);
     [CEReactions, RaisesException] DOMString removeProperty(DOMString property);
     readonly attribute CSSRule? parentRule;
-    [CEReactions, SetterCallWith=ExecutionContext, RaisesException=Setter] attribute [LegacyNullToEmptyString] DOMString cssFloat;
+    // Replay: only in a pause, as for length.
+    [CEReactions, SetterCallWith=ExecutionContext, RaisesException=Setter, ReplayPreviewable=Diverged] attribute [LegacyNullToEmptyString] DOMString cssFloat;
 
     // The camel-cased and dashed attribute getters have custom bindings.
     // https://drafts.csswg.org/cssom/#dom-cssstyledeclaration-camel-cased-attribute

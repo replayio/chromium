@@ -149,6 +149,19 @@ void LowPrecisionTimer::Stop() {
   schedulable_callback_ = nullptr;
 }
 
+base::ScopedClosureRunner LowPrecisionTimer::RecordReplayTakeCallback() {
+  base::AutoLock auto_lock(lock_);
+  if (!schedulable_callback_) {
+    return base::ScopedClosureRunner();
+  }
+  repeated_delay_ = base::TimeDelta();  // Not repeating.
+  return base::ScopedClosureRunner(base::BindOnce(
+      [](scoped_refptr<SchedulableCallback> callback) {
+        callback->Inactivate();
+      },
+      std::move(schedulable_callback_)));
+}
+
 // EXCLUSIVE_LOCKS_REQUIRED(lock_)
 void LowPrecisionTimer::ScheduleCallback(base::TimeTicks scheduled_time) {
   if (!schedulable_callback_) {

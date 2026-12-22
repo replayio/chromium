@@ -33,12 +33,13 @@
     ImplementedAs=DomSelection
 ] interface Selection {
     [MeasureAs=SelectionAnchorNode] readonly attribute Node? anchorNode;
-    [MeasureAs=SelectionAnchorOffset] readonly attribute unsigned long anchorOffset;
+    // Replay: only in a pause, as they lay the document out (see ReplayPreviewable).
+    [MeasureAs=SelectionAnchorOffset, ReplayPreviewable=Diverged] readonly attribute unsigned long anchorOffset;
     [MeasureAs=SelectionFocusNode] readonly attribute Node? focusNode;
-    [MeasureAs=SelectionFocusOffset] readonly attribute unsigned long focusOffset;
-    [MeasureAs=SelectionIsCollapsed] readonly attribute boolean isCollapsed;
-    [MeasureAs=SelectionRangeCount] readonly attribute unsigned long rangeCount;
-    [MeasureAs=SelectionType] readonly attribute DOMString type;
+    [MeasureAs=SelectionFocusOffset, ReplayPreviewable=Diverged] readonly attribute unsigned long focusOffset;
+    [MeasureAs=SelectionIsCollapsed, ReplayPreviewable=Diverged] readonly attribute boolean isCollapsed;
+    [MeasureAs=SelectionRangeCount, ReplayPreviewable=Diverged] readonly attribute unsigned long rangeCount;
+    [MeasureAs=SelectionType, ReplayPreviewable=Diverged] readonly attribute DOMString type;
     [MeasureAs=SelectionGetRangeAt, RaisesException] Range getRangeAt(unsigned long index);
     [MeasureAs=SelectionAddRange] void addRange(Range range);
     [RaisesException] void removeRange(Range range);
@@ -58,16 +59,18 @@
     [MeasureAs=SelectionContainsNode] boolean containsNode(Node node, optional boolean allowPartialContainment = false);
     [MeasureAs=SelectionDOMString] stringifier;
 
-    [MeasureAs=SelectionDirection] readonly attribute DOMString direction;
+    // Replay: only in a pause, as it lays the document out (see ReplayPreviewable).
+    [MeasureAs=SelectionDirection, ReplayPreviewable=Diverged] readonly attribute DOMString direction;
     [MeasureAs=SelectionGetComposedRanges] sequence<StaticRange> getComposedRanges(optional GetComposedRangesOptions options = {});
 
     // Non-standard APIs
 
     // https://github.com/w3c/selection-api/issues/34
     [MeasureAs=SelectionBaseNode] readonly attribute Node? baseNode;
-    [MeasureAs=SelectionBaseOffset] readonly attribute unsigned long baseOffset;
+    // Replay: only in a pause, as they lay the document out (see ReplayPreviewable).
+    [MeasureAs=SelectionBaseOffset, ReplayPreviewable=Diverged] readonly attribute unsigned long baseOffset;
     [MeasureAs=SelectionExtentNode] readonly attribute Node? extentNode;
-    [MeasureAs=SelectionExtentOffset] readonly attribute unsigned long extentOffset;
+    [MeasureAs=SelectionExtentOffset, ReplayPreviewable=Diverged] readonly attribute unsigned long extentOffset;
 
     // https://github.com/w3c/selection-api/issues/37
     [MeasureAs=SelectionModify] void modify(optional DOMString alter = "",

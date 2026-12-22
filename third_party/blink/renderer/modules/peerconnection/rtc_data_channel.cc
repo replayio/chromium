@@ -71,6 +71,7 @@
 #include "third_party/blink/renderer/modules/peerconnection/rtc_peer_connection.h"
 #include "third_party/blink/renderer/platform/bindings/exception_code.h"
 #include "third_party/blink/renderer/platform/bindings/exception_state.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/blob/blob_data.h"
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
 #include "third_party/blink/renderer/platform/heap/persistent.h"
@@ -246,7 +247,19 @@ RTCDataChannel::Observer::channel() const {
 
 bool RTCDataChannel::Observer::is_registered() const {
   DCHECK(main_thread_->BelongsToCurrentThread());
-  return blink_channel_ != nullptr;
+  return blink_channel_.Get() != nullptr;
+}
+
+void RTCDataChannel::Observer::RecordReplayTrack(v8::Isolate* isolate) {
+  // Unregistering when the recording's GC collected the channel replays, and
+  // the callbacks below find the channel gone on both sides or on neither.
+  blink_channel_.Track(
+      isolate, blink::BindOnce(&Observer::Unregister,
+                               scoped_refptr<Observer>(this)));
+}
+
+void RTCDataChannel::Observer::RecordReplayUntrack() {
+  blink_channel_.Untrack();
 }
 
 void RTCDataChannel::Observer::Unregister() {
@@ -254,7 +267,7 @@ void RTCDataChannel::Observer::Unregister() {
   // Avoid changing channel observers non-deterministically.
   if (!recordreplay::AreEventsDisallowed("RTCDataChannel::Observer::Unregister"))
     webrtc_channel_->UnregisterObserver();
-  blink_channel_ = nullptr;
+  blink_channel_.Clear();
 }
 
 void RTCDataChannel::Observer::OnStateChange() {
@@ -294,28 +307,31 @@ bool RTCDataChannel::Observer::IsOkToCallOnTheNetworkThread() {
 void RTCDataChannel::Observer::OnStateChangeImpl(
     webrtc::DataChannelInterface::DataState state) {
   DCHECK(main_thread_->BelongsToCurrentThread());
-  if (blink_channel_)
-    blink_channel_->OnStateChange(state);
+  if (RTCDataChannel* channel = blink_channel_.PollAndGet()) {
+    channel->OnStateChange(state);
+  }
 }
 
 void RTCDataChannel::Observer::OnBufferedAmountChangeImpl(
     unsigned sent_data_size) {
   DCHECK(main_thread_->BelongsToCurrentThread());
-  if (blink_channel_)
-    blink_channel_->OnBufferedAmountChange(sent_data_size);
+  if (RTCDataChannel* channel = blink_channel_.PollAndGet()) {
+    channel->OnBufferedAmountChange(sent_data_size);
+  }
 }
 
 void RTCDataChannel::Observer::OnMaxMessageSizeImpl(int max_message_size) {
   DCHECK(main_thread_->BelongsToCurrentThread());
-  if (blink_channel_) {
-    blink_channel_->OnMaxMessageSizeChange(max_message_size);
+  if (RTCDataChannel* channel = blink_channel_.PollAndGet()) {
+    channel->OnMaxMessageSizeChange(max_message_size);
   }
 }
 
 void RTCDataChannel::Observer::OnMessageImpl(webrtc::DataBuffer buffer) {
   DCHECK(main_thread_->BelongsToCurrentThread());
-  if (blink_channel_)
-    blink_channel_->OnMessage(std::move(buffer));
+  if (RTCDataChannel* channel = blink_channel_.PollAndGet()) {
+    channel->OnMessage(std::move(buffer));
+  }
 }
 
 // static
@@ -333,13 +349,31 @@ RTCDataChannel::RTCDataChannel(
           context->GetTaskRunner(TaskType::kNetworking),
           this,
           std::move(data_channel))) {
+  if (recordreplay::IsRecordingOrReplaying("leak-references",
+                                           "RTCDataChannel")) {
+    observer_->RecordReplayTrack(context->GetIsolate());
+  }
   if (RuntimeEnabledFeatures::TransferableRTCDataChannelEnabled()) {
     // Delay connecting to the observer to give a chance for this RTCDataChannel
     // to be transferred. See:
     // https://w3c.github.io/webrtc-extensions/#rtcdatachannel-transferable
+    base::OnceClosure register_observer = blink::BindOnce(
+        &RTCDataChannel::RegisterObserver, WrapWeakPersistent(this));
+    if (recordreplay::IsRecordingOrReplaying()) {
+      // The replay keeps a channel alive for longer than the recording, except
+      // an untracked one, which was transferred or stopped and so wouldn't be
+      // registered.
+      register_observer = blink::BindOnce(
+          [](RTCDataChannel* channel) {
+            channel = RecordReplayGCRelease::RecordedAliveIfKept(channel);
+            if (channel) {
+              channel->RegisterObserver();
+            }
+          },
+          WrapWeakPersistent(this));
+    }
     context->GetTaskRunner(TaskType::kNetworking)
-        ->PostTask(FROM_HERE, BindOnce(&RTCDataChannel::RegisterObserver,
-                                       WrapWeakPersistent(this)));
+        ->PostTask(FROM_HERE, std::move(register_observer));
   } else {
     RegisterObserver();
   }
@@ -626,6 +660,10 @@ RTCDataChannel::TransferUnderlyingChannel() {
   if (!IsTransferable()) {
     return nullptr;
   }
+
+  // The observer is never registered with a transferred channel, which another
+  // observer takes over, so its release must not unregister it.
+  observer_->RecordReplayUntrack();
 
   // Only allow a single transfer.
   was_transferred_ = true;

@@ -188,6 +188,10 @@ class CORE_EXPORT LargestContentfulPaintCalculator final
   void UpdateWebExposedLargestContentfulImage(const ImageRecord& largest_image);
   void UpdateWebExposedLargestContentfulText(const TextRecord& largest_text);
 
+  // The record's node, as the recording found it for a soft navigation's
+  // records.
+  Node* GetNode(const PaintTimingRecord& record) const;
+
   std::unique_ptr<TracedValue> CreateWebExposedCandidateTraceData(
       const TextRecord&);
   std::unique_ptr<TracedValue> CreateWebExposedCandidateTraceData(

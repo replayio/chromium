@@ -13,12 +13,10 @@
 
 #include "base/dcheck_is_on.h"
 #include "third_party/blink/renderer/core/core_export.h"  // TODO(sashab): Remove this.
+#include "third_party/blink/renderer/platform/bindings/record_replay_weak_set.h"
 #include "third_party/blink/renderer/platform/heap/forward.h"
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
 #include "third_party/blink/renderer/platform/wtf/hash_counted_set.h"
-
-// Used for replay_strong_targets_.
-#include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_counted_set.h"
 
 namespace blink {
 
@@ -29,7 +27,14 @@ class LocalFrame;
 class Page;
 
 // We use UntracedMember<> here to do custom weak processing.
-typedef HashCountedSet<UntracedMember<EventTarget>, blink::UntracedMemberHashRecordReplayId<EventTarget>> EventTargetSet;
+// While recording or replaying, the replay keeps a target the recording's GC
+// collected until the registry drops it before it counts or walks the targets.
+// Checking whether a live target is in the set needs no drop.
+typedef RecordReplayWeakSet<
+    EventTarget,
+    HashCountedSet<UntracedMember<EventTarget>,
+                   blink::UntracedMemberHashRecordReplayId<EventTarget>>>
+    EventTargetSet;
 
 // Registry for keeping track of event handlers. Note that only handlers on
 // documents that can be rendered or can receive input (i.e., are attached to a
@@ -147,7 +152,6 @@ class CORE_EXPORT EventHandlerRegistry final
 
   Member<LocalFrame> frame_;
   std::array<EventTargetSet, kEventHandlerClassCount> targets_;
-  HeapHashCountedSet<Member<EventTarget>> replay_strong_targets_;
 };
 
 }  // namespace blink

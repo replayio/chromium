@@ -205,13 +205,15 @@ void SVGResourceDocumentContent::RemoveObserver(
 
 void SVGResourceDocumentContent::NotifyObserver(
     SVGResourceDocumentObserver* observer) {
+  observers_.RecordReplayDropReleased();
   if (observer && observers_.Contains(observer)) {
     observer->ResourceNotifyFinished(this);
   }
 }
 
 void SVGResourceDocumentContent::NotifyObservers() {
-  HeapVector<Member<SVGResourceDocumentObserver>> observer_list(observers_);
+  HeapVector<Member<SVGResourceDocumentObserver>> observer_list;
+  observers_.RecordReplayCopyTo(observer_list);
   for (auto& observer : observer_list) {
     observer->ResourceNotifyFinished(this);
   }
@@ -251,7 +253,8 @@ void SVGResourceDocumentContent::ContentChanged() {
   if (inhibit_content_change_) {
     return;
   }
-  HeapVector<Member<SVGResourceDocumentObserver>> observer_list(observers_);
+  HeapVector<Member<SVGResourceDocumentObserver>> observer_list;
+  observers_.RecordReplayCopyTo(observer_list);
   for (auto& observer : observer_list) {
     observer->ResourceContentChanged(this);
   }

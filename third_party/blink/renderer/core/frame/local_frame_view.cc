@@ -1854,7 +1854,7 @@ void LocalFrameView::SetBaseBackgroundColor(const Color& background_color) {
 
 void LocalFrameView::SetUseColorAdjustBackground(UseColorAdjustBackground use,
                                                  bool color_scheme_changed) {
-  recordreplay::Assert("[RUN-1436] LocalFrameView::SetUseColorAdjustBackground %d",
+  recordreplay::Assert("LocalFrameView::SetUseColorAdjustBackground %d",
                        recordreplay::PointerId(this));
 
   if (use_color_adjust_background_ == use && !color_scheme_changed)
@@ -2325,7 +2325,8 @@ void LocalFrameView::ScheduleVisualUpdateForPaintInvalidationIfNeeded() {
   // We need a full lifecycle update to clear pending paint invalidations.
   if (local_frame_root.View()->target_state_ < DocumentLifecycle::kPaintClean ||
       Lifecycle().GetState() >= DocumentLifecycle::kPrePaintClean) {
-    recordreplay::Assert("[RUN-1436] LocalFrameView::ScheduleVisualUpdateForPaintInvalidationIfNeeded #1");
+    recordreplay::Assert(
+        "LocalFrameView::ScheduleVisualUpdateForPaintInvalidationIfNeeded.1");
 
     // Schedule visual update to process the paint invalidation in the next
     // cycle.
@@ -2429,6 +2430,25 @@ bool LocalFrameView::UpdateLifecyclePhases(
     DUMP_WILL_BE_NOTREACHED()
         << "LocalFrameView::updateLifecyclePhasesInternal() reentrance";
     return false;
+  }
+
+  // [RecordReplay] A repaint or a pause's evaluation can still run inside a
+  // frame's style recalc or layout, such as in a pause the driver serves in
+  // place because waiting for the update to finish crashed before. The
+  // lifecycle can't be updated there without re-entering that update, so the
+  // page keeps what it computed last. Throttled frames count too, since one can
+  // be inside its own forced layout.
+  if (recordreplay::IsInReplayCode() ||
+      recordreplay::HasDivergedFromRecording()) {
+    for (Frame* frame = frame_; frame;
+         frame = frame->Tree().TraverseNext(frame_)) {
+      auto* local_frame = DynamicTo<LocalFrame>(frame);
+      Document* document = local_frame ? local_frame->GetDocument() : nullptr;
+      if (document && (document->InStyleRecalc() ||
+                       !document->Lifecycle().StateAllowsTreeMutations())) {
+        return false;
+      }
+    }
   }
 
   // This must be called from the root frame, or a detached frame for printing,
@@ -3620,6 +3640,10 @@ void LocalFrameView::UpdateStyleAndLayout() {
     return;
   }
 
+  // [RecordReplay] A pause whose point is inside this update is served once it
+  // finishes.
+  recordreplay::AutoPauseUnsafeRegion pause_unsafe_region;
+
   std::optional<PaintLayerScrollableArea::DelayScrollOffsetClampScope>
       delay_scroll_offset_clamp_scope;
   if (auto_size_info_ &&
@@ -4094,7 +4118,7 @@ void LocalFrameView::ScheduleAnimation(cc::BeginMainFrameReason reason,
                                        base::TimeDelta delay,
                                        base::Location location,
                                        bool urgent) {
-  recordreplay::Assert("[RUN-1641] LocalFrameView::ScheduleAnimation");
+  recordreplay::Assert("LocalFrameView::ScheduleAnimation");
 
   TRACE_EVENT("cc", "LocalFrameView::ScheduleAnimation", "frame", GetFrame(),
               "delay", delay, "location", location);
@@ -4192,8 +4216,7 @@ void LocalFrameView::DetachFromLayout() {
   SetParentVisible(false);
   SetAttached(false);
 
-  recordreplay::AssertMaybeEventsDisallowed(
-      "[RUN-2104-2296] LocalFrameView::DetachFromLayout");
+  recordreplay::AssertMaybeEventsDisallowed("LocalFrameView::DetachFromLayout");
 
   // We may need update paint properties in detached frame subtree for printing.
   // See UpdateLifecyclePhasesForPrinting().

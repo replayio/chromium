@@ -136,7 +136,7 @@ class COMPONENT_EXPORT(MOJO_CPP_BINDINGS_BASE) Buffer {
 // allocations. Used to track down allocations that cause mismatched message
 // sizes when replaying.
 struct AutoRecordReplayAssertBufferAllocations {
-  AutoRecordReplayAssertBufferAllocations(const char* issueLabel = "");
+  AutoRecordReplayAssertBufferAllocations();
   ~AutoRecordReplayAssertBufferAllocations();
 };
 

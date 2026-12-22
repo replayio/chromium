@@ -119,7 +119,10 @@ class CORE_EXPORT WorkletModuleResponsesMap final
     std::optional<std::variant<ModuleScriptCreationParams, WorkletModuleError>>
         params_or_error_;
     HashMap<CrossThreadPersistent<ModuleScriptFetcher::Client>,
-            scoped_refptr<base::SingleThreadTaskRunner>>
+            scoped_refptr<base::SingleThreadTaskRunner>,
+            PointerIdHashTraitsMixin<
+                ModuleScriptFetcher::Client,
+                HashTraits<CrossThreadPersistent<ModuleScriptFetcher::Client>>>>
         clients_;
   };
 
@@ -134,7 +137,7 @@ class CORE_EXPORT WorkletModuleResponsesMap final
   using Key = std::pair<KURL, ModuleType>;
   HashMap<Key, std::unique_ptr<Entry>> entries_ GUARDED_BY(lock_);
 
-  base::Lock lock_;
+  base::Lock lock_{"WorkletModuleResponsesMap.lock_"};
 };
 
 }  // namespace blink

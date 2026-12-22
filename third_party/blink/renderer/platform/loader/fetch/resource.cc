@@ -130,11 +130,28 @@ String GetAsAttributeFromResourceType(ResourceType type) {
 
 namespace {
 
-void NotifyFinishObservers(
-    GCedHeapHashSet<WeakMember<ResourceFinishObserver>, blink::WeakMemberHashRecordReplayId<ResourceFinishObserver>>* observers,
-    GCedHeapVector<Member<ResourceFinishObserver>>* observers_strong) {
-  for (const auto& observer : *observers)
-    observer->NotifyFinished();
+// Whether a pre-finalizer removes a client while recording or replaying, such
+// as ResourceClient's or that of an owner which clears the client's resource.
+// The GC collects the client then, so the GC poll which releases it from its
+// set does what removing it does instead, at the same point on both sides.
+// The replay's GC collects it only after that poll. A client which outlives
+// its owner's pre-finalizer has no such release, so its removal changes no
+// more than the sets.
+bool RecordReplayInGC() {
+  return recordreplay::IsRecordingOrReplaying("leak-references",
+                                              "RecordReplayWeakSet") &&
+         RecordReplayGCRelease::InGC();
+}
+
+using GCedFinishObserverSet =
+    GCedRecordReplayWeakSet<ResourceFinishObserver,
+                            HeapHashSet<WeakMember<ResourceFinishObserver>,
+                                        blink::WeakMemberHashRecordReplayId<
+                                            ResourceFinishObserver>>>;
+
+void NotifyFinishObservers(GCedFinishObserverSet* observers) {
+  observers->RecordReplayForEach(
+      [](ResourceFinishObserver* observer) { observer->NotifyFinished(); });
 }
 
 void GetSharedBufferMemoryDump(SharedBuffer* buffer,
@@ -249,8 +266,6 @@ void Resource::Trace(Visitor* visitor) const {
   visitor->Trace(clients_awaiting_callback_);
   visitor->Trace(finished_clients_);
   visitor->Trace(finish_observers_);
-  visitor->Trace(replay_clients_strong_);
-  visitor->Trace(replay_finish_observers_strong_);
   visitor->Trace(options_);
 }
 
@@ -349,7 +364,7 @@ void Resource::NotifyFinished() {
 
 void Resource::MarkClientFinished(ResourceClient* client) {
   if (clients_.Contains(client)) {
-    finished_clients_.insert(client);
+    RecordReplayInsertClient(finished_clients_, client);
     clients_.erase(client);
   }
 }
@@ -415,25 +430,12 @@ void Resource::TriggerNotificationForFinishObservers(
   if (finish_observers_.empty())
     return;
 
-  // RUN-1724
-  // [RUN-1457 cleanup]
-  GCedHeapVector<Member<ResourceFinishObserver>>* new_collections_strong =
-      MakeGarbageCollected<GCedHeapVector<Member<ResourceFinishObserver>>>();
-  if (recordreplay::IsRecordingOrReplaying("leak-references", "Resource")) {
-    new_collections_strong->Append(replay_finish_observers_strong_.begin(), replay_finish_observers_strong_.end());
-    replay_finish_observers_strong_.clear();
-  }
-
-
   auto* new_collections =
-      MakeGarbageCollected<GCedHeapHashSet<WeakMember<ResourceFinishObserver>, blink::WeakMemberHashRecordReplayId<ResourceFinishObserver>>>(
-          std::move(finish_observers_));
-  finish_observers_.clear();
+      MakeGarbageCollected<GCedFinishObserverSet>(std::move(finish_observers_));
 
   task_runner->PostTask(FROM_HERE,
                         BindOnce(&NotifyFinishObservers,
-                                 WrapPersistent(new_collections),
-                                 WrapPersistent(new_collections_strong)));
+                                 WrapPersistent(new_collections)));
 
   DidRemoveClientOrObserver();
 }
@@ -612,7 +614,7 @@ static bool CanUseResponse(const ResourceResponse& response,
                            bool allow_stale,
                            base::Time response_timestamp) {
   // https://linear.app/replay/issue/RUN-820
-  recordreplay::Assert("CanUseResponse Start");
+  recordreplay::Assert("CanUseResponse.Start");
 
   if (response.IsNull())
     return false;
@@ -640,7 +642,7 @@ static bool CanUseResponse(const ResourceResponse& response,
     max_life += response.CacheControlStaleWhileRevalidate();
 
   // https://linear.app/replay/issue/RUN-820
-  recordreplay::Assert("CanUseResponse Done");
+  recordreplay::Assert("CanUseResponse.Done");
 
   return CurrentAge(response, response_timestamp) <= max_life;
 }
@@ -707,14 +709,15 @@ String Resource::ReasonNotDeletable() const {
   StringBuilder builder;
   if (HasClientsOrObservers()) {
     builder.Append("hasClients(");
-    builder.AppendNumber(clients_.size());
-    if (!clients_awaiting_callback_.empty()) {
+    builder.AppendNumber(clients_.RecordReplayUnpolled().size());
+    if (auto awaiting =
+            clients_awaiting_callback_.RecordReplayUnpolled().size()) {
       builder.Append(", AwaitingCallback=");
-      builder.AppendNumber(clients_awaiting_callback_.size());
+      builder.AppendNumber(awaiting);
     }
-    if (!finished_clients_.empty()) {
+    if (auto finished = finished_clients_.RecordReplayUnpolled().size()) {
       builder.Append(", Finished=");
-      builder.AppendNumber(finished_clients_.size());
+      builder.AppendNumber(finished);
     }
     builder.Append(')');
   }
@@ -762,7 +765,7 @@ void Resource::DidAddClient(ResourceClient* client) {
     client->SetHasFinishedFromMemoryCache();
     client->NotifyFinished(this);
     if (clients_.Contains(client)) {
-      finished_clients_.insert(client);
+      RecordReplayInsertClient(finished_clients_, client);
       clients_.erase(client);
     }
   }
@@ -781,9 +784,7 @@ void Resource::AddClient(ResourceClient* client,
   WillAddClientOrObserver();
 
   if (IsCacheValidator()) {
-    clients_.insert(client);
-    if (recordreplay::IsRecordingOrReplaying("leak-references", "Resource"))
-      replay_clients_strong_.insert(client);
+    RecordReplayInsertClient(clients_, client);
     return;
   }
 
@@ -791,9 +792,7 @@ void Resource::AddClient(ResourceClient* client,
   // and the resource type supports it, send it asynchronously.
   if ((ErrorOccurred() || !GetResponse().IsNull()) &&
       !NeedsSynchronousCacheHit(GetType(), options_)) {
-    clients_awaiting_callback_.insert(client);
-    if (recordreplay::IsRecordingOrReplaying("leak-references", "Resource"))
-        replay_clients_strong_.insert(client);
+    RecordReplayInsertClient(clients_awaiting_callback_, client);
     if (!async_finish_pending_clients_task_.IsActive()) {
       async_finish_pending_clients_task_ =
           PostCancellableTask(*task_runner, FROM_HERE,
@@ -803,9 +802,7 @@ void Resource::AddClient(ResourceClient* client,
     return;
   }
 
-  clients_.insert(client);
-  if (recordreplay::IsRecordingOrReplaying("leak-references", "Resource"))
-    replay_clients_strong_.insert(client);
+  RecordReplayInsertClient(clients_, client);
   DidAddClient(client);
   return;
 }
@@ -819,8 +816,9 @@ void Resource::RemoveClient(ResourceClient* client) {
     clients_awaiting_callback_.erase(client);
   else
     clients_.erase(client);
-  if (recordreplay::IsRecordingOrReplaying("leak-references", "Resource"))
-    replay_clients_strong_.erase(client);
+  if (RecordReplayInGC()) {
+    return;
+  }
 
   if (clients_awaiting_callback_.empty() &&
       async_finish_pending_clients_task_.IsActive()) {
@@ -837,8 +835,6 @@ void Resource::AddFinishObserver(ResourceFinishObserver* client,
 
   WillAddClientOrObserver();
   finish_observers_.insert(client);
-  if (recordreplay::IsRecordingOrReplaying("leak-references", "Resource"))
-    replay_finish_observers_strong_.insert(client);
   if (IsLoaded())
     TriggerNotificationForFinishObservers(task_runner);
 }
@@ -847,12 +843,35 @@ void Resource::RemoveFinishObserver(ResourceFinishObserver* client) {
   CHECK(!is_add_remove_client_prohibited_);
 
   finish_observers_.erase(client);
-  if (recordreplay::IsRecordingOrReplaying("leak-references", "Resource"))
-    replay_finish_observers_strong_.erase(client);
   DidRemoveClientOrObserver();
 }
 
+void Resource::RecordReplayInsertClient(ClientSet& clients,
+                                        ResourceClient* client) {
+  clients.RecordReplayOnReleased([&] {
+    return blink::BindRepeating(&Resource::RecordReplayClientReleased,
+                         WrapWeakPersistent(this));
+  });
+  clients.insert(client);
+}
+
+// The GC poll releasing a client the recording's GC collected does what the
+// client's pre-finalizer, or its owner's, does upstream when they remove it
+// (see RecordReplayInGC()).
+void Resource::RecordReplayClientReleased() {
+  RecordReplayDropReleasedClients();
+  DidRemoveClientOrObserver();
+}
+
+void Resource::RecordReplayDropReleasedClients() const {
+  RecordReplayDropAllReleased(clients_, clients_awaiting_callback_,
+                              finished_clients_, finish_observers_);
+}
+
 void Resource::DidRemoveClientOrObserver() {
+  if (RecordReplayInGC()) {
+    return;
+  }
   if (!HasClientsOrObservers() && is_alive_) {
     is_alive_ = false;
     AllClientsAndObserversRemoved();
@@ -905,12 +924,13 @@ void Resource::FinishPendingClients() {
   // ensure a client is either in cliens_ or clients_awaiting_callback_.
   HeapVector<Member<ResourceClient>> clients_to_notify(
       clients_awaiting_callback_.Values());
+  clients_awaiting_callback_.RecordReplayDropReleased(clients_to_notify);
 
   for (const auto& client : clients_to_notify) {
     // Handle case (2) to skip removed clients.
     if (!clients_awaiting_callback_.erase(client))
       continue;
-    clients_.insert(client);
+    RecordReplayInsertClient(clients_, client);
 
     // When revalidation starts after waiting clients are scheduled and
     // before they are added here. In such cases, we just add the clients
@@ -923,11 +943,13 @@ void Resource::FinishPendingClients() {
   // It is still possible for the above loop to finish a new client
   // synchronously. If there's no client waiting we should deschedule.
   bool scheduled = async_finish_pending_clients_task_.IsActive();
-  if (scheduled && clients_awaiting_callback_.empty())
+  const bool no_clients = clients_awaiting_callback_.empty();
+  if (scheduled && no_clients) {
     async_finish_pending_clients_task_.Cancel();
+  }
 
   // Prevent the case when there are clients waiting but no callback scheduled.
-  DCHECK(clients_awaiting_callback_.empty() || scheduled);
+  DCHECK(no_clients || scheduled);
 }
 
 Resource::MatchStatus Resource::CanReuse(const FetchParameters& params) const {

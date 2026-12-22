@@ -27,6 +27,7 @@
 #include "build/build_config.h"
 #include "cc/base/container_util.h"
 #include "cc/base/features.h"
+#include "cc/paint/record_replay_raster_notes.h"
 #include "components/viz/client/client_resource_provider.h"
 #include "components/viz/common/gpu/raster_context_provider.h"
 #include "components/viz/common/resources/shared_image_format_utils.h"
@@ -53,6 +54,10 @@ ResourcePool::Backing::Backing(const gfx::Size& size,
 ResourcePool::Backing::~Backing() {
   if (!shared_image_) {
     return;
+  }
+  // [RecordReplay] Drops what the tile was last rastered from.
+  if (RecordReplayEventFreeRaster()) {
+    RecordReplayForgetRasterNote(shared_image_->mailbox());
   }
   if (returned_sync_token.HasData()) {
     shared_image_->UpdateDestructionSyncToken(returned_sync_token);
@@ -413,9 +418,10 @@ ResourcePool::TryAcquireResourceForPartialRaster(
     *total_invalidated_rect = resource->invalidated_rect();
 
     // https://linear.app/replay/issue/RUN-464
-    recordreplay::Assert("ResourcePool::TryAcquireResourceForPartialRaster #5 %d %d %d %d",
-                         total_invalidated_rect->x(), total_invalidated_rect->y(),
-                         total_invalidated_rect->width(), total_invalidated_rect->height());
+    recordreplay::Assert(
+        "ResourcePool::TryAcquireResourceForPartialRaster.5 %d %d %d %d",
+        total_invalidated_rect->x(), total_invalidated_rect->y(),
+        total_invalidated_rect->width(), total_invalidated_rect->height());
 
     // Clear the invalidated rect and content ID on the resource being returned.
     // These will be updated when raster completes successfully.

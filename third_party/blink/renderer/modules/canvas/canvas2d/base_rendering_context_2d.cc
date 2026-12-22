@@ -225,6 +225,38 @@ void BaseRenderingContext2D::ResetBacking() {
   }
 }
 
+BaseRenderingContext2D::RecordReplayBacking::RecordReplayBacking() = default;
+BaseRenderingContext2D::RecordReplayBacking::RecordReplayBacking(
+    RecordReplayBacking&&) = default;
+BaseRenderingContext2D::RecordReplayBacking&
+BaseRenderingContext2D::RecordReplayBacking::operator=(RecordReplayBacking&&) =
+    default;
+
+BaseRenderingContext2D::RecordReplayBacking::~RecordReplayBacking() {
+  // In ResetBacking()'s and then Dispose()'s order.
+  shared_image_provider.reset();
+  canvas_image_provider.reset();
+  recorder.reset();
+}
+
+void BaseRenderingContext2D::RecordReplayTrackBackingRelease(
+    v8::Isolate* isolate) {
+  record_replay_backing_.Track(isolate, this);
+}
+
+void BaseRenderingContext2D::RecordReplayOnBackingCollected() {
+  record_replay_backing_.OnCollected();
+}
+
+// static
+void BaseRenderingContext2D::RecordReplayTakeBacking(
+    BaseRenderingContext2D* context,
+    RecordReplayBacking& taken) {
+  taken.shared_image_provider = std::move(context->shared_image_provider_);
+  taken.canvas_image_provider = std::move(context->canvas_image_provider_);
+  taken.recorder = std::move(context->recorder_);
+}
+
 bool BaseRenderingContext2D::IsPaintable() const {
   return HasBacking();
 }
@@ -1077,6 +1109,7 @@ void BaseRenderingContext2D::Trace(Visitor* visitor) const {
   visitor->Trace(dispatch_context_lost_event_timer_);
   visitor->Trace(dispatch_context_restored_event_timer_);
   visitor->Trace(try_restore_context_event_timer_);
+  visitor->Trace(record_replay_backing_);
   CanvasRenderingContext::Trace(visitor);
   Canvas2DRecorderContext::Trace(visitor);
 }

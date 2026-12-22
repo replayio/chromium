@@ -293,7 +293,7 @@ void StyleCascade::AddInterpolations(const ActiveInterpolationsMap* map,
 }
 
 void StyleCascade::Apply(CascadeFilter filter) {
-  recordreplay::Assert("[RUN-2424-3053] StyleCascade::Apply %d",
+  recordreplay::Assert("StyleCascade::Apply %d",
                        state_.GetElement().RecordReplayId());
 
   CollectDeclarationsIfNeeded();

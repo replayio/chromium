@@ -6,6 +6,7 @@
 
 #include <memory>
 
+#include "base/record_replay.h"
 #include "media/base/limits.h"
 #include "third_party/blink/renderer/platform/graphics/web_graphics_context_3d_provider_wrapper.h"
 #include "third_party/skia/include/core/SkImage.h"
@@ -14,7 +15,27 @@ namespace blink {
 
 AutoCanvasDrawListener::AutoCanvasDrawListener(
     std::unique_ptr<CanvasCaptureHandler> handler)
-    : handler_(std::move(handler)), frame_capture_requested_(true) {}
+    : handler_(std::move(handler)), frame_capture_requested_(true) {
+  if (recordreplay::IsRecordingOrReplaying("leak-references",
+                                           "AutoCanvasDrawListener")) {
+    record_replay_handler_.Track(v8::Isolate::TryGetCurrent(), this);
+  }
+}
+
+// static
+void AutoCanvasDrawListener::RecordReplayTakeHandler(
+    AutoCanvasDrawListener* listener,
+    std::unique_ptr<CanvasCaptureHandler>& taken) {
+  if (recordreplay::IsReplaying()) {
+    listener->RecordReplayStop();
+  }
+  taken = std::move(listener->handler_);
+}
+
+void AutoCanvasDrawListener::Trace(Visitor* visitor) const {
+  visitor->Trace(record_replay_handler_);
+  CanvasDrawListener::Trace(visitor);
+}
 
 CanvasDrawListener::NewFrameCallback
 AutoCanvasDrawListener::GetNewFrameCallback() {

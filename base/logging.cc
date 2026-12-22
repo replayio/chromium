@@ -974,7 +974,7 @@ void LogMessage::Init(const char* file, int line) {
       uintptr_t id =
           static_cast<uintptr_t>(base::GetUniqueIdForProcess().GetUnsafeValue());
       if (record_replay_ids) {
-        id = recordreplay::RecordReplayValue("LogMessage process", id);
+        id = recordreplay::RecordReplayValue("LogMessage.process", id);
       }
       stream_ << id << ':';
     }
@@ -982,7 +982,7 @@ void LogMessage::Init(const char* file, int line) {
       uintptr_t id =
           static_cast<uintptr_t>(base::PlatformThread::CurrentId().raw());
       if (record_replay_ids) {
-        id = recordreplay::RecordReplayValue("LogMessage thread", id);
+        id = recordreplay::RecordReplayValue("LogMessage.thread", id);
       }
       stream_ << id << ':';
     }

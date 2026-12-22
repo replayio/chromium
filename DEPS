@@ -332,11 +332,11 @@ vars = {
   # Three lines of non-changing comments so that
   # the commit queue can handle CLs rolling Skia
   # and whatever else without interference from each other.
-  'skia_revision': 'd18f4478ae565e146171debce08bd0cd9b8d0ada',
+  'skia_revision': 'e5abf854716b77652ee3c8bf826033ce588d96cf',
   # Three lines of non-changing comments so that
   # the commit queue can handle CLs rolling V8
   # and whatever else without interference from each other.
-  'v8_revision': '30ec018c1598c9ef47f46787bdb53050cb9379d6',
+  'v8_revision': '39063d5b99e077ee12d05e8133eee0be6579c061',
   # Three lines of non-changing comments so that
   # the commit queue can handle CLs rolling swarming_client
   # and whatever else without interference from each other.
@@ -356,7 +356,7 @@ vars = {
   # Three lines of non-changing comments so that
   # the commit queue can handle CLs rolling BoringSSL
   # and whatever else without interference from each other.
-  'boringssl_revision': '1c0bbf8b032c86a256a92b1b5b6c2162498aef28',
+  'boringssl_revision': 'c8b3a5c48573b03f4dc0946e5d86583862949ccd',
   # Three lines of non-changing comments so that
   # the commit queue can handle CLs rolling Fuchsia sdk
   # and whatever else without interference from each other.
@@ -3280,7 +3280,7 @@ deps = {
     Var('chromium_git') + '/webpagereplay.git' + '@' + Var('webpagereplay_revision'),
 
   'src/third_party/webrtc':
-    'https://github.com/replayio/chromium-webrtc.git' + '@' + '83364c3f697600e90560367d5fb90292dab43e09',
+    'https://github.com/replayio/chromium-webrtc.git' + '@' + '3ef62ca4c027990b3e879c137233c9801601a8e9',
 
   # Wuffs' canonical repository is at github.com/google/wuffs, but we use
   # Skia's mirror of Wuffs, the same as in upstream Skia's DEPS file.

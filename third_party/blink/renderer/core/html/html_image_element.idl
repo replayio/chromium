@@ -35,8 +35,9 @@
     [CEReactions, Reflect, ReflectOnly=("anonymous","use-credentials"), ReflectEmpty="anonymous", ReflectInvalid="anonymous"] attribute DOMString? crossOrigin;
     [CEReactions, Reflect] attribute DOMString useMap;
     [CEReactions, Reflect] attribute boolean isMap;
-    [CEReactions] attribute unsigned long width;
-    [CEReactions] attribute unsigned long height;
+    // Replay: only in a pause, as they lay the document out (see ReplayPreviewable).
+    [CEReactions, ReplayPreviewable=Diverged] attribute unsigned long width;
+    [CEReactions, ReplayPreviewable=Diverged] attribute unsigned long height;
     readonly attribute unsigned long naturalWidth;
     readonly attribute unsigned long naturalHeight;
     readonly attribute boolean complete;
@@ -59,8 +60,9 @@
 
     // CSSOM View Module
     // https://drafts.csswg.org/cssom-view/#extensions-to-the-htmlimageelement-interface
-    [MeasureAs=HTMLImageElementX] readonly attribute long x;
-    [MeasureAs=HTMLImageElementY] readonly attribute long y;
+    // Replay: only in a pause, as they lay the document out (see ReplayPreviewable).
+    [MeasureAs=HTMLImageElementX, ReplayPreviewable=Diverged] readonly attribute long x;
+    [MeasureAs=HTMLImageElementY, ReplayPreviewable=Diverged] readonly attribute long y;
 
     [CallWith=ScriptState, RaisesException] Promise<undefined> decode();
 

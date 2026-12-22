@@ -3032,7 +3032,7 @@ TEST_P(AnimationAnimationTestCompositing,
                                          ScrollSnapshotTimeline::ScrollAxis::kY,
                                          TimelineInset(),
                                          /*tree_scope=*/nullptr);
-  const HeapHashSet<WeakMember<AnimationTimeline>>& timelines =
+  const auto& timelines =
       GetDocument().GetDocumentAnimations().GetTimelinesForTesting();
   EXPECT_TRUE(timelines.Contains(timeline));
   TimelineTrigger* trigger;

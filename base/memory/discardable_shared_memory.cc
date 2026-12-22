@@ -226,9 +226,8 @@ bool DiscardableSharedMemory::Unmap() {
 DiscardableSharedMemory::LockResult DiscardableSharedMemory::Lock(
     size_t offset,
     size_t length) {
-  recordreplay::Assert("[RUN-1877-3208] DiscardableSharedMemory::Lock Start %d %zu",
-                       recordreplay::PointerId(this),
-                       locked_page_count_);
+  recordreplay::Assert("DiscardableSharedMemory::Lock.Start %d %zu",
+                       recordreplay::PointerId(this), locked_page_count_);
 
   DCHECK_EQ(AlignToPageSize(offset), offset);
   DCHECK_EQ(AlignToPageSize(length), length);
@@ -238,7 +237,7 @@ DiscardableSharedMemory::LockResult DiscardableSharedMemory::Lock(
 
   DCHECK(shared_memory_mapping_.IsValid());
 
-  recordreplay::Assert("[RUN-1877-3208] DiscardableSharedMemory::Lock A %zu %d",
+  recordreplay::Assert("DiscardableSharedMemory::Lock.A %zu %d",
                        locked_page_count_, !last_known_usage_.is_null());
 
   // We need to successfully acquire the platform independent lock before
@@ -263,11 +262,12 @@ DiscardableSharedMemory::LockResult DiscardableSharedMemory::Lock(
       // Update |last_known_usage_| in case the above CAS failed because of
       // an incorrect timestamp.
       last_known_usage_ = result.GetTimestamp();
-      recordreplay::Assert("[RUN-1877-3208] DiscardableSharedMemory::Lock B %d", !last_known_usage_.is_null());
+      recordreplay::Assert("DiscardableSharedMemory::Lock.B %d",
+                           !last_known_usage_.is_null());
       return FAILED;
     }
 
-    recordreplay::Assert("[RUN-1877-3208] DiscardableSharedMemory::Lock C");
+    recordreplay::Assert("DiscardableSharedMemory::Lock.C");
   }
 
   // Zero for length means "everything onward".
@@ -292,7 +292,7 @@ DiscardableSharedMemory::LockResult DiscardableSharedMemory::Lock(
   DCHECK_EQ(locked_pages_.size(), locked_page_count_);
 #endif
 
-  recordreplay::Assert("[RUN-1877-2453] DiscardableSharedMemory::Lock D %zu", length);
+  recordreplay::Assert("DiscardableSharedMemory::Lock.D %zu", length);
 
   // Always behave as if memory was purged when trying to lock a 0 byte segment.
   if (!length) {
@@ -300,7 +300,7 @@ DiscardableSharedMemory::LockResult DiscardableSharedMemory::Lock(
     return PURGED;
   }
 
-  recordreplay::Assert("[RUN-1877-2453] DiscardableSharedMemory::Lock Done");
+  recordreplay::Assert("DiscardableSharedMemory::Lock.Done");
 
 #if BUILDFLAG(IS_ANDROID)
   // Ensure that the platform won't discard the required pages.
@@ -332,12 +332,12 @@ void DiscardableSharedMemory::Unlock(size_t offset, size_t length) {
   DCHECK_EQ(AlignToPageSize(offset), offset);
   DCHECK_EQ(AlignToPageSize(length), length);
 
-  recordreplay::Assert("[RUN-1877-2481] DiscardableSharedMemory::Unlock A");
+  recordreplay::Assert("DiscardableSharedMemory::Unlock.A");
 
   // Calls to this function must be synchronized properly.
   DFAKE_SCOPED_LOCK(thread_collision_warner_);
 
-  recordreplay::Assert("[RUN-1877-2481] DiscardableSharedMemory::Unlock B");
+  recordreplay::Assert("DiscardableSharedMemory::Unlock.B");
 
   // Passing zero for |length| means "everything onward". Note that |length| may
   // still be zero after this calculation, e.g. if the mapped size is zero.
@@ -369,7 +369,7 @@ void DiscardableSharedMemory::Unlock(size_t offset, size_t length) {
   DCHECK_EQ(locked_pages_.size(), locked_page_count_);
 #endif
 
-  recordreplay::Assert("[RUN-1877-3208] DiscardableSharedMemory::Unlock C %zu",
+  recordreplay::Assert("DiscardableSharedMemory::Unlock.C %zu",
                        locked_page_count_);
 
   // Early out and avoid releasing the platform independent lock if some pages
@@ -429,7 +429,7 @@ bool DiscardableSharedMemory::Purge(Time current_time) {
       &SharedStateFromSharedMemory(shared_memory_mapping_)->value.i,
       old_state.value.i, new_state.value.i));
 
-  recordreplay::Assert("[RUN-1877-3208] DiscardableSharedMemory::Purge A %d",
+  recordreplay::Assert("DiscardableSharedMemory::Purge.A %d",
                        result.value.u != old_state.value.u);
 
   // Update |last_known_usage_| to |current_time| if the memory is locked. This
@@ -441,7 +441,7 @@ bool DiscardableSharedMemory::Purge(Time current_time) {
     last_known_usage_ = result.GetLockState() == SharedState::LOCKED
                             ? current_time
                             : result.GetTimestamp();
-    recordreplay::Assert("[RUN-1877-3208] DiscardableSharedMemory::Purge B %d %d",
+    recordreplay::Assert("DiscardableSharedMemory::Purge.B %d %d",
                          result.GetLockState(), last_known_usage_.is_null());
     return false;
   }
@@ -500,7 +500,8 @@ bool DiscardableSharedMemory::Purge(Time current_time) {
 
 
   last_known_usage_ = Time();
-  recordreplay::Assert("[RUN-1877-3208] DiscardableSharedMemory::Purge C %d", last_known_usage_.is_null());
+  recordreplay::Assert("DiscardableSharedMemory::Purge.C %d",
+                       last_known_usage_.is_null());
   return true;
 }
 

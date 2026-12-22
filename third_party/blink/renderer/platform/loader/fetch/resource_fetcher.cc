@@ -860,11 +860,26 @@ Resource* ResourceFetcher::CachedResource(const KURL& resource_url) const {
     return nullptr;
   }
   KURL url = MemoryCache::RemoveFragmentIdentifierIfNeeded(resource_url);
+  RecordReplayDropReleasedResources();
   const auto it = cached_resources_map_.find(url);
   if (it == cached_resources_map_.end()) {
     return nullptr;
   }
   return it->value.Get();
+}
+
+void ResourceFetcher::RecordReplayTrackCachedResource(const String& url,
+                                                      Resource* resource) {
+  if (!recordreplay::IsRecordingOrReplaying()) {
+    return;
+  }
+  RecordReplayDropReleasedResources();
+  auto it = cached_resources_map_.find(url);
+  Resource* old_resource =
+      it == cached_resources_map_.end() ? nullptr : it->value.Get();
+  if (old_resource != resource) {
+    record_replay_cached_resources_.Track(resource, old_resource);
+  }
 }
 
 bool ResourceFetcher::ResourceHasBeenEmulatedLoadStartedForInspector(
@@ -1410,7 +1425,7 @@ Resource* ResourceFetcher::RequestResource(FetchParameters& params,
   resource_request.SetFromOriginDirtyStyleSheet(
       params.IsFromOriginDirtyStyleSheet());
 
-  recordreplay::Assert("[RUN-658-1381] ResourceFetcher::RequestResource %s",
+  recordreplay::Assert("ResourceFetcher::RequestResource %s",
                        params.Url().ElidedString().Utf8().c_str());
 
   // TODO(crbug.com/563000235): Centralize `SetSkipServiceWorker()` call here
@@ -1511,6 +1526,7 @@ Resource* ResourceFetcher::RequestResource(FetchParameters& params,
     }
   }
 
+  RecordReplayDropReleasedResources();
   bool in_cached_resources_map = cached_resources_map_.Contains(
       MemoryCache::RemoveFragmentIdentifierIfNeeded(params.Url()));
 
@@ -1541,13 +1557,15 @@ Resource* ResourceFetcher::RequestResource(FetchParameters& params,
       // Whether there is a resource can vary when replaying due to different memory
       // cache behavior. For now we deal with this by ignoring the resource if it
       // is present when replaying but wasn't when recording.
-      bool recorded_has_resource =
-        recordreplay::RecordReplayValue("ResourceFetcher::RequestResource has_cached_resource", !!resource);
+      bool recorded_has_resource = recordreplay::RecordReplayValue(
+          "ResourceFetcher::RequestResource.has_cached_resource", !!resource);
 
       if (!recorded_has_resource)
         resource = nullptr;
 
-      recordreplay::Assert("[RUN-1333] ResourceFetcher::RequestResource has_cached_resource %d", !!resource);
+      recordreplay::Assert(
+          "ResourceFetcher::RequestResource.has_cached_resource %d",
+          !!resource);
       if (resource) {
         policy = DetermineRevalidationPolicy(resource_type, params, *resource,
                                              is_static_data);
@@ -1627,6 +1645,7 @@ Resource* ResourceFetcher::RequestResource(FetchParameters& params,
   if (!is_stale_revalidation) {
     String resource_url =
         MemoryCache::RemoveFragmentIdentifierIfNeeded(params.Url());
+    RecordReplayTrackCachedResource(resource_url, resource);
     cached_resources_map_.Set(resource_url, resource);
     MaybeSaveResourceToStrongReference(resource);
     if (PriorityObserverMapCreated()) {
@@ -1875,7 +1894,7 @@ Resource* ResourceFetcher::CreateResourceForLoading(
                             << params.GetResourceRequest().Url().ElidedString();
 
   // https://linear.app/replay/issue/RUN-820
-  recordreplay::Assert("[RUN-820] ResourceFetcher::CreateResourceForLoading #1");
+  recordreplay::Assert("ResourceFetcher::CreateResourceForLoading.1");
 
   Resource* resource = factory.Create(
       params.GetResourceRequest(), params.Options(), params.DecoderOptions());
@@ -2273,6 +2292,7 @@ ResourceFetcher::DetermineRevalidationPolicyInternal(
   // XHRs fall into this category and may have user-set Cache-Control: headers
   // or other factors that require separate requests.
   if (type != ResourceType::kRaw) {
+    RecordReplayDropReleasedResources();
     if (!properties_->IsLoadComplete() &&
         cached_resources_map_.Contains(
             MemoryCache::RemoveFragmentIdentifierIfNeeded(
@@ -3596,6 +3616,7 @@ void ResourceFetcher::Trace(Visitor* visitor) const {
   visitor->Trace(loaders_);
   visitor->Trace(non_blocking_loaders_);
   visitor->Trace(cached_resources_map_);
+  visitor->Trace(record_replay_cached_resources_);
   visitor->Trace(emulated_load_started_for_inspector_resources_map_);
   visitor->Trace(not_loaded_image_resources_);
   visitor->Trace(speculative_decode_candidate_images_);
@@ -3788,7 +3809,7 @@ ResourceFetcher::ResourcePrepareHelper::ResourcePrepareHelper(
 std::optional<ResourceRequestBlockedReason>
 ResourceFetcher::ResourcePrepareHelper::PrepareRequestForCacheAccess(
     WebScopedVirtualTimePauser& pauser) {
-  recordreplay::Assert("[RUN-749] ResourceFetcher::PrepareRequest Start");
+  recordreplay::Assert("ResourceFetcher::PrepareRequest.Start");
 
 #if DCHECK_IS_ON()
   DCHECK(!determined_initial_blocked_reason_);

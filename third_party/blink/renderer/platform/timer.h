@@ -114,6 +114,9 @@ class PLATFORM_EXPORT TimerBase {
 
   void RunInternal();
 
+  // [RecordReplay] Runs the GC releases due (see RecordReplayGCRelease).
+  static void RecordReplayPollGCReleases();
+
  private:
   base::TimeTicks TimerCurrentTimeTicks() const;
 
@@ -198,6 +201,19 @@ class HeapTaskRunnerTimer final : public TimerBase {
   // enforced by ASAN poisoning).
   static void RunInternalTrampoline(HeapTaskRunnerTimer* timer,
                                     TimerFiredClass* object) {
+    // [RecordReplay] While recording, the GC clears |object| at points which
+    // don't replay. A class whose collection replays (see
+    // RecordReplayGCWatcher) declares RecordReplayCollected(). Running the GC
+    // releases due first makes it true on the replay wherever the recording
+    // found |object| cleared, so the timer skips on both sides or on neither.
+    if constexpr (requires(TimerFiredClass* o) {
+                    o->RecordReplayCollected();
+                  }) {
+      RecordReplayPollGCReleases();
+      if (object && object->RecordReplayCollected()) {
+        return;
+      }
+    }
     // |object| is null when the garbage collector deemed the timer as
     // unreachable.
     if (object)
