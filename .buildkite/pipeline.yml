@@ -315,6 +315,7 @@ steps:
 
   - label: "📝 Chromium Recording Tests, upstream (linux-x86_64)"
     key: "chromium-recording-upstream-linux-x86_64"
+    if: *linux-builds
     depends_on:
       - "build-chromium-linux-x86_64"
     timeout_in_minutes: 60
