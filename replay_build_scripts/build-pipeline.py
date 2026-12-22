@@ -29,7 +29,7 @@ MAC_BRANCHES = ("main",)
 
 
 def builds_mac():
-    """True if this build starts a macOS build of chromium-build too."""
+    """True if this build starts a chromium-build-mac build too."""
     return (
         os.environ.get("BUILDKITE_BRANCH") in MAC_BRANCHES
         or os.environ.get("BUILD_MAC") == "1"
@@ -77,11 +77,15 @@ def driver_step(pin, driver_revision):
 
 
 def mac_steps(pin, env):
-    """A chromium-build build of macOS, which nothing here waits for.
+    """A chromium-build-mac build, which nothing here waits for.
 
     It needs the Mac, which can take hours to come up, and the Linux build and
     whatever waits for this build need none of it. REPLAY_MAC_BUILD=1 selects
     the macOS steps of .buildkite/pipeline.yml instead of the Linux ones.
+
+    It has a pipeline of its own because Buildkite cancels a pipeline's older
+    builds of a branch when a new one starts: in chromium-build, the Linux and
+    macOS builds of a commit would cancel each other.
 
     When the macOS drivers of the pin are missing, REPLAY_MAC_DRIVERS=build has
     that build build them first, with build-driver-linker.
@@ -94,8 +98,7 @@ def mac_steps(pin, env):
         env.update(REPLAY_MAC_DRIVERS="build", REPLAY_BACKEND_BRANCH=pin.branch)
     return [
         {
-            "trigger": "chromium-build",
-            "label": "chromium-build (macOS)",
+            "trigger": "chromium-build-mac",
             "async": True,
             "soft_fail": True,
             "build": chromium_build(env),

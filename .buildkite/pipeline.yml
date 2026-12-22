@@ -1,8 +1,8 @@
 # Chromium Replay runtime on a rebase branch: Linux x86_64 build and the
 # record -> replay suite.
 #
-# Uploaded by the `chromium-build` pipeline's settings step, which reads this
-# file from the build's commit. Builds are created on that pipeline
+# Uploaded by the settings step that the `chromium-build` and `chromium-build-mac`
+# pipelines share, which reads this file from the build's commit. Builds are created
 # through the API (branch, commit, env); nothing here is triggered by a push.
 #
 # The build step runs on a host of the elastic build pool, which builds every
@@ -130,8 +130,8 @@ steps:
       export ENGFLOW_CERT_FILE="$$WS/engflow.crt" ENGFLOW_KEY_FILE="$$WS/engflow.key"
       .ci-boot/replay_build_scripts/ci/job.sh
 
-  # macOS: a build of its own, with REPLAY_MAC_BUILD=1, which
-  # replay_build_scripts/build-pipeline.py starts on main or with BUILD_MAC=1
+  # macOS: a build of the chromium-build-mac pipeline with REPLAY_MAC_BUILD=1,
+  # which replay_build_scripts/build-pipeline.py starts on main or with BUILD_MAC=1
   # and nothing waits for: it needs the Mac, which can take hours to come up and
   # is billed by the day while it runs (replayio/backend pulumi/build-machines).
   #
