@@ -219,9 +219,12 @@ steps:
   # step there targets agents that no longer exist (queue=runtime,
   # runtimeType=test), where its job would wait for good. testing-runtime-e2e
   # (replayio/backend .buildkite/runtime-e2e-tests.yml) runs them on queue=macos.
+  #
+  # Not on main: the tests visit live websites, which change and block bots
+  # without a change here. A branch runs them with BUILD_MAC=1.
   - label: "📝 E2E Tests (macOS-arm64)"
     trigger: "testing-runtime-e2e"
-    if: *mac-builds
+    if: build.env("REPLAY_MAC_BUILD") == "1" && build.branch != "main"
     depends_on:
       - "build-chromium-macos-arm64"
       - "build-chromium-macos-x86_64"
