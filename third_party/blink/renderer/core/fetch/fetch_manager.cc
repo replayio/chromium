@@ -477,8 +477,7 @@ class FetchManager::Loader final
   // Hashes the loader in `FetchManager::loaders_` while recording or replaying
   // (see BaseMemberHashTraits). Its heap address differs on replay, and the
   // order of that set is the order in which teardown disposes of the loaders.
-  // What a disposal posts, and to which task queue, depends on how far its
-  // request got.
+  // What a disposal posts depends on how far its request got.
   int RecordReplayId() const { return record_replay_id_; }
 
   void Dispose() override;
@@ -650,8 +649,9 @@ class FetchManager::Loader final
   Member<IntegrityVerifier> integrity_verifier_;
   Vector<KURL> url_list_;
   Member<ScriptCachedMetadataHandler> cached_metadata_handler_;
+  const int record_replay_id_ =
+      recordreplay::NewIdAnyThread("FetchManager::Loader");
   base::TimeTicks request_started_time_;
-  const int record_replay_id_;
 };
 
 FetchManager::Loader::Loader(ExecutionContext* execution_context,
@@ -670,8 +670,7 @@ FetchManager::Loader::Loader(ExecutionContext* execution_context,
       finished_(false),
       response_http_status_code_(0),
       integrity_verifier_(nullptr),
-      request_started_time_(base::TimeTicks::Now()),
-      record_replay_id_(recordreplay::NewIdAnyThread("FetchManager::Loader")) {
+      request_started_time_(base::TimeTicks::Now()) {
   DCHECK(World());
   url_list_.push_back(fetch_request_data->Url());
 }
