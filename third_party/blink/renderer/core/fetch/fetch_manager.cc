@@ -474,12 +474,12 @@ class FetchManager::Loader final
   ~Loader() override;
   void Trace(Visitor*) const override;
 
-  // Hashes `FetchManager::loaders_` by an id given in creation order when
-  // recording or replaying (see BaseMemberHashTraits). The manager disposes of
-  // each loader as it walks the set when its context goes away, and heap
-  // addresses, which order it otherwise, differ between the machine that
-  // records and the one that replays.
-  int RecordReplayId() const { return recordreplay::PointerId(this); }
+  // Hashes the loader in `FetchManager::loaders_` while recording or replaying
+  // (see BaseMemberHashTraits). Its heap address differs on replay, and the
+  // order of that set is the order in which teardown disposes of the loaders.
+  // What a disposal posts, and to which task queue, depends on how far its
+  // request got.
+  int RecordReplayId() const { return record_replay_id_; }
 
   void Dispose() override;
 
@@ -651,6 +651,7 @@ class FetchManager::Loader final
   Vector<KURL> url_list_;
   Member<ScriptCachedMetadataHandler> cached_metadata_handler_;
   base::TimeTicks request_started_time_;
+  const int record_replay_id_;
 };
 
 FetchManager::Loader::Loader(ExecutionContext* execution_context,
@@ -669,15 +670,14 @@ FetchManager::Loader::Loader(ExecutionContext* execution_context,
       finished_(false),
       response_http_status_code_(0),
       integrity_verifier_(nullptr),
-      request_started_time_(base::TimeTicks::Now()) {
+      request_started_time_(base::TimeTicks::Now()),
+      record_replay_id_(recordreplay::NewIdAnyThread("FetchManager::Loader")) {
   DCHECK(World());
   url_list_.push_back(fetch_request_data->Url());
-  recordreplay::RegisterPointer("FetchManager::Loader", this);
 }
 
 FetchManager::Loader::~Loader() {
   DCHECK(!threadable_loader_);
-  recordreplay::UnregisterPointer(this);
 }
 
 void FetchManager::Loader::Trace(Visitor* visitor) const {
@@ -1533,17 +1533,7 @@ class FetchLaterManager::DeferredLoader final
     base::UmaHistogramBoolean("FetchLater.Renderer.Total", true);
     // `timer_` is started in `CreateLoader()` so that it won't end before a
     // request is created.
-    recordreplay::RegisterPointer("FetchLaterManager::DeferredLoader", this);
   }
-
-  ~DeferredLoader() { recordreplay::UnregisterPointer(this); }
-
-  // Hashes `FetchLaterManager::deferred_loaders_` by an id given in creation
-  // order when recording or replaying (see BaseMemberHashTraits). The manager
-  // sends each loader's request as it walks the set, and heap addresses, which
-  // order it otherwise, differ between the machine that records and the one
-  // that replays.
-  int RecordReplayId() const { return recordreplay::PointerId(this); }
 
   FetchLaterResult* fetch_later_result() { return fetch_later_result_.Get(); }
 
