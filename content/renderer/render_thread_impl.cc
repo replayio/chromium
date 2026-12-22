@@ -1670,6 +1670,15 @@ void RenderThreadImpl::SharedMediaContextProvider(
     base::OnceCallback<void(scoped_refptr<viz::RasterContextProvider>)>
         callback) {
   DCHECK(IsMainThread());
+
+  // [RecordReplay] A context reads its progress from memory the GPU process
+  // writes, and a replay has no GPU process to write it. Only frames on the GPU
+  // need this context, and a recorded renderer has none.
+  if (recordreplay::IsRecordingOrReplaying("no-gpu")) {
+    std::move(callback).Run(nullptr);
+    return;
+  }
+
   // Try to reuse existing shared worker context provider.
   if (shared_media_context_provider_) {
     // Note: If context is lost, delete reference after releasing the lock.
