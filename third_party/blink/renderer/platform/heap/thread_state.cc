@@ -41,7 +41,9 @@ class BlinkRootsHandler final : public v8::EmbedderRootsHandler {
 
   // ResetRoot() clears references to V8 wrapper objects in all worlds. It is
   // invoked for references where IsRoot() returned false during young
-  // generation garbage collections.
+  // generation garbage collections. DOMDataStore's references keep a dropped
+  // wrapper's creation context instead (see DOMDataStore::kDroppable), so it
+  // only clears references to wrappers that have none.
   void ResetRoot(const v8::TracedReference<v8::Value>& handle) final {
     const v8::TracedReference<v8::Object>& traced = handle.As<v8::Object>();
     const bool success = DOMDataStore::ClearWrapperInAnyWorldIfEqualTo(

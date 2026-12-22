@@ -143,6 +143,13 @@ bool ScriptCustomElementDefinition::RunConstructor(Element& element) {
   // 8.1.new: set custom element state to kPreCustomized.
   element.SetCustomElementState(CustomElementState::kPreCustomized);
 
+  // Without a wrapper, the constructor creates one in this definition's realm
+  // instead of the element's (see ScriptWrappable::GetRealmForNewWrapper), so
+  // the realm would depend on whether a minor GC dropped an earlier wrapper.
+  if (element.GetRealmForNewWrapper(script_state_) != script_state_) {
+    element.ToV8(script_state_);
+  }
+
   Element* result = CallConstructor();
 
   // To report exception thrown from callConstructor()

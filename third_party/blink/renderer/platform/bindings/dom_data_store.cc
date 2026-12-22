@@ -20,6 +20,29 @@ void DOMDataStore::Dispose() {
   }
 }
 
+// static
+ScriptState* DOMDataStore::GetWrapperRealm(ScriptState* script_state,
+                                           const ScriptWrappable* object) {
+  DOMDataStore& store = script_state->World().DomDataStore();
+  const WrapperRefType* ref = nullptr;
+  if (store.can_use_inline_storage_) {
+    ref = &GetUncheckedInlineStorage(object);
+  } else if (auto it = store.wrapper_map_.find(object);
+             it != store.wrapper_map_.end()) {
+    ref = &it->value;
+  }
+  if (!ref || ref->IsEmpty()) {
+    return nullptr;
+  }
+  v8::Isolate* isolate = script_state->GetIsolate();
+  v8::Local<v8::Context> context =
+      ref->IsDropped() ? ref->GetDroppedObjectCreationContext(isolate)
+                       : ref->Get(isolate)->GetCreationContextChecked(isolate);
+  // A worker's or a shadow realm's context outlives its ScriptState while
+  // they are torn down, when no script runs in it anymore.
+  return ScriptState::MaybeFrom(isolate, context);
+}
+
 void DOMDataStore::Trace(Visitor* visitor) const {
   visitor->Trace(wrapper_map_);
 }

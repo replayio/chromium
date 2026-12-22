@@ -109,6 +109,12 @@ class DOMDataStore final : public GarbageCollected<DOMDataStore> {
       v8::Isolate* isolate,
       const ScriptWrappable* object);
 
+  // Returns the realm of the wrapper for `object` in the world of
+  // `script_state`, or of the wrapper that a minor GC dropped there, or null
+  // if `object` never had a wrapper in that world.
+  static ScriptState* GetWrapperRealm(ScriptState* script_state,
+                                      const ScriptWrappable* object);
+
   // Associates the given `object` with the given `wrapper` if the object is not
   // yet associated with any wrapper.  Returns true if the given wrapper is
   // associated with the object, or false if the object is already associated
@@ -230,6 +236,28 @@ class DOMDataStore final : public GarbageCollected<DOMDataStore> {
 
   using WrapperRefType = decltype(ScriptWrappable::wrapper_);
 
+  // A dropped wrapper keeps its realm (see HasWrapper()), so that its
+  // replacement is created there. The realm then stays alive as long as the
+  // object does, as it would with the wrapper, so an object that outlives a
+  // removed frame or another world it was once wrapped in keeps that realm
+  // alive.
+  static constexpr WrapperRefType::IsDroppable kDroppable{
+      .keep_creation_context = true};
+
+  // A minor GC that drops a wrapper leaves its reference holding the wrapper's
+  // creation context (see v8::TracedReferenceBase::IsDropped()), which is not
+  // a wrapper.
+  static bool HasWrapper(const WrapperRefType& ref) {
+    return !ref.IsEmpty() && !ref.IsDropped();
+  }
+  static v8::MaybeLocal<v8::Object> GetWrapper(v8::Isolate* isolate,
+                                               const WrapperRefType& ref) {
+    if (!HasWrapper(ref)) {
+      return {};
+    }
+    return ref.Get(isolate);
+  }
+
   // Convenience methods for accessing the inlined storage.
   static inline WrapperRefType& GetUncheckedInlineStorage(
       ScriptWrappable* wrappable) {
@@ -277,7 +305,7 @@ bool DOMDataStore::SetReturnValueFromInlineStorage(
     v8::ReturnValue<v8::Value> return_value,
     const ScriptWrappable* value) {
   const auto& ref = GetInlineStorage(return_value.GetIsolate(), value);
-  if (!ref.IsEmpty()) {
+  if (HasWrapper(ref)) {
     return_value.SetNonEmpty(ref);
     return true;
   }
@@ -308,7 +336,8 @@ bool DOMDataStore::SetReturnValueFrom(v8::ReturnValue<v8::Value> return_value,
   if (can_use_inline_storage_) {
     return SetReturnValueFromInlineStorage(return_value, value);
   }
-  if (const auto it = wrapper_map_.find(value); it != wrapper_map_.end()) {
+  if (const auto it = wrapper_map_.find(value);
+      it != wrapper_map_.end() && HasWrapper(it->value)) {
     return_value.SetNonEmpty(it->value);
     return true;
   }
@@ -320,7 +349,7 @@ v8::MaybeLocal<v8::Object> DOMDataStore::GetWrapper(
     v8::Isolate* isolate,
     const ScriptWrappable* object) {
   if (CanUseInlineStorageForWrapper()) {
-    return GetInlineStorage(isolate, object).Get(isolate);
+    return GetWrapper(isolate, GetInlineStorage(isolate, object));
   }
   return Current(isolate).Get(isolate, object);
 }
@@ -342,10 +371,10 @@ v8::MaybeLocal<v8::Object> DOMDataStore::Get(v8::Isolate* isolate,
     // The following will crash if no context is entered. This is by design. The
     // validation can be skipped with `entered_context`.
     DCHECK(!entered_context || Current(isolate).can_use_inline_storage_);
-    return GetUncheckedInlineStorage(object).Get(isolate);
+    return GetWrapper(isolate, GetUncheckedInlineStorage(object));
   }
   if (const auto it = wrapper_map_.find(object); it != wrapper_map_.end()) {
-    return it->value.Get(isolate);
+    return GetWrapper(isolate, it->value);
   }
   return {};
 }
@@ -372,13 +401,12 @@ bool DOMDataStore::SetWrapperInInlineStorage(
   DCHECK(!wrapper.IsEmpty());
   auto& ref = entered_context ? GetInlineStorage(isolate, object)
                               : GetUncheckedInlineStorage(object);
-  if (!ref.IsEmpty()) [[unlikely]] {
+  if (HasWrapper(ref)) [[unlikely]] {
     wrapper = ref.Get(isolate);
     return false;
   }
   if (wrapper_type_info->SupportsDroppingWrapper()) {
-    ref.Reset(isolate, wrapper,
-              TraceWrapperV8Reference<v8::Object>::IsDroppable{});
+    ref.Reset(isolate, wrapper, kDroppable);
   } else {
     ref.Reset(isolate, wrapper);
   }
@@ -397,27 +425,28 @@ bool DOMDataStore::Set(v8::Isolate* isolate,
     return SetWrapperInInlineStorage<entered_context>(
         isolate, object, wrapper_type_info, wrapper);
   }
-  auto result = wrapper_map_.insert(
-      object, wrapper_type_info->SupportsDroppingWrapper()
-                  ? TraceWrapperV8Reference<v8::Object>(
-                        isolate, wrapper,
-                        TraceWrapperV8Reference<v8::Object>::IsDroppable{})
-                  : TraceWrapperV8Reference<v8::Object>(isolate, wrapper));
   // TODO(mlippautz): Check whether there's still recursive cases of
   // Wrap()/AssociateWithWrapper() that can run into the case of an existing
-  // entry.
-  if (!result.is_new_entry) [[unlikely]] {
-    CHECK(!result.stored_value->value.IsEmpty());
-    wrapper = result.stored_value->value.Get(isolate);
+  // entry. A dropped wrapper leaves its entry too (see HasWrapper()).
+  auto& ref = wrapper_map_.insert(object, TraceWrapperV8Reference<v8::Object>())
+                  .stored_value->value;
+  if (HasWrapper(ref)) [[unlikely]] {
+    wrapper = ref.Get(isolate);
+    return false;
   }
-  return result.is_new_entry;
+  if (wrapper_type_info->SupportsDroppingWrapper()) {
+    ref.Reset(isolate, wrapper, kDroppable);
+  } else {
+    ref.Reset(isolate, wrapper);
+  }
+  return true;
 }
 
 //  static
 bool DOMDataStore::ContainsWrapper(v8::Isolate* isolate,
                                    const ScriptWrappable* object) {
   if (CanUseInlineStorageForWrapper()) {
-    return !GetInlineStorage(isolate, object).IsEmpty();
+    return HasWrapper(GetInlineStorage(isolate, object));
   }
   return Current(isolate).Contains(object);
 }
@@ -425,9 +454,10 @@ bool DOMDataStore::ContainsWrapper(v8::Isolate* isolate,
 // Same as `ContainsWrapper()` but for a single world.
 bool DOMDataStore::Contains(const ScriptWrappable* object) const {
   if (can_use_inline_storage_) {
-    return !GetUncheckedInlineStorage(object).IsEmpty();
+    return HasWrapper(GetUncheckedInlineStorage(object));
   }
-  return wrapper_map_.Contains(object);
+  const auto it = wrapper_map_.find(object);
+  return it != wrapper_map_.end() && HasWrapper(it->value);
 }
 
 // static
