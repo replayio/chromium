@@ -4,6 +4,8 @@
 
 #include "third_party/blink/renderer/core/frame/event_handler_registry.h"
 
+#include <optional>
+
 #include "third_party/blink/renderer/bindings/core/v8/v8_add_event_listener_options.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_event_listener_options.h"
 #include "third_party/blink/renderer/core/events/event_util.h"
@@ -101,8 +103,9 @@ const EventTargetSet* EventHandlerRegistry::EventHandlerTargets(
 
 bool EventHandlerRegistry::HasEventHandlers(
     EventHandlerClass handler_class) const {
+  const bool has_handlers = !targets_[handler_class].empty();
   CheckConsistency(handler_class);
-  return targets_[handler_class].size();
+  return has_handlers;
 }
 
 void EventHandlerRegistry::UpdateEventHandlerTargets(
@@ -113,24 +116,12 @@ void EventHandlerRegistry::UpdateEventHandlerTargets(
   switch (op) {
     case kAdd:
       targets->insert(target);
-      if (recordreplay::IsRecordingOrReplaying("leak-references",
-                                               "EventHandlerRegistry")) {
-        replay_strong_targets_.insert(target);
-      }
       return;
     case kRemove:
       targets->erase(target);
-      if (recordreplay::IsRecordingOrReplaying("leak-references",
-                                               "EventHandlerRegistry")) {
-        replay_strong_targets_.erase(target);
-      }
       return;
     case kRemoveAll:
       targets->RemoveAll(target);
-      if (recordreplay::IsRecordingOrReplaying("leak-references",
-                                               "EventHandlerRegistry")) {
-        replay_strong_targets_.RemoveAll(target);
-      }
       return;
   }
   NOTREACHED();
@@ -140,15 +131,27 @@ bool EventHandlerRegistry::UpdateEventHandlerInternal(
     ChangeOperation op,
     EventHandlerClass handler_class,
     EventTarget* target) {
-  unsigned old_num_handlers = targets_[handler_class].size();
-  UpdateEventHandlerTargets(op, handler_class, target);
-  unsigned new_num_handlers = targets_[handler_class].size();
+  unsigned old_num_handlers;
+  unsigned new_num_handlers;
+  {
+    // While recording or replaying, a GC between the counts removes the
+    // targets it collects only when recording. Dropping the released ones and
+    // tracking an added one can both allocate on Blink's heap, whose GCs this
+    // forbids. Nothing here may allocate on V8's heap, which can still GC.
+    std::optional<ThreadState::GCForbiddenScope> gc_forbidden;
+    if (recordreplay::IsRecordingOrReplaying()) {
+      gc_forbidden.emplace(ThreadState::Current());
+    }
+    old_num_handlers = targets_[handler_class].size();
+    UpdateEventHandlerTargets(op, handler_class, target);
+    new_num_handlers = targets_[handler_class].RecordReplayUnpolled().size();
+  }
 
   bool handlers_changed = old_num_handlers != new_num_handlers;
 
   recordreplay::AssertMaybeEventsDisallowed(
-        "[RUN-2300] EventHandlerRegistry::UpdateEventHandlerInternal %d %d %d",
-        target->RecordReplayId(), (int)op, handlers_changed);
+      "EventHandlerRegistry::UpdateEventHandlerInternal %d %d %d",
+      target->RecordReplayId(), (int)op, handlers_changed);
   if (op != kRemoveAll && handlers_changed)
     NotifyHandlersChanged(target, handler_class, new_num_handlers > 0);
 
@@ -263,9 +266,8 @@ void EventHandlerRegistry::NotifyHandlersChanged(
   if (recordreplay::AreEventsDisallowed("EventHandlerRegistry::NotifyHandlersChanged"))
     return;
 
-  recordreplay::Assert(
-      "[RUN-2300] EventHandlerRegistry::UpdateEventHandlerInternal %d",
-      target->RecordReplayId(), (int)handler_class);
+  recordreplay::Assert("EventHandlerRegistry::NotifyHandlersChanged %d",
+                       target->RecordReplayId(), (int)handler_class);
 
   switch (handler_class) {
     case kScrollEvent:
@@ -350,7 +352,9 @@ void EventHandlerRegistry::Trace(Visitor* visitor) const {
   visitor->Trace(frame_);
   visitor->template RegisterWeakCallbackMethod<
       EventHandlerRegistry, &EventHandlerRegistry::ProcessCustomWeakness>(this);
-  visitor->Trace(replay_strong_targets_);
+  for (const EventTargetSet& targets : targets_) {
+    visitor->Trace(targets);
+  }
 }
 
 void EventHandlerRegistry::ProcessCustomWeakness(const LivenessBroker& info) {
@@ -380,6 +384,7 @@ void EventHandlerRegistry::DocumentDetached(Document& document) {
        handler_class_index < kEventHandlerClassCount; ++handler_class_index) {
     EventHandlerClass handler_class =
         static_cast<EventHandlerClass>(handler_class_index);
+    targets_[handler_class].RecordReplayDropReleased();
     HeapVector<Member<EventTarget>> targets_to_remove;
     {
       // TODO(keishi): If a GC happens while iterating a EventTargetSet, the

@@ -33,6 +33,7 @@
 #include "third_party/blink/renderer/core/core_export.h"
 #include "third_party/blink/renderer/core/url/dom_origin_utils.h"
 #include "third_party/blink/renderer/core/url/url_utils.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_weak_set.h"
 #include "third_party/blink/renderer/platform/bindings/script_wrappable.h"
 #include "third_party/blink/renderer/platform/heap/member.h"
 #include "third_party/blink/renderer/platform/weborigin/kurl.h"
@@ -98,10 +99,14 @@ class CORE_EXPORT URL final : public ScriptWrappable,
 
   void Update();
   void UpdateSearchParams(const String&);
+  void RecordReplayDropReleasedSearchParams();
 
   KURL url_;
-  Member<URLSearchParams> replay_strong_search_params_;
   WeakMember<URLSearchParams> search_params_;
+  // Replay: the GC collects `search_params_` at different points on each
+  // side, and searchParams() then makes new ones, so they leave at the first
+  // read after the GC poll that follows the recording's GC collecting them.
+  RecordReplayWeakValues<URLSearchParams> record_replay_search_params_;
 };
 
 }  // namespace blink

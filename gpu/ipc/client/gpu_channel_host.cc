@@ -280,6 +280,16 @@ void GpuChannelHost::SignalSyncToken(std::vector<SyncToken> sync_tokens,
 }
 
 void GpuChannelHost::DelayedEnsureFlush(uint32_t deferred_message_id) {
+  // [RecordReplay] A caller whose events are passed through takes the lock in
+  // no recorded order, so a replay would see the pending flush set or cleared
+  // at other points than its recording did, and post the flush task where the
+  // recording didn't. Such a caller leaves the pending flush alone: its message
+  // goes out with the next flush, and waits until something flushes.
+  if (recordreplay::IsRecordingOrReplaying() &&
+      (recordreplay::AreEventsPassedThrough() ||
+       recordreplay::AreEventsDisallowed())) {
+    return;
+  }
   AutoLock lock(deferred_message_lock_);
   if (delayed_flush_deferred_message_id_) {
     delayed_flush_deferred_message_id_ = deferred_message_id;
@@ -371,7 +381,7 @@ void GpuChannelHost::VerifyFlush(uint32_t deferred_message_id) {
   // messages is read from memory it shares with this one, and it gets there in
   // its own time: the answer is recorded.
   ipc_needed = !!recordreplay::RecordReplayValueIfAllowed(
-      "GpuChannelHost::VerifyFlush ipc_needed", ipc_needed);
+      "GpuChannelHost::VerifyFlush.ipc_needed", ipc_needed);
 
   // Flush is needed.
   if (ipc_needed) {

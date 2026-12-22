@@ -598,7 +598,7 @@ DescendantInvalidationSet& SiblingInvalidationSet::EnsureSiblingDescendants() {
 
 DescendantInvalidationSet& SiblingInvalidationSet::EnsureDescendants() {
   // https://linear.app/replay/issue/RUN-968
-  recordreplay::Assert("[RUN-968] SiblingInvalidationSet::EnsureDescendants %d",
+  recordreplay::Assert("SiblingInvalidationSet::EnsureDescendants %d",
                        !!descendant_invalidation_set_);
 
   if (!descendant_invalidation_set_) {

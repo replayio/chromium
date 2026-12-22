@@ -245,10 +245,8 @@ void HistoryItem::ClearDocumentState() {
 
 void HistoryItem::SetStateObject(scoped_refptr<SerializedScriptValue> object) {
   if (object) {
-    REPLAY_ASSERT(
-      "[TT-492-1184] HistoryItem::SetStateObject %s",
-      object->ToWireString().Utf8().c_str()
-    );
+    REPLAY_ASSERT("HistoryItem::SetStateObject %s",
+                  object->ToWireString().Utf8().c_str());
   }
   state_object_ = std::move(object);
 }

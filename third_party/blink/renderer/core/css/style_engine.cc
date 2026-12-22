@@ -1245,8 +1245,8 @@ CSSStyleSheet* StyleEngine::CreateSheet(
   // Divergence is between a call to ParseString and a call to
   // CreateInline with cached contents within this method. Assert the values
   // that introduce the codepath divergence.
-  recordreplay::Assert("[RUN-1065-1390] StyleEngine::CreateSheet %d %lu",
-                       !!cached, FastHash(text.RawByteSpan()));
+  recordreplay::Assert("StyleEngine::CreateSheet %d %lu", !!cached,
+                       FastHash(text.RawByteSpan()));
 
   if (cached) {
     cached->SetRenderBlocking(render_blocking_behavior);
@@ -1291,6 +1291,7 @@ StyleSheetContents* StyleEngine::FindStyleSheetContents(
     key = AtomicString(text);
   }
 
+  record_replay_sheet_contents_.RecordReplayDropReleased(text_to_sheet_cache_);
   auto it = text_to_sheet_cache_.find(key);
   if (it == text_to_sheet_cache_.end()) {
     return nullptr;
@@ -1332,10 +1333,12 @@ void StyleEngine::AddStyleSheetContents(const String& text,
   } else {
     key = AtomicString(text);
   }
+  auto it = text_to_sheet_cache_.find(key);
+  StyleSheetContents* old_contents =
+      it != text_to_sheet_cache_.end() ? it->value.Get() : nullptr;
   text_to_sheet_cache_.Set(key, contents);
-
-  if (recordreplay::IsRecordingOrReplaying("leak-references", "StyleEngine")) {
-    style_sheet_contents_strong_.insert(contents);
+  if (old_contents != contents) {
+    record_replay_sheet_contents_.Track(contents, old_contents);
   }
 }
 
@@ -4319,9 +4322,8 @@ void StyleEngine::UpdateStyleAndLayoutTree() {
 
   UpdateViewportStyle();
 
-  recordreplay::Assert("[RUN-1436-1437] Element::RecalcStyle A %d %d",
-                       !!GetDocument().documentElement(),
-                       NeedsStyleRecalc());
+  recordreplay::Assert("StyleEngine::RecalcStyle.A %d %d",
+                       !!GetDocument().documentElement(), NeedsStyleRecalc());
 
   if (GetDocument().documentElement()) {
     UpdateViewportSize();
@@ -4331,7 +4333,7 @@ void StyleEngine::UpdateStyleAndLayoutTree() {
       SCOPED_BLINK_UMA_HISTOGRAM_TIMER_HIGHRES("Style.RecalcTime");
       Element* viewport_defining = GetDocument().ViewportDefiningElement();
       RecalcStyle();
-      recordreplay::Assert("[RUN-1436-1437] Element::RecalcStyle B");
+      recordreplay::Assert("StyleEngine::RecalcStyle.B");
       if (viewport_defining != GetDocument().ViewportDefiningElement()) {
         ViewportDefiningElementDidChange();
       }
@@ -4987,7 +4989,7 @@ void StyleEngine::Trace(Visitor* visitor) const {
   visitor->Trace(random_base_value_cache_);
   visitor->Trace(element_keeps_random_caching_key_alive_);
   visitor->Trace(navigation_locations_);
-  visitor->Trace(style_sheet_contents_strong_);
+  visitor->Trace(record_replay_sheet_contents_);
   FontSelectorClient::Trace(visitor);
 }
 

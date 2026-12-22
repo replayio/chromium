@@ -52,7 +52,8 @@ namespace recordreplay {
   Macro(V8RecordReplayIsInReplayCode,                                   \
         (const char* why), (why), bool, false)                          \
   Macro(V8RecordReplayHasAsserts, (), (), bool, false)                  \
-  Macro(V8RecordReplayHadMismatch, (), (), bool, false)
+  Macro(V8RecordReplayHadMismatch, (), (), bool, false)                 \
+  Macro(V8RecordReplayEnableWebAssemblyTrapHandler, (), (), bool, false)
 
 #define ForEachV8APIVoid(Macro)                                         \
   Macro(V8RecordReplayAssertVA,                                         \
@@ -145,8 +146,9 @@ namespace recordreplay {
         (std::string* stackTrace), (stackTrace))                        \
   Macro(V8RecordReplayEnterReplayCode, (), ())                          \
   Macro(V8RecordReplayExitReplayCode, (), ())                           \
-  Macro(V8RecordReplayBeginAssertBufferAllocations,                     \
-    (const char* issueLabel), (issueLabel))                             \
+  Macro(V8RecordReplayBeginPauseUnsafeRegion, (), ())                   \
+  Macro(V8RecordReplayEndPauseUnsafeRegion, (), ())                     \
+  Macro(V8RecordReplayBeginAssertBufferAllocations, (), ())             \
   Macro(V8RecordReplayEndAssertBufferAllocations, (), ())
   
 
@@ -406,7 +408,7 @@ static int gRefCountLock;
 
 void Initialize() {
   if (IsRecordingOrReplaying() && !gRefCountLock) {
-    gRefCountLock = CreateOrderedLock("ref counts");
+    gRefCountLock = CreateOrderedLock("ref.counts");
   }
 }
 
@@ -514,6 +516,10 @@ void BrowserEvent(const char* name, const base::DictValue& info) {
 
 bool HasDivergedFromRecording() {
   return V8RecordReplayHasDivergedFromRecording();
+}
+
+bool EnableWebAssemblyTrapHandler() {
+  return V8RecordReplayEnableWebAssemblyTrapHandler();
 }
 
 bool AllowSideEffects() {
@@ -728,6 +734,14 @@ void ExitReplayCode() {
   V8RecordReplayExitReplayCode();
 }
 
+void BeginPauseUnsafeRegion() {
+  V8RecordReplayBeginPauseUnsafeRegion();
+}
+
+void EndPauseUnsafeRegion() {
+  V8RecordReplayEndPauseUnsafeRegion();
+}
+
 bool AreEventsUnavailable(const char* why) {
   return AreEventsDisallowed(why) || HasDivergedFromRecording();
 }
@@ -750,8 +764,8 @@ AutoMarkReplayCode::~AutoMarkReplayCode() {
   V8RecordReplayExitReplayCode();
 }
 
-AutoAssertBufferAllocations::AutoAssertBufferAllocations(const char* issueLabel) {
-  V8RecordReplayBeginAssertBufferAllocations(issueLabel);
+AutoAssertBufferAllocations::AutoAssertBufferAllocations() {
+  V8RecordReplayBeginAssertBufferAllocations();
 }
 AutoAssertBufferAllocations::~AutoAssertBufferAllocations() {
   V8RecordReplayEndAssertBufferAllocations();
@@ -765,8 +779,46 @@ void RemoveOrderedSRWLock(void* lock) {
   V8RecordReplayRemoveOrderedSRWLock(lock);
 }
 
+// The main thread's registration, which only the main thread reads or writes.
+static void (*gMainThreadWakeCallback)(void*);
+static void* gMainThreadWakeData;
+
 void MaybeTerminate(void (*callback)(void*), void* data) {
+  if (IsMainThread()) {
+    gMainThreadWakeCallback = callback;
+    gMainThreadWakeData = data;
+  }
   V8RecordReplayMaybeTerminate(callback, data);
+}
+
+void WaitForReply(base::WaitableEvent& reply_event) {
+  // Where events are unavailable or passed through, the recording can't be
+  // finished here, and the recorder's callback isn't ordered with the thread
+  // calling it. A reply the IO thread delivers then never comes once it is
+  // finishing, and the renderer is killed with the recording unfinished.
+  if (!IsRecordingOrReplaying() || !IsMainThread() ||
+      AreEventsUnavailable() || AreEventsPassedThrough()) {
+    reply_event.Wait();
+    return;
+  }
+  void (*outer_callback)(void*) = gMainThreadWakeCallback;
+  void* outer_data = gMainThreadWakeData;
+  base::WaitableEvent quit_event;
+  MaybeTerminate(
+      [](void* data) { static_cast<base::WaitableEvent*>(data)->Signal(); },
+      &quit_event);
+  base::WaitableEvent* events[] = {&reply_event, &quit_event};
+  const size_t woken = base::WaitableEvent::WaitMany(events);
+  // Puts back the registration of a wait this one is nested in, and finishes
+  // the recording without returning if that was asked for.
+  MaybeTerminate(outer_callback, outer_data);
+  if (woken == 1) {
+    // Not reached: the callback only runs once a finish has been asked for,
+    // and the check on entry rules out every state where it is declined. Kept
+    // in case that changes, since the caller reads the reply once reply_event
+    // is signalled and the wait can't end before it is.
+    reply_event.Wait();
+  }
 }
 
 void FinishRecording() {

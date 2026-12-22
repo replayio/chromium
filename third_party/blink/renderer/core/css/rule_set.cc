@@ -998,7 +998,7 @@ void RuleSet::AddChildRules(StyleRule* parent_rule,
                             const StyleScope* style_scope,
                             ApplyMixinsStack& apply_mixins_stack) {
   // https://linear.app/replay/issue/RUN-968
-  recordreplay::Assert("RuleSet::AddChildRules Start");
+  recordreplay::Assert("RuleSet::AddChildRules.Start");
 
   for (StyleRuleBase* rule : rules) {
     if (auto* style_rule = DynamicTo<StyleRule>(rule)) {
@@ -1136,7 +1136,7 @@ void RuleSet::AddChildRules(StyleRule* parent_rule,
   }
 
   // https://linear.app/replay/issue/RUN-968
-  recordreplay::Assert("RuleSet::AddChildRules Done");
+  recordreplay::Assert("RuleSet::AddChildRules.Done");
 }
 
 void RuleSet::FlattenMixinLocals(

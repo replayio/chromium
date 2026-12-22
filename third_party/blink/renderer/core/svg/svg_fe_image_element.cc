@@ -31,6 +31,7 @@
 #include "third_party/blink/renderer/core/svg/svg_filter_element.h"
 #include "third_party/blink/renderer/core/svg/svg_preserve_aspect_ratio.h"
 #include "third_party/blink/renderer/core/svg_names.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/graphics/image.h"
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
 #include "third_party/blink/renderer/platform/instrumentation/use_counter.h"
@@ -82,8 +83,11 @@ void SVGFEImageElement::FetchImageResource() {
   FetchParameters params(
       ResourceRequest(GetDocument().CompleteURL(HrefString())), options);
   cached_image_ = ImageResourceContent::Fetch(params, GetDocument().Fetcher());
-  if (cached_image_)
+  if (cached_image_) {
     cached_image_->AddObserver(this);
+    record_replay_release_id_ =
+        cached_image_->RecordReplayTrackObserverCollection(this);
+  }
 }
 
 void SVGFEImageElement::ClearImageResource() {
@@ -91,12 +95,16 @@ void SVGFEImageElement::ClearImageResource() {
     return;
   cached_image_->RemoveObserver(this);
   cached_image_ = nullptr;
+  RecordReplayGCRelease::Untrack(record_replay_release_id_);
+  record_replay_release_id_ = 0;
 }
 
 void SVGFEImageElement::Dispose() {
   if (!cached_image_)
     return;
-  cached_image_->DidRemoveObserver();
+  if (!RecordReplayGCRelease::OnCollected(record_replay_release_id_)) {
+    cached_image_->DidRemoveObserver();
+  }
   cached_image_ = nullptr;
 }
 

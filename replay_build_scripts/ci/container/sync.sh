@@ -94,6 +94,12 @@ sync_deps() {
     # It writes the wrapper as a plain file, and siso hands the workers the
     # file's mode along with it.
     chmod +x src/buildtools/reclient_cfgs/chromium-browser-clang/clang_remote_wrapper
+  else
+    echo "--- PGO profile"
+    # The profile linux_args.gn builds with, fetched with the rest of the sync.
+    # build.cjs runs the same command, which then finds it in place.
+    python3 src/tools/update_pgo_profiles.py --target=linux update \
+      --gs-url-base=chromium-optimization-profiles/pgo_profiles
   fi
 
   cd "$ROOT/src"

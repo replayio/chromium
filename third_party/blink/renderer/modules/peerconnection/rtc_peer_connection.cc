@@ -143,6 +143,7 @@
 #include "third_party/blink/renderer/modules/peerconnection/web_rtc_stats_report_callback_resolver.h"
 #include "third_party/blink/renderer/platform/bindings/exception_code.h"
 #include "third_party/blink/renderer/platform/bindings/exception_state.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/bindings/script_state.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_set.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_vector.h"
@@ -848,7 +849,10 @@ RTCPeerConnection::RTCPeerConnection(
   suppress_events_ = false;
   if (recordreplay::IsRecordingOrReplaying("leak-references",
                                            "RTCPeerConnection")) {
-    replay_strong_self_ = this;
+    record_replay_handler_.Track(context->GetIsolate(), this);
+    if (!record_replay_handler_.IsTracked()) {
+      replay_strong_self_ = this;
+    }
   }
 }
 
@@ -864,7 +868,21 @@ RTCPeerConnection::~RTCPeerConnection() {
             0);
 }
 
+// static
+void RTCPeerConnection::RecordReplayTakeHandler(
+    RTCPeerConnection* connection,
+    std::unique_ptr<RTCPeerConnectionHandler>& taken) {
+  taken = std::move(connection->peer_handler_);
+  // When recording, Dispose() does this. The replay only gets there when its
+  // own GC collects the connection.
+  if (recordreplay::IsReplaying() &&
+      connection->rtp_contributing_source_cache_.has_value()) {
+    connection->rtp_contributing_source_cache_.value().Shutdown();
+  }
+}
+
 void RTCPeerConnection::Dispose() {
+  record_replay_handler_.OnCollected();
   // Promptly clears the handler so that content doesn't access it in a lazy
   // sweeping phase. Other references to the handler use a weak pointer,
   // preventing access.
@@ -2507,7 +2525,7 @@ RTCDtlsTransport* RTCPeerConnection::CreateOrUpdateDtlsTransport(
         GetExecutionContext(), std::move(native_transport), ice_transport);
     if (recordreplay::IsRecordingOrReplaying("leak-references",
                                              "RTCPeerConnection")) {
-      replay_strong_dtls_transports_.push_back(transport.Get());
+      record_replay_dtls_transports_.insert(transport.Get());
     }
   }
   transport->ChangeState(information);
@@ -3172,11 +3190,8 @@ void RTCPeerConnection::CloseInternal() {
   // native transports' addresses, which differ between recording and replay.
   if (recordreplay::IsRecordingOrReplaying("leak-references",
                                            "RTCPeerConnection")) {
-    HeapVector<Member<RTCDtlsTransport>> dtls_transports_copy =
-        replay_strong_dtls_transports_;
-    for (RTCDtlsTransport* dtls_transport : dtls_transports_copy) {
-      dtls_transport->Close();
-    }
+    record_replay_dtls_transports_.RecordReplayForEach(
+        [](RTCDtlsTransport* dtls_transport) { dtls_transport->Close(); });
     feature_handle_for_scheduler_.reset();
     return;
   }
@@ -3279,7 +3294,8 @@ void RTCPeerConnection::Trace(Visitor* visitor) const {
   visitor->Trace(scheduled_events_);
   visitor->Trace(dtls_transports_by_native_transport_);
   visitor->Trace(ice_transports_by_native_transport_);
-  visitor->Trace(replay_strong_dtls_transports_);
+  visitor->Trace(record_replay_dtls_transports_);
+  visitor->Trace(record_replay_handler_);
   visitor->Trace(sctp_transport_);
   EventTarget::Trace(visitor);
   ExecutionContextLifecycleObserver::Trace(visitor);

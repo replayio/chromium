@@ -377,10 +377,8 @@ void AudioNode::RecordReplayDisposeCollected(
   if (node) {
     node->handler_ = nullptr;
   }
-  // The recording's GC can collect the context with the node, and the replay
-  // still has it.
-  if (!recordreplay::RecordReplayValue(
-          "AudioNode::RecordReplayDisposeCollected", !!context)) {
+  context = RecordReplayGCRelease::RecordedAlive(context);
+  if (!context) {
     // As for the handlers of a context being destroyed (see
     // DeferredTaskHandler::RecordReplayLeakDisposedHandlers).
     handler->AddRef();

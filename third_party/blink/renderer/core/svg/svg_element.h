@@ -30,6 +30,7 @@
 #include "third_party/blink/renderer/core/svg/animation/smil_time_container.h"
 #include "third_party/blink/renderer/core/svg/svg_parsing_error.h"
 #include "third_party/blink/renderer/core/svg_names.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_weak_set.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_set.h"
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
 #include "third_party/blink/renderer/platform/heap/member.h"
@@ -141,7 +142,7 @@ class CORE_EXPORT SVGElement : public Element {
     EnsureUniqueElementData().SetPresentationAttributeStyleIsDirty(true);
   }
 
-  const HeapHashSet<WeakMember<SVGElement>, blink::WeakMemberHashRecordReplayId<SVGElement>>& InstancesForElement() const;
+  const RecordReplayWeakSet<SVGElement>& InstancesForElement() const;
   void AddInstance(SVGElement*);
   void RemoveInstance(SVGElement*);
 

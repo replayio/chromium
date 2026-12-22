@@ -143,7 +143,7 @@ bool HasIncompatibleAnimations(const Element& target_element,
   ElementAnimations* element_animations = target_element.GetElementAnimations();
   DCHECK(element_animations);
 
-  for (const auto& entry : element_animations->Animations()) {
+  for (const auto& entry : element_animations->AnimationsAfterIsEmpty()) {
     Animation* attached_animation = entry.key;
     const auto* effect =
         DynamicTo<KeyframeEffect>(attached_animation->effect());
@@ -695,7 +695,7 @@ void CompositorAnimations::CancelIncompatibleAnimationsOnCompositor(
   ElementAnimations* element_animations = target_element.GetElementAnimations();
   DCHECK(element_animations);
 
-  for (const auto& entry : element_animations->Animations()) {
+  for (const auto& entry : element_animations->RecordReplayLiveAnimations()) {
     Animation* attached_animation = entry.key;
     const auto* effect =
         DynamicTo<KeyframeEffect>(attached_animation->effect());

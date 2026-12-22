@@ -6,6 +6,7 @@
 #define THIRD_PARTY_BLINK_RENDERER_CORE_CSS_STYLE_IMAGE_CACHE_H_
 
 #include "third_party/blink/renderer/core/core_export.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_weak_set.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_map.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_set.h"
 #include "third_party/blink/renderer/platform/wtf/allocator/allocator.h"
@@ -17,7 +18,6 @@ namespace blink {
 class FetchParameters;
 class ImageResourceContent;
 class ResourceFetcher;
-class StyleFetchedImage;
 
 // A per-StyleEngine cache for ImageResourceContent for StyleImages. A
 // CSSImageValue points to a StyleImage, but different CSSImageValue objects
@@ -33,10 +33,6 @@ class CORE_EXPORT StyleImageCache {
   // add it to the cache, and start the fetch.
   ImageResourceContent* CacheImageContent(ResourceFetcher*, FetchParameters&);
 
-  // Replay: keep a strong reference to the cached StyleFetchedImage to avoid
-  // weak-pointer-driven divergence between record and replay.
-  void RetainStyleImageForReplay(StyleFetchedImage*);
-
   void Trace(Visitor*) const;
 
  private:
@@ -45,9 +41,8 @@ class CORE_EXPORT StyleImageCache {
   // styles have a reference to the image.
   HeapHashMap<String, WeakMember<ImageResourceContent>> fetched_image_map_;
 
-  // Keep strong pointer on cached `StyleFetchedImage`s to prevent divergence.
-  // see https://linear.app/replay/issue/RUN-1065#comment-7e345cbc
-  HeapHashSet<Member<StyleFetchedImage>> fetched_image_map_strong_;
+  // Fetches an image again at the same lookups when recording and replaying.
+  RecordReplayWeakValues<ImageResourceContent> record_replay_contents_;
 
   friend class StyleImageCacheTest;
 };

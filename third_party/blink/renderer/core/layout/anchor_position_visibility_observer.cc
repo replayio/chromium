@@ -99,10 +99,10 @@ void AnchorPositionVisibilityObserver::UpdateForCssAnchorVisibility() {
 }
 
 void AnchorPositionVisibilityObserver::UpdateForChainedAnchorVisibility(
-    const HeapHashSet<WeakMember<PostLayoutSnapshotClient>>& clients) {
+    const RecordReplayWeakSet<PostLayoutSnapshotClient>& clients) {
   HeapVector<Member<AnchorPositionVisibilityObserver>>
       observers_with_chained_anchor;
-  for (auto& client : clients) {
+  for (auto& client : clients.RecordReplayLive()) {
     auto* scroll_data = DynamicTo<AnchorPositionScrollData>(client.Get());
     if (scroll_data && scroll_data->IsActive()) {
       if (auto* observer = scroll_data->GetAnchorPositionVisibilityObserver()) {

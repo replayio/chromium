@@ -66,6 +66,7 @@
 #include "third_party/blink/renderer/core/dom/events/event_queue.h"
 #include "third_party/blink/renderer/core/dom/shadow_root.h"
 #include "third_party/blink/renderer/core/execution_context/agent.h"
+#include "third_party/blink/renderer/core/execution_context/window_agent.h"
 #include "third_party/blink/renderer/core/fileapi/url_file_api.h"
 #include "third_party/blink/renderer/core/frame/csp/content_security_policy.h"
 #include "third_party/blink/renderer/core/frame/local_dom_window.h"
@@ -444,14 +445,13 @@ HTMLMediaElement::HTMLMediaElement(const QualifiedName& tag_name,
           document.GetTaskRunner(TaskType::kInternalMedia),
           this,
           &HTMLMediaElement::OnRemovedFromDocumentTimerFired),
-      progress_event_timer_(
-          document.GetTaskRunner(TaskType::kInternalMedia),
-          BindRepeating(&HTMLMediaElement::ProgressEventTimerFired,
-                        WrapWeakPersistent(this))),
+      progress_event_timer_(document.GetTaskRunner(TaskType::kInternalMedia),
+                            RecordReplayTimerCallback(
+                                &HTMLMediaElement::ProgressEventTimerFired)),
       playback_progress_timer_(
           document.GetTaskRunner(TaskType::kInternalMedia),
-          BindRepeating(&HTMLMediaElement::PlaybackProgressTimerFired,
-                        WrapWeakPersistent(this))),
+          RecordReplayTimerCallback(
+              &HTMLMediaElement::PlaybackProgressTimerFired)),
       async_event_queue_(
           MakeGarbageCollected<EventQueue>(GetExecutionContext(),
                                            TaskType::kMediaElementEvent)),
@@ -482,6 +482,10 @@ HTMLMediaElement::HTMLMediaElement(const QualifiedName& tag_name,
         document, WebFeature::kMediaPlaybackWhileNotVisiblePermissionPolicy);
   }
   UseCounter::Count(document, WebFeature::kHTMLMediaElement);
+
+  if (recordreplay::IsRecordingOrReplaying()) {
+    record_replay_playback_.Track(document.GetAgent().isolate(), this);
+  }
 }
 
 HTMLMediaElement::~HTMLMediaElement() {
@@ -497,10 +501,61 @@ void HTMLMediaElement::Dispose() {
   // See Document::isDelayingLoadEvent().
   // Also see http://crbug.com/275223 for more details.
   is_disposing_ = true;
+  record_replay_playback_.OnCollected();
   ClearMediaPlayerAndAudioSourceProviderClientWithoutLocking();
 
   progress_event_timer_.Shutdown();
   playback_progress_timer_.Shutdown();
+}
+
+HTMLMediaElement::RecordReplayPlayback::RecordReplayPlayback() = default;
+HTMLMediaElement::RecordReplayPlayback::RecordReplayPlayback(
+    RecordReplayPlayback&&) = default;
+
+HTMLMediaElement::RecordReplayPlayback::~RecordReplayPlayback() {
+  if (player) {
+    player->Shutdown();
+    // The release can run from a task of the player itself.
+    task_runner->DeleteSoon(FROM_HERE, std::move(player));
+  }
+}
+
+// static
+void HTMLMediaElement::RecordReplayTakePlayback(HTMLMediaElement* element,
+                                                RecordReplayPlayback& taken) {
+  element->is_disposing_ = true;
+  if (element->web_media_player_) {
+    taken.player = std::move(element->web_media_player_);
+    // Not the document's: when recording this runs in the GC and when
+    // replaying at the poll, and a frame detached in between has already
+    // switched its document to the agent's runner.
+    taken.task_runner = To<WindowAgent>(element->GetDocument().GetAgent())
+                            .GetAgentGroupScheduler()
+                            .DefaultTaskRunner();
+  }
+  taken.progress_event_timer =
+      element->progress_event_timer_.RecordReplayTakeCallback();
+  taken.playback_progress_timer =
+      element->playback_progress_timer_.RecordReplayTakeCallback();
+}
+
+base::RepeatingClosure HTMLMediaElement::RecordReplayTimerCallback(
+    void (HTMLMediaElement::*fired)()) {
+  if (!recordreplay::IsRecordingOrReplaying()) {
+    return BindRepeating(fired, WrapWeakPersistent(this));
+  }
+  return BindRepeating(&HTMLMediaElement::RecordReplayTimerFired,
+                       WrapWeakPersistent(this), fired);
+}
+
+// static
+void HTMLMediaElement::RecordReplayTimerFired(
+    HTMLMediaElement* element,
+    void (HTMLMediaElement::*fired)()) {
+  RecordReplayGCRelease::ForcePoll();
+  if (element && !element->is_disposing_) {
+    (element->*fired)();
+  }
 }
 
 void HTMLMediaElement::DidMoveToNewDocument(Document& old_document) {
@@ -4883,6 +4938,7 @@ void HTMLMediaElement::Trace(Visitor* visitor) const {
   visitor->Trace(opener_document_);
   visitor->Trace(opener_context_observer_);
   visitor->Trace(remote_playback_client_);
+  visitor->Trace(record_replay_playback_);
   Supplementable<HTMLMediaElement>::Trace(visitor);
   HTMLElement::Trace(visitor);
   ExecutionContextLifecycleStateObserver::Trace(visitor);
@@ -5242,7 +5298,8 @@ void HTMLMediaElement::DidPlayerMediaPositionStateChange(
   recordreplay::Assert("HTMLMediaElement::DidPlayerMediaPositionStateChange");
   for (auto& observer : media_player_observer_remote_set_->Value()) {
     // https://linear.app/replay/issue/RUN-616
-    recordreplay::Assert("HTMLMediaElement::DidPlayerMediaPositionStateChange #1");
+    recordreplay::Assert(
+        "HTMLMediaElement::DidPlayerMediaPositionStateChange.1");
     observer->OnMediaPositionStateChanged(
         media_session::mojom::blink::MediaPosition::New(
             playback_rate, duration, position, base::TimeTicks::Now(),

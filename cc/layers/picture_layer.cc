@@ -48,8 +48,7 @@ void PictureLayer::PushDirtyPropertiesTo(LayerImpl* base_layer,
   Layer::PushDirtyPropertiesTo(base_layer, dirty_flag, commit_state);
 
   if (dirty_flag & kChangedGeneralProperty) {
-    recordreplay::Assert(
-        "[RUN-2104-2296] PictureLayer::PushPropertiesTo A");
+    recordreplay::Assert("PictureLayer::PushPropertiesTo.A");
     TRACE_EVENT0(TRACE_DISABLED_BY_DEFAULT("cc.debug"),
                  "PictureLayer::PushPropertiesTo");
     DropRecordingSourceContentIfInvalid(
@@ -67,12 +66,12 @@ void PictureLayer::PushDirtyPropertiesTo(LayerImpl* base_layer,
         commit_state.device_viewport_rect.size());
     layer_impl->SetIsBackdropFilterMask(is_backdrop_filter_mask());
 
-    recordreplay::Assert("[RUN-2104-2296] PictureLayer::PushPropertiesTo B");
+    recordreplay::Assert("PictureLayer::PushPropertiesTo.B");
     layer_impl->StageNewRasterSourceForCommit(
         CreateRasterSource(),
         std::move(last_updated_invalidation_.Write(*this)));
     commit_state.picture_layer_ids_with_new_raster_source.insert(id());
-    recordreplay::Assert("[RUN-2104-2296] PictureLayer::PushPropertiesTo C");
+    recordreplay::Assert("PictureLayer::PushPropertiesTo.C");
 
     layer_impl->set_should_batch_updated_tiles();
   }

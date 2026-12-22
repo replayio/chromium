@@ -243,8 +243,8 @@ Task WorkQueue::TakeTaskFromWorkQueue() {
     }
 
     // https://linear.app/replay/issue/RUN-1150
-    REPLAY_ASSERT("[RUN-1150] WorkQueue::TakeTaskFromWorkQueue #2 %zu %d",
-                         tasks_.size(), pending_task.RecordReplayId());
+    REPLAY_ASSERT("WorkQueue::TakeTaskFromWorkQueue.2 %zu %d", tasks_.size(),
+                  pending_task.RecordReplayId());
   }
 
   DCHECK(work_queue_sets_);

@@ -91,23 +91,26 @@ class SimpleWatcher::Context : public base::RefCountedThreadSafe<Context> {
   void Notify(MojoResult result,
               MojoHandleSignalsState signals_state,
               MojoTrapEventFlags flags) {
-    recordreplay::AssertMaybeEventsDisallowed("[RUN-1126] SimpleWatcher::Context::Notify %d %d %d %d",
-                         (int)flags, task_runner_->RunsTasksInCurrentSequence(),
-                         ctor_has_weak_watcher, ctor_has_default_task_runner_weak_watcher);
+    recordreplay::AssertMaybeEventsDisallowed(
+        "SimpleWatcher::Context::Notify %d %d %d %d", (int)flags,
+        task_runner_->RunsTasksInCurrentSequence(), ctor_has_weak_watcher,
+        ctor_has_default_task_runner_weak_watcher);
 
     HandleSignalsState state(signals_state.satisfied_signals,
                              signals_state.satisfiable_signals);
     if (!(flags & MOJO_TRAP_EVENT_FLAG_WITHIN_API_CALL) &&
         task_runner_->RunsTasksInCurrentSequence() && weak_watcher_ &&
         weak_watcher_->is_default_task_runner_) {
-      recordreplay::AssertMaybeEventsDisallowed("[RUN-1126] SimpleWatcher::Context::Notify #1");
+      recordreplay::AssertMaybeEventsDisallowed(
+          "SimpleWatcher::Context::Notify.1");
 
       // System notifications will trigger from the task runner passed to
       // mojo::core::ScopedIPCSupport. In Chrome this happens to always be
       // the default task runner for the IO thread.
       weak_watcher_->OnHandleReady(watch_id_, result, state);
     } else {
-      recordreplay::AssertMaybeEventsDisallowed("[RUN-1126] SimpleWatcher::Context::Notify #2");
+      recordreplay::AssertMaybeEventsDisallowed(
+          "SimpleWatcher::Context::Notify.2");
 
       {
         // Annotate the posted task with |handler_tag_| as the IPC interface.
@@ -208,7 +211,7 @@ void SimpleWatcher::Cancel() {
   MojoResult rv =
       MojoRemoveTrigger(trap_handle_.get().value(), context->value(), nullptr);
 
-  recordreplay::AssertMaybeEventsDisallowed("[RUN-1126] SimpleWatcher::Cancel %d", rv);
+  recordreplay::AssertMaybeEventsDisallowed("SimpleWatcher::Cancel %d", rv);
 
   // It's possible this cancellation could race with a handle closure
   // notification, in which case the watch may have already been implicitly
@@ -226,7 +229,7 @@ MojoResult SimpleWatcher::Arm(MojoResult* ready_result,
   MojoResult rv = MojoArmTrap(trap_handle_.get().value(), nullptr,
                               &num_blocking_events, &blocking_event);
 
-  recordreplay::AssertMaybeEventsDisallowed("[RUN-1126] SimpleWatcher::Arm %d", rv);
+  recordreplay::AssertMaybeEventsDisallowed("SimpleWatcher::Arm %d", rv);
 
   if (rv == MOJO_RESULT_FAILED_PRECONDITION) {
     DCHECK(context_);

@@ -31,6 +31,8 @@
 #include "third_party/blink/renderer/platform/wtf/hash_set.h"
 
 namespace blink {
+template <typename T>
+class RecordReplayGCWatcher;
 class AnimationFrameTimingInfo;
 class ElementTiming;
 class LargestContentfulPaintManager;
@@ -440,6 +442,11 @@ class CORE_EXPORT PaintTiming final : public GarbageCollected<PaintTiming>,
   // Pending `PresentationCallbackData` computed during paint and used in the
   // corresponding presentation callback.
   HeapDeque<Member<PresentationCallbackData>> pending_presentation_data_;
+
+  // [RecordReplay] While recording or replaying, makes PaintTiming's
+  // collection replay for its presentation callbacks (see
+  // MarkPaintTimingInternal()).
+  Member<RecordReplayGCWatcher<PaintTiming>> record_replay_watcher_;
 };
 
 }  // namespace blink

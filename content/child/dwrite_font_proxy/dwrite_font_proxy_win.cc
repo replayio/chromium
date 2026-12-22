@@ -173,14 +173,14 @@ HRESULT DWriteFontCollectionProxy::FindFamilyName(
 std::optional<UINT32> DWriteFontCollectionProxy::FindFamilyIndex(
     const std::u16string& family_name,
     HRESULT* hresult_out) {
-  recordreplay::Assert("[RUN-2116] DWriteFontCollectionProxy::FindFamilyIndex");
+  recordreplay::Assert("DWriteFontCollectionProxy::FindFamilyIndex");
 
   DCHECK(!hresult_out || *hresult_out == S_OK);
   {
     base::AutoLock families_lock(families_lock_);
     auto iter = family_names_.find(family_name);
     if (iter != family_names_.end()) {
-      recordreplay::Assert("[RUN-2116] DWriteFontCollectionProxy::FindFamilyIndex #1");
+      recordreplay::Assert("DWriteFontCollectionProxy::FindFamilyIndex.1");
       if (iter->second != kFamilyNotFound)
         return iter->second;
       return std::nullopt;
@@ -189,7 +189,7 @@ std::optional<UINT32> DWriteFontCollectionProxy::FindFamilyIndex(
     if (base::FeatureList::IsEnabled(kLimitFontFamilyNamesPerRenderer) &&
         family_names_.size() > kFamilyNamesLimit &&
         !IsLastResortFontName(family_name)) {
-      recordreplay::Assert("[RUN-2116] DWriteFontCollectionProxy::FindFamilyIndex #2");
+      recordreplay::Assert("DWriteFontCollectionProxy::FindFamilyIndex.2");
       return std::nullopt;
     }
   }
@@ -202,7 +202,7 @@ std::optional<UINT32> DWriteFontCollectionProxy::FindFamilyIndex(
     SetFontServiceDisconnected();
     if (hresult_out)
       *hresult_out = E_FAIL;
-    recordreplay::Assert("[RUN-2116] DWriteFontCollectionProxy::FindFamilyIndex #3");
+    recordreplay::Assert("DWriteFontCollectionProxy::FindFamilyIndex.3");
     return std::nullopt;
   }
 
@@ -212,7 +212,7 @@ std::optional<UINT32> DWriteFontCollectionProxy::FindFamilyIndex(
            family_names_[family_name] == family_index);
     family_names_[family_name] = family_index;
     if (family_index == kFamilyNotFound) [[unlikely]] {
-      recordreplay::Assert("[RUN-2116] DWriteFontCollectionProxy::FindFamilyIndex #4");
+      recordreplay::Assert("DWriteFontCollectionProxy::FindFamilyIndex.4");
       return std::nullopt;
     }
     DCHECK(IsValidFamilyIndex(family_index));
@@ -220,13 +220,13 @@ std::optional<UINT32> DWriteFontCollectionProxy::FindFamilyIndex(
     if (DWriteFontFamilyProxy* family =
             GetOrCreateFamilyLockRequired(family_index)) {
       family->SetName(family_name);
-      recordreplay::Assert("[RUN-2116] DWriteFontCollectionProxy::FindFamilyIndex #5");
+      recordreplay::Assert("DWriteFontCollectionProxy::FindFamilyIndex.5");
       return family_index;
     }
 
     if (hresult_out)
       *hresult_out = E_FAIL;
-    recordreplay::Assert("[RUN-2116] DWriteFontCollectionProxy::FindFamilyIndex #6");
+    recordreplay::Assert("DWriteFontCollectionProxy::FindFamilyIndex.6");
     return std::nullopt;
   }
 }
@@ -399,7 +399,7 @@ HRESULT DWriteFontCollectionProxy::CreateStreamFromKey(
     const void* font_file_reference_key,
     UINT32 font_file_reference_key_size,
     IDWriteFontFileStream** font_file_stream) {
-  recordreplay::Assert("[RUN-2058] DWriteFontCollectionProxy::CreateStreamFromKey");
+  recordreplay::Assert("DWriteFontCollectionProxy::CreateStreamFromKey");
 
   if (font_file_reference_key_size != sizeof(HANDLE)) {
     return E_FAIL;
@@ -422,7 +422,7 @@ HRESULT DWriteFontCollectionProxy::CreateStreamFromKey(
   }
   *font_file_stream = stream.Detach();
 
-  recordreplay::Assert("[RUN-2058] DWriteFontCollectionProxy::CreateStreamFromKey Done");
+  recordreplay::Assert("DWriteFontCollectionProxy::CreateStreamFromKey.Done");
 
   return S_OK;
 }

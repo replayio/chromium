@@ -212,7 +212,7 @@ void PictureLayerImpl::MovePropertiesToActiveLayer(LayerImpl* active_layer) {
   layer_impl->SanityCheckTilingState();
 
   // https://linear.app/replay/issue/RUN-465
-  recordreplay::Assert("PictureLayerImpl::PushPropertiesTo Done");
+  recordreplay::Assert("PictureLayerImpl::PushPropertiesTo.Done");
 }
 
 void PictureLayerImpl::AppendQuadsForResourcelessSoftwareDraw(
@@ -363,7 +363,7 @@ bool PictureLayerImpl::ComputeCheckerboardedNeedsRecord() {
 }
 
 void PictureLayerImpl::WillAppendQuads() {
-  recordreplay::Assert("[RUN-550-1536] PictureLayerImpl::AppendQuads A");
+  recordreplay::Assert("PictureLayerImpl::AppendQuads.A");
   set_produced_tile_last_append_quads(false);
 }
 
@@ -375,11 +375,11 @@ gfx::Rect PictureLayerImpl::GetScaledViewportForTilePriority(
 
 bool PictureLayerImpl::UpdateTiles() {
   // https://linear.app/replay/issue/RUN-550
-  recordreplay::Assert("[RUN-550] PictureLayerImpl::UpdateTiles Start %d", id());
+  recordreplay::Assert("PictureLayerImpl::UpdateTiles.Start %d", id());
 
   if (!CanHaveTilings()) {
     // https://linear.app/replay/issue/RUN-550
-    recordreplay::Assert("[RUN-550] PictureLayerImpl::UpdateTiles #1");
+    recordreplay::Assert("PictureLayerImpl::UpdateTiles.1");
 
     ideal_page_scale_ = 0.f;
     ideal_device_scale_ = 0.f;
@@ -396,8 +396,8 @@ bool PictureLayerImpl::UpdateTiles() {
   // would not remove any additional tilings.
 
   // https://linear.app/replay/issue/RUN-550
-  recordreplay::Assert("[RUN-550-1409] PictureLayerImpl::UpdateTiles #2 %d",
-    (int) layer_tree_impl()->IsActiveTree());
+  recordreplay::Assert("PictureLayerImpl::UpdateTiles.2 %d",
+                       (int)layer_tree_impl()->IsActiveTree());
   if (layer_tree_impl()->IsActiveTree()) {
     CleanUpTilingsOnActiveLayer();
   }
@@ -405,8 +405,8 @@ bool PictureLayerImpl::UpdateTiles() {
   UpdateIdealScales();
 
   const bool should_adjust_raster_scale = ShouldAdjustRasterScale();
-  recordreplay::Assert("[RUN-550-1409] PictureLayerImpl::UpdateTiles #3 %d",
-    (int) should_adjust_raster_scale);
+  recordreplay::Assert("PictureLayerImpl::UpdateTiles.3 %d",
+                       (int)should_adjust_raster_scale);
   if (should_adjust_raster_scale)
     RecalculateRasterScales();
   UpdateTilingsForRasterScaleAndTranslation(should_adjust_raster_scale);
@@ -463,7 +463,7 @@ bool PictureLayerImpl::UpdateTiles() {
   SanityCheckTilingState();
 
   // https://linear.app/replay/issue/RUN-550
-  recordreplay::Assert("[RUN-550] PictureLayerImpl::UpdateTiles Done %d", updated);
+  recordreplay::Assert("PictureLayerImpl::UpdateTiles.Done %d", updated);
 
   return updated;
 }
@@ -653,24 +653,21 @@ void PictureLayerImpl::UpdateRasterSourceInternal(
   // with a null LayerTreeFrameSink, which can give incorrect results or maybe
   // crash.
   if (pending_set) {
-    recordreplay::Assert(
-        "[RUN-2104-2296] PictureLayerImpl::UpdateRasterSource C %d",
-        raster_source_->HasOneRef());
+    recordreplay::Assert("PictureLayerImpl::UpdateRasterSource.C %d",
+                         raster_source_->HasOneRef());
     tilings_->UpdateTilingsToCurrentRasterSourceForActivation(
         raster_source_, pending_set, invalidation_, MinimumContentsScale(),
         MaximumContentsScale());
-    recordreplay::Assert(
-        "[RUN-2104-2296] PictureLayerImpl::UpdateRasterSource D %d",
-        raster_source_->HasOneRef());
+    recordreplay::Assert("PictureLayerImpl::UpdateRasterSource.D %d",
+                         raster_source_->HasOneRef());
   } else {
     tilings_->UpdateTilingsToCurrentRasterSourceForCommit(
         raster_source_, invalidation_, MinimumContentsScale(),
         MaximumContentsScale());
   }
 
-  recordreplay::Assert(
-      "[RUN-2104-2296] PictureLayerImpl::UpdateRasterSource E %d",
-      raster_source_->HasOneRef());
+  recordreplay::Assert("PictureLayerImpl::UpdateRasterSource.E %d",
+                       raster_source_->HasOneRef());
 }
 
 void PictureLayerImpl::SetRasterSourceForTesting(
@@ -1184,9 +1181,11 @@ void PictureLayerImpl::UpdateTilingsForRasterScaleAndTranslation(
   PictureLayerTiling* high_res =
       tilings_->FindTilingWithScaleKey(raster_contents_scale_key());
 
-  recordreplay::Assert("[RUN-550] PictureLayerImpl::UpdateTilingsForRasterScaleAndTranslation Start %d %d %.2f %.2f",
-                       recordreplay::PointerId(this), !!high_res,
-                       raster_contents_scale_.x(), raster_contents_scale_.y());
+  recordreplay::Assert(
+      "PictureLayerImpl::UpdateTilingsForRasterScaleAndTranslation.Start %d %d "
+      "%.2f %.2f",
+      recordreplay::PointerId(this), !!high_res, raster_contents_scale_.x(),
+      raster_contents_scale_.y());
 
   gfx::Vector2dF raster_translation;
   bool raster_translation_aligns_pixels =
@@ -1213,7 +1212,8 @@ void PictureLayerImpl::UpdateTilingsForRasterScaleAndTranslation(
 
     if (should_recreate_high_res) {
       // https://linear.app/replay/issue/RUN-550
-      recordreplay::Assert("PictureLayerImpl::UpdateTilingsForRasterScaleAndTranslation #1");
+      recordreplay::Assert(
+          "PictureLayerImpl::UpdateTilingsForRasterScaleAndTranslation.1");
 
       tilings_->Remove(high_res);
       high_res = nullptr;
@@ -1225,7 +1225,8 @@ void PictureLayerImpl::UpdateTilingsForRasterScaleAndTranslation(
       layer_tree_impl()->RequestImplSideInvalidationForRerasterTiling();
     } else if (!has_adjusted_raster_scale) {
       // https://linear.app/replay/issue/RUN-550
-      recordreplay::Assert("PictureLayerImpl::UpdateTilingsForRasterScaleAndTranslation #2");
+      recordreplay::Assert(
+          "PictureLayerImpl::UpdateTilingsForRasterScaleAndTranslation.2");
 
       // Nothing changed, no need to update tilings.
       DCHECK_EQ(HIGH_RESOLUTION, high_res->resolution());
@@ -1263,7 +1264,8 @@ void PictureLayerImpl::UpdateTilingsForRasterScaleAndTranslation(
   SanityCheckTilingState();
 
   // https://linear.app/replay/issue/RUN-550
-  recordreplay::Assert("PictureLayerImpl::UpdateTilingsForRasterScaleAndTranslation Done");
+  recordreplay::Assert(
+      "PictureLayerImpl::UpdateTilingsForRasterScaleAndTranslation.Done");
 }
 
 bool PictureLayerImpl::ShouldAdjustRasterScale() const {
@@ -1620,9 +1622,8 @@ void PictureLayerImpl::CleanUpTilings(
     const std::vector<float>& tiling_scales_to_clean_up) {
   // Chromium 108 asserts this in PictureLayerTilingSet::CleanUpTilings, which
   // removed the tilings itself.
-  recordreplay::Assert(
-      "[RUN-550-1469] PictureLayerTilingSet::CleanUpTilings B %zu",
-      tiling_scales_to_clean_up.size());
+  recordreplay::Assert("PictureLayerTilingSet::CleanUpTilings.B %zu",
+                       tiling_scales_to_clean_up.size());
   for (float scale : tiling_scales_to_clean_up) {
     if (auto* tiling = tilings_->FindTilingWithScaleKey(scale)) {
       tilings_->Remove(tiling);
@@ -1965,10 +1966,11 @@ PictureLayerImpl::InvalidateRegionForImages(
   }
 
   // https://linear.app/replay/issue/RUN-467
-  recordreplay::Assert("PictureLayerImpl::InvalidateRegionForImages #5");
+  recordreplay::Assert("PictureLayerImpl::InvalidateRegionForImages.5");
   for (gfx::Rect rect : invalidation) {
-    recordreplay::Assert("PictureLayerImpl::InvalidateRegionForImages #5.1 %d %d %d %d",
-                         rect.x(), rect.y(), rect.width(), rect.height());
+    recordreplay::Assert(
+        "PictureLayerImpl::InvalidateRegionForImages.5.1 %d %d %d %d", rect.x(),
+        rect.y(), rect.width(), rect.height());
   }
 
   invalidation_.Union(invalidation);

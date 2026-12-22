@@ -26,6 +26,8 @@ class SharedImageInterface;
 
 namespace cc {
 
+class RecordReplayRasterNote;
+
 // RasterBuffer for the zero copy upload, which is given to the raster worker
 // threads for raster/upload.
 class ZeroCopyRasterBufferImpl : public RasterBuffer {
@@ -54,12 +56,25 @@ class ZeroCopyRasterBufferImpl : public RasterBuffer {
   bool SupportsBackgroundThreadPriority() const override;
 
  private:
+  // [RecordReplay] Software raster with RECORD_REPLAY_EVENT_FREE_RASTER
+  // (cc/paint/record_replay_raster_notes.h).
+  void RecordReplayEventFreePlayback(
+      void* memory,
+      size_t stride,
+      const RasterSource* raster_source,
+      const gfx::Rect& raster_full_rect,
+      const gfx::AxisTransform2d& transform,
+      const RasterSource::PlaybackSettings& playback_settings);
+
   // These fields are safe to access on both the compositor and worker thread.
   raw_ptr<ResourcePool::Backing> backing_;
   const scoped_refptr<gpu::SharedImageInterface> sii_;
   bool failed_to_map_shared_image_ = false;
   bool resource_has_previous_content_ = false;
   bool is_software_ = false;
+  // [RecordReplay] The note this raster replaced, released with the buffer on
+  // the compositor thread, where upstream releases raster sources.
+  std::unique_ptr<RecordReplayRasterNote> record_replay_replaced_note_;
 };
 
 class CC_EXPORT ZeroCopyRasterBufferProvider : public RasterBufferProvider {

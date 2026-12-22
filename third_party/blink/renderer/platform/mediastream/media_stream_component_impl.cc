@@ -37,9 +37,11 @@
 #include "base/check.h"
 #include "base/check_op.h"
 #include "base/notreached.h"
+#include "base/record_replay.h"
 #include "third_party/blink/public/platform/media/video_capture.h"
 #include "third_party/blink/public/platform/modules/mediastream/web_media_stream_audio_sink.h"
 #include "third_party/blink/public/platform/modules/mediastream/web_media_stream_sink.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
 #include "third_party/blink/renderer/platform/mediastream/media_stream_component.h"
 #include "third_party/blink/renderer/platform/mediastream/media_stream_source.h"
@@ -88,6 +90,11 @@ MediaStreamComponentImpl::MediaStreamComponentImpl(
       platform_track_(std::move(platform_track)) {
   DCHECK(platform_track_);
   CheckSourceAndTrackSameType(source, platform_track_.get());
+  if (recordreplay::IsRecordingOrReplaying("leak-references",
+                                           "MediaStreamComponent")) {
+    record_replay_track_.Track(v8::Isolate::TryGetCurrent(), this,
+                               {.source = source});
+  }
 }
 
 MediaStreamComponentImpl::MediaStreamComponentImpl(
@@ -108,7 +115,15 @@ MediaStreamComponentImpl* MediaStreamComponentImpl::Clone() const {
   return cloned_component;
 }
 
+// static
+void MediaStreamComponentImpl::RecordReplayTakeTrack(
+    MediaStreamComponentImpl* component,
+    RecordReplayTrack& taken) {
+  taken.platform_track = std::move(component->platform_track_);
+}
+
 void MediaStreamComponentImpl::Dispose() {
+  record_replay_track_.OnCollected();
   platform_track_.reset();
 }
 
@@ -184,6 +199,7 @@ String MediaStreamComponentImpl::ToString() const {
 
 void MediaStreamComponentImpl::Trace(Visitor* visitor) const {
   visitor->Trace(source_);
+  visitor->Trace(record_replay_track_);
   MediaStreamComponent::Trace(visitor);
 }
 

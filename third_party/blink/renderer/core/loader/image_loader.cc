@@ -129,8 +129,7 @@ class ImageLoader::Task {
     if (!loader_)
       return;
     Element* element = loader_->GetElement();
-    recordreplay::Assert("[Run-1333] ImageLoader::Run %d",
-                         element->RecordReplayId());
+    recordreplay::Assert("ImageLoader::Run %d", element->RecordReplayId());
     ExecutionContext* context = element->GetExecutionContext();
     probe::AsyncTask async_task(context, &async_task_context_);
     loader_->DoUpdateFromElement(world_.Get(), update_behavior_,
@@ -177,9 +176,17 @@ void ImageLoader::Dispose() {
       << "; has pending load event=" << pending_load_event_.IsActive()
       << ", has pending error event=" << pending_error_event_.IsActive();
 
+  record_replay_delay_.OnCollected();
   if (image_content_) {
     delay_until_image_notify_finished_ = nullptr;
   }
+}
+
+// static
+void ImageLoader::RecordReplayTakeDelay(
+    ImageLoader* loader,
+    std::unique_ptr<IncrementLoadEventDelayCount>& taken) {
+  taken = std::move(loader->delay_until_image_notify_finished_);
 }
 
 static bool ImageTypeNeedsDecode(const Image& image) {
@@ -285,6 +292,7 @@ void ImageLoader::Trace(Visitor* visitor) const {
   visitor->Trace(image_content_for_image_document_);
   visitor->Trace(element_);
   visitor->Trace(decode_requests_);
+  visitor->Trace(record_replay_delay_);
   ImageResourceObserver::Trace(visitor);
 }
 
@@ -411,9 +419,8 @@ inline void ImageLoader::EnqueueImageLoadingMicroTask(
     UpdateFromElementBehavior update_behavior) {
   auto task = std::make_unique<Task>(this, update_behavior);
   pending_task_ = task->GetWeakPtr();
-  recordreplay::Assert(
-      "[RUN-1333] ImageLoader::EnqueueImageLoadingMicroTask %d",
-      element_->RecordReplayId());
+  recordreplay::Assert("ImageLoader::EnqueueImageLoadingMicroTask %d",
+                       element_->RecordReplayId());
   element_->GetDocument().GetAgent().event_loop()->EnqueueMicrotask(
       BindOnce(&Task::Run, std::move(task)));
   delay_until_do_update_from_element_ =
@@ -593,9 +600,8 @@ void ImageLoader::DoUpdateFromElement(const DOMWrapperWorld* world,
       params.SetLazyImageNonBlocking();
     }
 
-    recordreplay::Assert(
-        "[TT-418-1118] ImageLoader::DoUpdateFromElement A %d",
-        element_->RecordReplayId());
+    recordreplay::Assert("ImageLoader::DoUpdateFromElement.A %d",
+                         element_->RecordReplayId());
 
     new_image_content = ImageResourceContent::Fetch(params, document.Fetcher());
 
@@ -619,14 +625,12 @@ void ImageLoader::DoUpdateFromElement(const DOMWrapperWorld* world,
     RejectPendingDecodes(update_type);
 
   recordreplay::Assert(
-      "[TT-418-1118] ImageLoader::DoUpdateFromElement B %d %d %d layout=%d %d",
-      update_behavior,
-      !!old_image_content,
+      "ImageLoader::DoUpdateFromElement.B %d %d %d layout=%d %d",
+      update_behavior, !!old_image_content,
       new_image_content == old_image_content,
 
       !!element_->GetLayoutObject(),
-      element_->GetLayoutObject() && element_->GetLayoutObject()->IsImage()
-  );
+      element_->GetLayoutObject() && element_->GetLayoutObject()->IsImage());
 
   if (update_behavior == kUpdateSizeChanged && element_->GetLayoutObject() &&
       element_->GetLayoutObject()->IsImage() &&
@@ -670,7 +674,7 @@ void ImageLoader::DoUpdateFromElement(const DOMWrapperWorld* world,
     }
   }
 
-  recordreplay::Assert("[TT-418-1118] ImageLoader::DoUpdateFromElement C");
+  recordreplay::Assert("ImageLoader::DoUpdateFromElement.C");
 
   ResetAnimation(update_behavior == kUpdateForcedReload
                      ? ResetTimeline::kAll
@@ -729,7 +733,7 @@ void ImageLoader::UpdateFromElement(UpdateFromElementBehavior update_behavior,
   const KURL image_source_kurl = ImageSourceToKURL(image_source_url);
   if (ShouldLoadImmediately(image_source_kurl) &&
       update_behavior != kUpdateFromMicrotask) {
-    recordreplay::Assert("[Run-1333] ImageLoader::UpdateFromElement %d",
+    recordreplay::Assert("ImageLoader::UpdateFromElement %d",
                          element_->RecordReplayId());
     DoUpdateFromElement(element_->GetExecutionContext()->GetCurrentWorld(),
                         update_behavior, &image_source_kurl, UpdateType::kSync,
@@ -828,6 +832,10 @@ void ImageLoader::ImageChanged(ImageResourceContent* content,
       !RuntimeEnabledFeatures::LazyImageConformantLoadEventTimingEnabled()) {
     delay_until_image_notify_finished_ =
         std::make_unique<IncrementLoadEventDelayCount>(document);
+    if (recordreplay::IsRecordingOrReplaying() &&
+        !record_replay_delay_.IsTracked()) {
+      record_replay_delay_.Track(v8::Isolate::TryGetCurrent(), this);
+    }
   }
 }
 
@@ -979,13 +987,10 @@ void ImageLoader::UpdateLayoutObject() {
   // change is happening between two images.
   ImageResourceContent* cached_image_content = image_resource->CachedImage();
 
-  recordreplay::Assert(
-      "[TT-418-1118] ImageLoader::UpdateLayoutObject %d %d %d %d",
-      !!cached_image_content,
-      !!image_complete_,
-      image_content_ == cached_image_content,
-      !!cached_image_content
-  );
+  recordreplay::Assert("ImageLoader::UpdateLayoutObject %d %d %d %d",
+                       !!cached_image_content, !!image_complete_,
+                       image_content_ == cached_image_content,
+                       !!cached_image_content);
 
   if (image_content_ != cached_image_content &&
       (image_complete_ || !cached_image_content))

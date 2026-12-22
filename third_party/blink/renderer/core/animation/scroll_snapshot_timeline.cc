@@ -88,7 +88,7 @@ V8CSSNumberish* ScrollSnapshotTimeline::duration() {
 
 void ScrollSnapshotTimeline::ResolveTimelineOffsets() const {
   TimelineRange timeline_range = GetTimelineRange();
-  for (Animation* animation : GetAnimations()) {
+  for (Animation* animation : GetAnimations().RecordReplayLive()) {
     animation->ResolveTimelineOffsets(timeline_range);
   }
 }
@@ -203,7 +203,7 @@ void ScrollSnapshotTimeline::Trace(Visitor* visitor) const {
 }
 
 void ScrollSnapshotTimeline::InvalidateEffectTargetStyle() const {
-  for (Animation* animation : GetAnimations()) {
+  for (Animation* animation : GetAnimations().RecordReplayLive()) {
     animation->InvalidateEffectTargetStyle();
   }
 }
@@ -236,7 +236,7 @@ bool ScrollSnapshotTimeline::UpdateSnapshotInternal(bool service_animations) {
     SetHasPendingCompositorUpdate(true);
   }
 
-  const auto& animations = GetAnimations();
+  const RecordReplayWeakSet<Animation>& animations = GetAnimations();
 
   auto should_skip_validation = [service_animations](Animation* animation) {
     // For scroll-driven aimations, we should avoid setting a deferred start
@@ -279,7 +279,7 @@ bool ScrollSnapshotTimeline::UpdateSnapshotInternal(bool service_animations) {
     update_triggers_ = false;
   }
 
-  for (Animation* animation : animations) {
+  for (Animation* animation : animations.RecordReplayLive()) {
     if (should_skip_validation(animation)) {
       continue;
     }

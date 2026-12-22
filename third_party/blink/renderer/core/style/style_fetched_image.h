@@ -99,6 +99,7 @@ class CORE_EXPORT StyleFetchedImage final : public StyleImage,
   bool CanBeSpeculativelyDecoded() const override;
 
   Member<ImageResourceContent> image_;
+  int record_replay_release_id_ = 0;
   Member<const CSSUrlData> url_data_;
   Member<Document> document_;
 

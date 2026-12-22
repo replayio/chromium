@@ -4,6 +4,7 @@
 
 #include "third_party/blink/renderer/platform/graphics/image_decoder_wrapper.h"
 
+#include "base/record_replay.h"
 #include "base/system/sys_info.h"
 #include "base/trace_event/trace_event.h"
 #include "third_party/blink/public/platform/platform.h"
@@ -109,9 +110,14 @@ bool ImageDecoderWrapper::Decode(ImageDecoderFactory* factory,
   ImageDecoder* decoder = nullptr;
   std::unique_ptr<ImageDecoder> new_decoder;
 
-  const bool resume_decoding = ImageDecodingStore::Instance().LockDecoder(
-      generator_, pixmap_.dimensions(), PixmapAlphaOption(pixmap_), client_id_,
-      &decoder);
+  // [RecordReplay] Decodes that run with recorded events disallowed, such as
+  // those of bitmap glyphs in a tile's raster, may not happen when replaying,
+  // so they keep out of the store that recorded threads share.
+  const bool use_store = !recordreplay::AreEventsDisallowed();
+  const bool resume_decoding =
+      use_store && ImageDecodingStore::Instance().LockDecoder(
+                       generator_, pixmap_.dimensions(),
+                       PixmapAlphaOption(pixmap_), client_id_, &decoder);
   DCHECK(!resume_decoding || decoder);
 
   if (resume_decoding) {
@@ -199,7 +205,7 @@ bool ImageDecoderWrapper::Decode(ImageDecoderFactory* factory,
       ImageDecodingStore::Instance().UnlockDecoder(generator_, client_id_,
                                                    decoder);
     }
-  } else if (!should_remove_decoder) {
+  } else if (!should_remove_decoder && use_store) {
     // If we have a newly created decoder which we don't want to remove, add
     // it to the cache.
     ImageDecodingStore::Instance().InsertDecoder(generator_, client_id_,

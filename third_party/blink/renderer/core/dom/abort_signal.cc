@@ -47,7 +47,7 @@ class OnceCallbackAlgorithm final : public AbortSignal::Algorithm {
   ~OnceCallbackAlgorithm() override = default;
 
   void Run() override {
-    recordreplay::Assert("[RUN-1182] OnceCallbackAlgorithm::Run");
+    recordreplay::Assert("OnceCallbackAlgorithm::Run");
     std::move(callback_).Run();
   }
 
@@ -212,7 +212,7 @@ ExecutionContext* AbortSignal::GetExecutionContext() const {
 }
 
 AbortSignal::AlgorithmHandle* AbortSignal::AddAlgorithm(Algorithm* algorithm) {
-  recordreplay::Assert("[RUN-1182] AbortSignal::AddAlgorithm v1 %d %d",
+  recordreplay::Assert("AbortSignal::AddAlgorithm.v1 %d %d",
                        recordreplay::PointerId(this), aborted());
 
   if (aborted() || composition_manager_->IsSettled()) {
@@ -228,7 +228,7 @@ AbortSignal::AlgorithmHandle* AbortSignal::AddAlgorithm(Algorithm* algorithm) {
 
 AbortSignal::AlgorithmHandle* AbortSignal::AddAlgorithm(
     base::OnceClosure algorithm) {
-  recordreplay::Assert("[RUN-1182] AbortSignal::AddAlgorithm v2 %d %d",
+  recordreplay::Assert("AbortSignal::AddAlgorithm.v2 %d %d",
                        recordreplay::PointerId(this), aborted());
 
   if (aborted() || composition_manager_->IsSettled()) {
@@ -258,10 +258,11 @@ void AbortSignal::SignalAbort(ScriptState* script_state,
                               SignalAbortPassKey) {
   DCHECK(!reason.IsEmpty());
 
-  recordreplay::Assert("[RUN-1182] AbortSignal::SignalAbort %d", recordreplay::PointerId(this));
+  recordreplay::Assert("AbortSignal::SignalAbort %d",
+                       recordreplay::PointerId(this));
 
   if (aborted()) {
-    recordreplay::Assert("[RUN-1182] AbortSignal::SignalAbort #1");
+    recordreplay::Assert("AbortSignal::SignalAbort.1");
     return;
   }
 
@@ -270,16 +271,17 @@ void AbortSignal::SignalAbort(ScriptState* script_state,
       DynamicTo<SourceSignalCompositionManager>(composition_manager_.Get());
   // `SignalAbort` can only be called on source signals.
   CHECK(source_signal_manager);
+  const auto& dependent_signals = source_signal_manager->GetDependentSignals();
   HeapVector<Member<AbortSignal>> dependent_signals_to_abort;
   dependent_signals_to_abort.ReserveInitialCapacity(
-      source_signal_manager->GetDependentSignals().size());
+      dependent_signals.RecordReplayUnpolled().size());
 
   // Set the abort reason for this signal and any unaborted dependent signals so
   // that all dependent signals are aborted before JS runs in abort algorithms
   // or event dispatch.
   SetAbortReason(script_state, reason);
 
-  for (auto& signal : source_signal_manager->GetDependentSignals()) {
+  for (auto& signal : dependent_signals.RecordReplayLive()) {
     CHECK(signal.Get());
     if (!signal->aborted()) {
       signal->SetAbortReason(script_state, abort_reason_);
@@ -301,14 +303,14 @@ void AbortSignal::SetAbortReason(ScriptState* script_state,
                                  ScriptValue reason) {
   CHECK(!aborted());
   if (reason.IsUndefined()) {
-    recordreplay::Assert("[RUN-1182] AbortSignal::SignalAbort #2");
+    recordreplay::Assert("AbortSignal::SignalAbort.2");
     abort_reason_ = ScriptValue(
         script_state->GetIsolate(),
         V8ThrowDOMException::CreateOrEmpty(
             script_state->GetIsolate(), DOMExceptionCode::kAbortError,
             "signal is aborted with undefined reason"));
   } else {
-    recordreplay::Assert("[RUN-1182] AbortSignal::SignalAbort #3");
+    recordreplay::Assert("AbortSignal::SignalAbort.3");
     abort_reason_ = reason;
   }
 }
@@ -316,26 +318,28 @@ void AbortSignal::SetAbortReason(ScriptState* script_state,
 void AbortSignal::RunAbortSteps() {
   CHECK(!is_running_abort_steps_);
   base::AutoReset<bool> scope(&is_running_abort_steps_, true);
+  const auto& algorithms = abort_algorithms_.RecordReplayUnpolled();
   SCOPED_CRASH_KEY_NUMBER("AbortSignal", "size_before",
-                          static_cast<int>(abort_algorithms_.size()));
+                          static_cast<int>(algorithms.size()));
 
   // TODO(crbug.com/40068730): Remove after root-causing the bug. This is meant
   // to help determine if running the algorithms is changing the set or
   // invalidating the iterator unexpectedly.
-  for (AbortSignal::AlgorithmHandle* handle : abort_algorithms_) {
+  for (AbortSignal::AlgorithmHandle* handle : algorithms) {
     CHECK(handle);
   }
 
-  for (AbortSignal::AlgorithmHandle* handle : abort_algorithms_) {
+  for (AbortSignal::AlgorithmHandle* handle :
+       abort_algorithms_.RecordReplayLive()) {
     SCOPED_CRASH_KEY_NUMBER("AbortSignal", "current_size",
-                            static_cast<int>(abort_algorithms_.size()));
+                            static_cast<int>(algorithms.size()));
     CHECK(handle);
     CHECK(handle->GetAlgorithm());
-    recordreplay::Assert("[RUN-1182] AbortSignal::SignalAbort #4");
+    recordreplay::Assert("AbortSignal::SignalAbort.4");
     handle->GetAlgorithm()->Run();
   }
 
-  recordreplay::Assert("[RUN-1182] AbortSignal::SignalAbort Done");
+  recordreplay::Assert("AbortSignal::SignalAbort.Done");
 
   DispatchEvent(*Event::Create(event_type_names::kAbort), "AbortSignal::SignalAbort");
 }

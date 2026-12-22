@@ -33,6 +33,7 @@
 #include "third_party/blink/public/common/features.h"
 #include "third_party/blink/public/platform/scheduler/web_thread_scheduler.h"
 #include "third_party/blink/renderer/platform/allow_discouraged_type.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_weak_set.h"
 #include "third_party/blink/renderer/platform/instrumentation/tracing/trace_event.h"
 #include "third_party/blink/renderer/platform/platform_export.h"
 #include "third_party/blink/renderer/platform/scheduler/common/features.h"
@@ -303,8 +304,6 @@ class PLATFORM_EXPORT MainThreadSchedulerImpl
   scoped_refptr<base::sequence_manager::TaskQueue> NewTaskQueueForTest();
 
   void RemoveAgentGroupScheduler(AgentGroupSchedulerImpl*);
-  // See RecordReplayGCRelease.
-  void RecordReplayForgetAgentGroupScheduler(AgentGroupSchedulerImpl*);
   void AddPageScheduler(PageSchedulerImpl*);
   void RemovePageScheduler(PageSchedulerImpl*);
 
@@ -828,7 +827,7 @@ class PLATFORM_EXPORT MainThreadSchedulerImpl
 
     Vector<AgentGroupSchedulerScope> agent_group_scheduler_scope_stack;
 
-    Persistent<GCedHeapHashSet<WeakMember<AgentGroupSchedulerImpl>, blink::WeakMemberHashRecordReplayId<AgentGroupSchedulerImpl>>>
+    Persistent<GCedRecordReplayWeakSet<AgentGroupSchedulerImpl>>
         agent_group_schedulers;
     // Task queues that have been detached from their scheduler and may have
     // pending tasks that need to run.

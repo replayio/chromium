@@ -48,7 +48,7 @@ PendingAnimations::PendingAnimations(Document& document)
       inside_timer_fired_(false) {}
 
 void PendingAnimations::Add(Animation* animation) {
-  recordreplay::Assert("[RUN-1641] PendingAnimations::Add");
+  recordreplay::Assert("PendingAnimations::Add");
 
   DCHECK(animation);
   DCHECK_EQ(pending_.Find(animation), kNotFound);

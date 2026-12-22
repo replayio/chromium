@@ -31,6 +31,7 @@
 
 #include "base/containers/span.h"
 #include "base/memory/scoped_refptr.h"
+#include "base/record_replay.h"
 #include "base/synchronization/lock.h"
 #include "cc/paint/paint_image.h"
 #include "third_party/blink/renderer/platform/image-decoders/image_decoder.h"
@@ -172,13 +173,21 @@ class PLATFORM_EXPORT ImageFrameGenerator final
 
   // Ordered while recording/replaying: a raster worker's decode learns whether
   // a frame has alpha, and the main thread's pre-paint reads it to decide
-  // whether a box's background is hidden and needs invalidating.
-  mutable base::Lock has_alpha_lock_{"ImageFrameGenerator.has_alpha_lock_"};
+  // whether a box's background is hidden and needs invalidating. These locks
+  // are left unordered in a generator Skia makes to draw a bitmap glyph (e.g.
+  // an emoji) in a tile's raster, which runs with recorded events disallowed
+  // and is all that uses the generator.
+  mutable base::Lock has_alpha_lock_{
+      recordreplay::AreEventsDisallowed()
+          ? nullptr
+          : "ImageFrameGenerator.has_alpha_lock_"};
   Vector<bool> has_alpha_ GUARDED_BY(has_alpha_lock_);
 
   struct ClientLock {
     int ref_count = 0;
-    base::Lock lock{"ImageFrameGenerator::ClientLock"};
+    base::Lock lock{recordreplay::AreEventsDisallowed()
+                        ? nullptr
+                        : "ImageFrameGenerator::ClientLock"};
   };
 
   mutable base::Lock generator_lock_;

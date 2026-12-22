@@ -46,6 +46,7 @@ CanvasCaptureMediaStreamTrack::CanvasCaptureMediaStreamTrack(
       canvas_element_(track.canvas_element_),
       draw_listener_(track.draw_listener_) {
   canvas_element_->AddListener(draw_listener_.Get());
+  RecordReplayPinUnlessCollectible();
 }
 
 CanvasCaptureMediaStreamTrack::CanvasCaptureMediaStreamTrack(
@@ -57,6 +58,7 @@ CanvasCaptureMediaStreamTrack::CanvasCaptureMediaStreamTrack(
   draw_listener_ =
       MakeGarbageCollected<AutoCanvasDrawListener>(std::move(handler));
   canvas_element_->AddListener(draw_listener_.Get());
+  RecordReplayPinUnlessCollectible();
 }
 
 CanvasCaptureMediaStreamTrack::CanvasCaptureMediaStreamTrack(
@@ -74,6 +76,15 @@ CanvasCaptureMediaStreamTrack::CanvasCaptureMediaStreamTrack(
                                                      frame_rate, context);
   }
   canvas_element_->AddListener(draw_listener_.Get());
+  RecordReplayPinUnlessCollectible();
+}
+
+void CanvasCaptureMediaStreamTrack::RecordReplayPinUnlessCollectible() {
+  // Every listener here is an AutoCanvasDrawListener.
+  if (!static_cast<AutoCanvasDrawListener*>(draw_listener_.Get())
+           ->RecordReplayCollectible()) {
+    RecordReplayPinWhileLive();
+  }
 }
 
 }  // namespace blink

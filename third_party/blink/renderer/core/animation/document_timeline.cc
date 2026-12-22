@@ -197,7 +197,7 @@ void DocumentTimeline::PauseAnimationsForTesting(AnimationTimeDelta hold_time) {
 }
 
 void DocumentTimeline::SetPlaybackRate(double playback_rate) {
-  recordreplay::Assert("[RUN-1436] DocumentTimeline::SetPlaybackRate");
+  recordreplay::Assert("DocumentTimeline::SetPlaybackRate");
 
   if (!IsActive())
     return;
@@ -226,7 +226,7 @@ double DocumentTimeline::PlaybackRate() const {
 void DocumentTimeline::InvalidateKeyframeEffects(
     const TreeScope& tree_scope,
     const StyleChangeReasonForTracing& reason) {
-  for (const auto& animation : animations_)
+  for (const auto& animation : animations_.RecordReplayLive())
     animation->InvalidateKeyframeEffect(tree_scope, reason);
 }
 

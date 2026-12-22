@@ -318,7 +318,7 @@ class CORE_EXPORT EmptyLocalFrameClient : public LocalFrameClient {
   bool InShadowTree() const override { return false; }
 
   void WillBeDetached() override {}
-  void Detached(FrameDetachType) override {}
+  void Detached(FrameDetachType) override;
 
   void DispatchFinalizeRequest(ResourceRequest&) override {}
   std::optional<KURL> DispatchWillSendRequest(

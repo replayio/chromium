@@ -269,7 +269,7 @@ void RealtimeAudioDestinationHandler::Render(
   // The main thread allows or stops pulling while the audio thread renders, so
   // which render quantum sees the change is recorded.
   bool allow_pulling_audio_graph = recordreplay::RecordReplayValue(
-      "RealtimeAudioDestinationHandler::Render allow_pulling_audio_graph",
+      "RealtimeAudioDestinationHandler::Render.allow_pulling_audio_graph",
       IsPullingAudioGraphAllowed());
   if (allow_pulling_audio_graph) {
     // Renders the graph by pulling all the inputs to this node. This will in
@@ -278,7 +278,7 @@ void RealtimeAudioDestinationHandler::Render(
         Input(0).Pull(destination_bus, number_of_frames);
 
     REPLAY_ASSERT(
-        "RealtimeAudioDestinationHandler::Render afterPull %d %d %d %u",
+        "RealtimeAudioDestinationHandler::Render afterPull=%d %d %d %u",
         !!rendered_bus.get(), rendered_bus.get() == destination_bus,
         destination_bus->IsSilent(), destination_bus->NumberOfChannels());
     DCHECK(rendered_bus);

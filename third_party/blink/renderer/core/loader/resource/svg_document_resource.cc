@@ -69,7 +69,8 @@ SVGDocumentResource::SVGDocumentResource(
                    ResourceType::kSVGDocument,
                    options,
                    decoder_options),
-      content_(content) {}
+      content_(content),
+      record_replay_id_(recordreplay::NewIdMainThread("SVGDocumentResource")) {}
 
 bool SVGDocumentResource::CanUseCacheValidator() const {
   // Disallow revalidation while the content is still pending. This is

@@ -17,6 +17,7 @@
 #include "third_party/blink/renderer/core/svg/svg_resource_client.h"
 #include "third_party/blink/renderer/core/svg/svg_resource_document_content.h"
 #include "third_party/blink/renderer/core/svg/svg_uri_reference.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/bindings/script_forbidden_scope.h"
 #include "third_party/blink/renderer/platform/loader/fetch/fetch_initiator_type_names.h"
 #include "third_party/blink/renderer/platform/loader/fetch/fetch_parameters.h"
@@ -242,6 +243,7 @@ bool SVGResource::FindCycle(SVGResourceClient& client) const {
 LocalSVGResource::LocalSVGResource(TreeScope& tree_scope,
                                    const AtomicString& id)
     : tree_scope_(tree_scope) {
+  INIT_RECORD_REPLAY_ID_MAIN_THREAD(LocalSVGResource);
   target_ = SVGURIReference::ObserveTarget(
       id_observer_, tree_scope, id,
       BindRepeating(&LocalSVGResource::TargetChanged, WrapWeakPersistent(this),
@@ -249,7 +251,7 @@ LocalSVGResource::LocalSVGResource(TreeScope& tree_scope,
 }
 
 void LocalSVGResource::Unregister() {
-  recordreplay::Assert("[RUN-2424-3227] LocalSVGResource::Unregister");
+  recordreplay::Assert("LocalSVGResource::Unregister");
   SVGURIReference::UnobserveTarget(id_observer_);
 }
 
@@ -422,10 +424,14 @@ ExternalSVGResourceImageContent::ExternalSVGResourceImageContent(
     const AtomicString& fragment)
     : image_content_(image_content), fragment_(fragment) {
   image_content_->AddObserver(this);
+  record_replay_release_id_ =
+      image_content_->RecordReplayTrackObserverCollection(this);
 }
 
 void ExternalSVGResourceImageContent::Prefinalize() {
-  image_content_->DidRemoveObserver();
+  if (!RecordReplayGCRelease::OnCollected(record_replay_release_id_)) {
+    image_content_->DidRemoveObserver();
+  }
   image_content_ = nullptr;
 }
 

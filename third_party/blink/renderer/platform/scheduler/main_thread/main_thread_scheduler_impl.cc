@@ -49,7 +49,6 @@
 #include "third_party/blink/public/platform/scheduler/web_renderer_process_type.h"
 #include "third_party/blink/public/platform/web_input_event_result.h"
 #include "third_party/blink/renderer/platform/bindings/parkable_string_manager.h"
-#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/bindings/v8_per_isolate_data.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_vector.h"
 #include "third_party/blink/renderer/platform/instrumentation/resource_coordinator/renderer_resource_coordinator.h"
@@ -580,7 +579,7 @@ MainThreadSchedulerImpl::MainThreadOnly::MainThreadOnly(
       last_frame_time(now),
       agent_group_schedulers(
           MakeGarbageCollected<
-              GCedHeapHashSet<WeakMember<AgentGroupSchedulerImpl>, blink::WeakMemberHashRecordReplayId<AgentGroupSchedulerImpl>>>()),
+              GCedRecordReplayWeakSet<AgentGroupSchedulerImpl>>()),
       message_pump(
           main_thread_scheduler_impl->sequence_manager_->GetMessagePump()) {}
 
@@ -1285,14 +1284,6 @@ void MainThreadSchedulerImpl::PerformMicrotaskCheckpoint() {
   if (isolate())
     EventLoop::PerformIsolateGlobalMicrotasksCheckpoint(isolate());
 
-  // So that the agent group schedulers the recording's GC collected are gone
-  // from the set below in the replay as well.
-  RecordReplayGCRelease::ForcePoll(isolate());
-  REPLAY_ASSERT(
-      "[RUN-2056-2298] MainThreadSchedulerImpl::PerformMicrotaskCheckpoint %d %d %u",
-      recordreplay::PointerId(this), !!isolate(),
-      main_thread_only().agent_group_schedulers->size());
-
   // Perform a microtask checkpoint for each AgentSchedulingGroup. This
   // really should only be the ones that are not frozen but AgentSchedulingGroup
   // does not have that concept yet.
@@ -1310,27 +1301,14 @@ void MainThreadSchedulerImpl::PerformMicrotaskCheckpoint() {
        *main_thread_only().agent_group_schedulers) {
     schedulers.push_back(scheduler);
   }
-  // The poll above leaves the set with the same schedulers on both sides, but
-  // not in the same order. The order follows the table's layout, which differs
-  // once schedulers the recording's GC collected leave it: the GC clears their
-  // slots, while the replay's release erases them, and erase() can shrink the
-  // table and rehash it. Walking the schedulers in the order they were made
-  // runs each one's agents at the same points on both sides.
-  if (recordreplay::IsRecordingOrReplaying("pointer-ids")) {
-    std::sort(schedulers.begin(), schedulers.end(),
-              [](const Member<AgentGroupSchedulerImpl>& a,
-                 const Member<AgentGroupSchedulerImpl>& b) {
-                return recordreplay::CompareByRecordReplayId()(a.Get(),
-                                                               b.Get());
-              });
-  }
+  main_thread_only().agent_group_schedulers->RecordReplayDropReleased(
+      schedulers);
   for (AgentGroupSchedulerImpl* agent_group_scheduler : schedulers) {
     DCHECK(main_thread_only().agent_group_schedulers->Contains(
         agent_group_scheduler));
     agent_group_scheduler->PerformMicrotaskCheckpoint();
   }
-  REPLAY_ASSERT(
-      "[RUN-2056] MainThreadSchedulerImpl::PerformMicrotaskCheckpoint Done");
+  REPLAY_ASSERT("MainThreadSchedulerImpl::PerformMicrotaskCheckpoint.Done");
 }
 
 // static
@@ -1540,8 +1518,7 @@ bool MainThreadSchedulerImpl::ShouldYieldForHighPriorityWork() {
   helper_.CheckOnValidThread();
 
   REPLAY_ASSERT_MAYBE_EVENTS_DISALLOWED(
-      "[RUN-1335-1336] MainThreadSchedulerImpl::ShouldYieldForHighPriorityWork "
-      "A %d",
+      "MainThreadSchedulerImpl::ShouldYieldForHighPriorityWork.A %d",
       helper_.IsShutdown());
 
   if (helper_.IsShutdown()) {
@@ -1549,8 +1526,7 @@ bool MainThreadSchedulerImpl::ShouldYieldForHighPriorityWork() {
   }
 
   REPLAY_ASSERT_MAYBE_EVENTS_DISALLOWED(
-      "[RUN-1335-1336] MainThreadSchedulerImpl::ShouldYieldForHighPriorityWork "
-      "B");
+      "MainThreadSchedulerImpl::ShouldYieldForHighPriorityWork.B");
 
   MaybeUpdatePolicy();
 
@@ -2260,8 +2236,7 @@ void MainThreadSchedulerImpl::DispatchRequestBeginMainFrameNotExpected(
     return;
   }
   REPLAY_ASSERT(
-      "[TT-1367-1371] "
-      "MainThreadSchedulerImpl::DispatchRequestBeginMainFrameNotExpected A %d "
+      "MainThreadSchedulerImpl::DispatchRequestBeginMainFrameNotExpected.A %d "
       "%u",
       recordreplay::PointerId(this), main_thread_only().page_schedulers.size());
 
@@ -2279,7 +2254,8 @@ void MainThreadSchedulerImpl::DispatchRequestBeginMainFrameNotExpected(
             recordreplay::CompareByPointerId());
   for (WidgetSchedulerImpl* widget_scheduler : widget_schedulers) {
     REPLAY_ASSERT(
-        "[TT-1367-1371] MainThreadSchedulerImpl::DispatchRequestBeginMainFrameNotExpected B %d",
+        "MainThreadSchedulerImpl::DispatchRequestBeginMainFrameNotExpected.B "
+        "%d",
         recordreplay::PointerId(widget_scheduler));
 
     widget_scheduler->RequestBeginMainFrameNotExpected(has_tasks);
@@ -2460,9 +2436,8 @@ void MainThreadSchedulerImpl::RemoveAgentGroupScheduler(
   DCHECK(main_thread_only().agent_group_schedulers);
   DCHECK(main_thread_only().agent_group_schedulers->Contains(
       agent_group_scheduler));
-  REPLAY_ASSERT(
-      "[RUN-2056-2316] MainThreadSchedulerImpl::RemoveAgentGroupScheduler %d",
-      agent_group_scheduler->RecordReplayId());
+  REPLAY_ASSERT("MainThreadSchedulerImpl::RemoveAgentGroupScheduler %d",
+                agent_group_scheduler->RecordReplayId());
   main_thread_only().agent_group_schedulers->erase(agent_group_scheduler);
 }
 
@@ -2593,19 +2568,13 @@ void MainThreadSchedulerImpl::AddAgentGroupScheduler(
   bool is_new_entry = main_thread_only()
                           .agent_group_schedulers->insert(agent_group_scheduler)
                           .is_new_entry;
-  REPLAY_ASSERT(
-      "[RUN-2056-2316] MainThreadSchedulerImpl::AddAgentGroupScheduler %d %d",
-      agent_group_scheduler->RecordReplayId(), is_new_entry);
+  REPLAY_ASSERT("MainThreadSchedulerImpl::AddAgentGroupScheduler %d %d",
+                agent_group_scheduler->RecordReplayId(), is_new_entry);
   DCHECK(is_new_entry);
 
   if (recordreplay::IsRecordingOrReplaying()) {
     agent_group_scheduler->RecordReplayTrackRelease();
   }
-}
-
-void MainThreadSchedulerImpl::RecordReplayForgetAgentGroupScheduler(
-    AgentGroupSchedulerImpl* agent_group_scheduler) {
-  main_thread_only().agent_group_schedulers->erase(agent_group_scheduler);
 }
 
 void MainThreadSchedulerImpl::AddPageScheduler(

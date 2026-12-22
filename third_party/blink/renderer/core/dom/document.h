@@ -3174,7 +3174,8 @@ class CORE_EXPORT Document : public ContainerNode,
   // to be called to notify any clients about a change in layout attachment
   // state. Should be populated during layout detach or style recalc, and be
   // empty before and after those operations.
-  HeapHashSet<Member<LocalSVGResource>> svg_resources_needing_invalidation_;
+  HeapHashSet<Member<LocalSVGResource>, blink::MemberHashRecordReplayId<LocalSVGResource>>
+      svg_resources_needing_invalidation_;
 
   ParserSynchronizationPolicy parser_sync_policy_ = kAllowDeferredParsing;
 

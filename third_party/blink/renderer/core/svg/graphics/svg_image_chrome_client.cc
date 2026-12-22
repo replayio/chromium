@@ -33,6 +33,7 @@
 
 #include "base/task/single_thread_task_runner.h"
 #include "third_party/blink/renderer/core/svg/graphics/svg_image.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/graphics/image_observer.h"
 #include "third_party/blink/renderer/platform/scheduler/public/thread_scheduler.h"
 
@@ -139,6 +140,14 @@ void SVGImageChromeClient::SetTimerForTesting(
 }
 
 void SVGImageChromeClient::AnimationTimerFired(TimerBase*) {
+  // While recording, the GC clears the image's observer at points which don't
+  // replay, so the GC releases due run first to make both sides agree on it.
+  // The poll goes above the upstream check below, which then also catches an
+  // image a release destroyed, so the upstream code stays unchanged. It runs
+  // only while the image is alive: once the image is gone, the GC can collect
+  // this client, whose timer then fires on only one side, and the poll records.
+  if (image_)
+    RecordReplayGCRelease::ForcePoll();
   if (!image_)
     return;
 

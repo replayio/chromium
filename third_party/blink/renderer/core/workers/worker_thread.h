@@ -210,8 +210,7 @@ class CORE_EXPORT WorkerThread : public Thread::TaskObserver {
     std::sort(threads.begin(), threads.end(),
               recordreplay::CompareByPointerId());
 
-    recordreplay::Assert("[RUN-1537-1689] CallOnAllWorkerThreads %zu",
-                         threads.size());
+    recordreplay::Assert("CallOnAllWorkerThreads %zu", threads.size());
 
     for (WorkerThread* thread : threads) {
       PostCrossThreadTask(

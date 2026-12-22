@@ -526,7 +526,7 @@ CSSValue& StyleResolverState::ResolveGradients(CSSValue& value) const {
 }
 
 void StyleResolverState::UpdateFont() {
-  recordreplay::Assert("[RUN-1436-2226] StyleResolverState::UpdateFont %d",
+  recordreplay::Assert("StyleResolverState::UpdateFont %d",
                        GetElement().RecordReplayId());
   GetFontBuilder().CreateFont(StyleBuilder(), ParentStyle());
   if (css_to_length_conversion_data_dirty_) {

@@ -846,8 +846,8 @@ void HttpResponseHeaders::ParseStatusLine(std::string_view line,
   // base::StringToInt malfunctions and returns zero given a valid numeric input.
   // The underlying reason has not been identified (see backend issue 2078),
   // and for now we workaround this by forcing the code to match when replaying.
-  response_code_ = recordreplay::RecordReplayValue("HttpResponseHeaders::ParseStatusLine response code",
-                                                   response_code_);
+  response_code_ = recordreplay::RecordReplayValue(
+      "HttpResponseHeaders::ParseStatusLine.response.code", response_code_);
 }
 
 size_t HttpResponseHeaders::FindHeader(size_t from,

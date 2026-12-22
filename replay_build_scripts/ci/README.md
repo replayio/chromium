@@ -18,7 +18,7 @@ Scope: Linux x86_64 on the elastic build pool's `queue=runtime` hosts, and macOS
 | 5 | host | build image `chromium-build:<Dockerfile hash>-u<uid>` if absent, and mark it used | `ci/build-image.sh ensure` |
 | 6 | container | `origin/HEAD` → `origin/main`, check the commit is complete, checkout, and write the DEPS revisions of Replay's forks to `.replay-dep-pins` (`gclient revinfo`) | `ci/container/sync.sh checkout` |
 | 6a | host | each of those revisions a dependency already here does not have, fetched depth 1 over the agent's SSH identity, with a ref to hold it | `ci/checkout.sh` (`prefetch_fork_pins`) |
-| 6b | container | `gclient sync --nohooks --no-history -D`, `gclient runhooks`, re-stamp `LASTCHANGE`. `.replay-synced` is removed before step 6 and written after this, so a sync that was killed leaves a checkout that says so | `ci/container/sync.sh deps`, `ci/checkout.sh` |
+| 6b | container | `gclient sync --nohooks --no-history -D`, `gclient runhooks`, the Linux PGO profile (`tools/update_pgo_profiles.py`), re-stamp `LASTCHANGE`. `.replay-synced` is removed before step 6 and written after this, so a sync that was killed leaves a checkout that says so | `ci/container/sync.sh deps`, `ci/checkout.sh` |
 | 7 | container | driver download + embed, image check, remote-exec check, `args.gn`, `gn gen`, `autoninja` (siso). Refused unless `.replay-synced` is there (`--require-synced`) | `build.cjs`, `ci/build-in-container.sh` |
 | 8 | host | collect logs, failed-step list; upload `logs/**` (always) | `ci/job.sh` |
 | 9 | tools container | from the tree at the commit built: package `out/Release` as `<build id>.tar.xz`, upload it to `s3://recordreplay-us-east-2{,-dev}/builds/` and copy it to `s3://recordreplay-website/downloads/` (static.replay.io), upload `<build id>.symbols.tgz` to `symbols/`, annotate the build (download links, admin app links, build id subset), write `build_id`, the symbols archive, `pak-sizes` and `entries` into `<root>/jobs/<job>/build_id/linux/x86_64` | `ci/upload-artifacts.sh`, `ci/in-tools-image.sh`, `replay_build_scripts/upload_build_artifacts.mjs` |
@@ -185,7 +185,7 @@ Not shared: checkout, out dir, gclient/cipd state, depot_tools, git object cache
 
 ## 7. Build configuration
 
-- gn args: `use_siso = true`, `use_remoteexec = true`, `use_reclient = false`, `symbol_level = 1`, `is_debug = false`, `dcheck_always_on = false`, `use_allocator_shim = false`, `enable_backup_ref_ptr_support = false`.
+- gn args: `use_siso = true`, `use_remoteexec = true`, `use_reclient = false`, `symbol_level = 1`, `is_debug = false`, `dcheck_always_on = false`, `use_allocator_shim = false`, `enable_backup_ref_ptr_support = false`; `linux_args.gn` adds `use_system_expat = false` and upstream's PGO profile with ThinLTO (`chrome_pgo_phase = 2`, `use_thin_lto = true`, `thin_lto_enable_optimizations = true`, `thin_lto_enable_cache = false`, `use_mold = false`, `v8_enable_builtins_optimization = false`).
   - `replay_build_scripts/base_args.gn`; `out/Release/args.gn` = `import("//replay_build_scripts/linux_args.gn")` (autoninja follows imports: depot_tools `gn_helper.py` `_gn_lines`)
 - Remote execution chain:
   - `.gclient` `custom_vars` → DEPS hook `configure_siso` → `build/config/siso/.sisoenv` (`SISO_REAPI_ADDRESS`, `SISO_REAPI_INSTANCE=default`, no `SISO_PROJECT`) + `backend_config/backend.star` (copy of `replay_engflow.star`)

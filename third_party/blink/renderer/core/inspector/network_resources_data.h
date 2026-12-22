@@ -130,7 +130,7 @@ class CORE_EXPORT NetworkResourcesData final
       text_encoding_name_ = text_encoding_name;
     }
 
-    const Resource* CachedResource() const { return cached_resource_.Get(); }
+    const Resource* CachedResource() const;
     void SetResource(const Resource*);
 
     XHRReplayData* XhrReplayData() const { return xhr_replay_data_.Get(); }
@@ -167,6 +167,10 @@ class CORE_EXPORT NetworkResourcesData final
     // FontResourceClearDataObserver implementation.
     void FontResourceDataWillBeCleared() override;
 
+    // For data which leaves its NetworkResourcesData, while recording or
+    // replaying.
+    void RecordReplayUntrack();
+
     void Trace(Visitor*) const override;
 
     const std::optional<SegmentedBuffer>& Data() const { return data_buffer_; }
@@ -178,6 +182,20 @@ class CORE_EXPORT NetworkResourcesData final
     [[nodiscard]] size_t RemoveResponseContent();
     size_t DecodeDataToContent();
     void ProcessCustomWeakness(const LivenessBroker&);
+
+    // What collecting the resource saves of its content.
+    struct CollectedContent {
+      bool has_content = false;
+      String content;
+      bool base64_encoded = false;
+      // Of a resource still loading.
+      scoped_refptr<const SharedBuffer> buffer;
+    };
+    static CollectedContent TakeCollectedContent(const Resource*);
+    void SaveCollectedContent(const CollectedContent&);
+    static void RecordReplayRelease(ResourceData*);
+    static std::unique_ptr<CollectedContent> RecordReplayCollectedContent(
+        std::unique_ptr<CollectedContent> recorded);
 
     Member<NetworkResourcesData> network_resources_data_;
     String request_id_;
@@ -199,7 +217,16 @@ class CORE_EXPORT NetworkResourcesData final
 
     // We use UntracedMember<> here to do custom weak processing.
     UntracedMember<const Resource> cached_resource_;
-    Member<const Resource> replay_cached_resource_strong_;
+
+    // While recording or replaying, the GC collecting the resource leaves it
+    // here until the release runs at the GC poll, on both sides (see
+    // SetResource()). Until then, when recording, cached_resource_ is null and
+    // the content the GC saved is kept here.
+    int record_replay_release_id_ = 0;
+    std::unique_ptr<CollectedContent> record_replay_collected_;
+    // While recording or replaying, the resource when its release can't be
+    // tracked.
+    Member<const Resource> record_replay_pinned_;
 
     scoped_refptr<BlobDataHandle> downloaded_file_blob_;
     scoped_refptr<net::X509Certificate> certificate_;

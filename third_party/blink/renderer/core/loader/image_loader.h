@@ -32,6 +32,7 @@
 #include "third_party/blink/renderer/core/core_export.h"
 #include "third_party/blink/renderer/core/loader/resource/image_resource_content.h"
 #include "third_party/blink/renderer/core/loader/resource/image_resource_observer.h"
+#include "third_party/blink/renderer/platform/bindings/record_replay_gc_release.h"
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
 #include "third_party/blink/renderer/platform/heap/prefinalizer.h"
 #include "third_party/blink/renderer/platform/wtf/text/atomic_string.h"
@@ -247,6 +248,16 @@ class CORE_EXPORT ImageLoader : public GarbageCollected<ImageLoader>,
   // hook at (1) might complicate the code.
   std::unique_ptr<IncrementLoadEventDelayCount>
       delay_until_image_notify_finished_;
+
+  // While recording or replaying, the delay of a collected loader ends at the
+  // GC poll.
+  static void RecordReplayTakeDelay(
+      ImageLoader* loader,
+      std::unique_ptr<IncrementLoadEventDelayCount>& taken);
+  RecordReplayGCReleasedResources<ImageLoader,
+                                  std::unique_ptr<IncrementLoadEventDelayCount>,
+                                  &ImageLoader::RecordReplayTakeDelay>
+      record_replay_delay_;
 
   TaskHandle pending_load_event_;
   TaskHandle pending_error_event_;

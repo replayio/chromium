@@ -28,6 +28,8 @@ class SelfKeepAliveCreationKey final {
   friend class CSSImageGeneratorValue;
   friend class DetachedClient;
   friend class FileSystemDirectoryHandle;
+  // Replay: kept alive while recording/replaying (replay_strong_self_).
+  friend class ImageDownloaderImpl;
   friend class InspectorFileReaderLoaderClient;
   friend class LanguageModelPromptBuilder;
   friend class MediaStreamAudioTrackUnderlyingSource;
