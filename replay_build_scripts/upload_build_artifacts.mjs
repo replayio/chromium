@@ -227,10 +227,18 @@ function prepareMacOSBinaries(buildId) {
     ? "macos-chromium-arm.tar.xz"
     : "macos-chromium.tar.xz";
 
-  // Bundle tar ball.
+  // Bundle tar ball. macOS's tar compresses on one thread by itself, so xz does
+  // it, on every core. Its default level keeps the download small.
   spawnChecked(
     "tar",
-    ["cfJ", path.join(process.cwd(), buildIdTarArchive), "Replay-Chromium.app"],
+    [
+      "-c",
+      "--use-compress-program",
+      "xz -T0",
+      "-f",
+      path.join(process.cwd(), buildIdTarArchive),
+      "Replay-Chromium.app",
+    ],
     { cwd: outdir }
   );
 

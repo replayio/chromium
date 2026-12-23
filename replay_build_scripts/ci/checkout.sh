@@ -247,6 +247,34 @@ holder_of() {
   fi
 }
 
+# Set git_dirs to the git directory of every repository in this checkout, for
+# the two cleanups below.
+#
+# After a sync that finished, they are the repositories gclient recorded in
+# .gclient_entries. Only a sync adds a repository, and CHECKOUT_SYNCED is absent
+# from before gclient runs until all of its work is done. So when it is absent,
+# a killed sync may have left a repository that gclient recorded nowhere, and
+# the whole tree is searched instead. That reads every directory of src, which
+# takes more than a minute on a Mac.
+find_git_dirs() {
+  local path
+  git_dirs=()
+  if [ -e "$CHECKOUT_SYNCED" ]; then
+    # Entries with a colon are CIPD and GCS packages, which are not repositories.
+    while IFS= read -r path; do
+      if [ -d "$CHECKOUT_ROOT/$path/.git" ]; then
+        git_dirs+=("$CHECKOUT_ROOT/$path/.git")
+      fi
+    done < <(sed -n "s/^  '\([^':]*\)': .*/\1/p" "$CHECKOUT_ROOT/.gclient_entries" 2>/dev/null)
+  fi
+  # src is always recorded: without it, the record is missing or unreadable.
+  if [[ " ${git_dirs[*]} " != *" $CHECKOUT_ROOT/src/.git "* ]]; then
+    echo "--- searching $CHECKOUT_ROOT/src for git repositories"
+    mapfile -d '' -t git_dirs < <(find "$CHECKOUT_ROOT/src" -path "$CHECKOUT_ROOT/src/out" -prune -o \
+      -type d -name .git -print0 -prune)
+  fi
+}
+
 # A fetch that was killed (canceled job, timeout) leaves its partial pack as
 # tmp_pack_* in the repository's objects/pack, and nothing removes it: the
 # checkouts never gc, and a full fetch of the fork is ~56 GB. Every repository
@@ -254,21 +282,20 @@ holder_of() {
 # has open are removed: the job holds the checkout's concurrency group, so
 # such a file belongs to no running fetch.
 remove_stale_tmp_packs() {
-  local started pack file holder
-  [ -d "$CHECKOUT_ROOT/src" ] || return 0
+  local started file holder
+  # find searches the current directory when it is given none.
+  [ ${#git_dirs[@]} -gt 0 ] || return 0
   started=$(mktemp)
-  while IFS= read -r -d '' pack; do
-    while IFS= read -r -d '' file; do
-      holder=$(holder_of "$file")
-      if [ -n "$holder" ]; then
-        echo "keeping $file: open ($holder)"
-        continue
-      fi
-      echo "removing stale $(du -h "$file" | cut -f1) $file"
-      rm -f "$file"
-    done < <(find "$pack" -maxdepth 1 -type f -name 'tmp_pack_*' ! -newer "$started" -print0)
-  done < <(find "$CHECKOUT_ROOT/src" -path "$CHECKOUT_ROOT/src/out" -prune -o \
-    -type d -path '*/.git/objects/pack' -print0)
+  while IFS= read -r -d '' file; do
+    holder=$(holder_of "$file")
+    if [ -n "$holder" ]; then
+      echo "keeping $file: open ($holder)"
+      continue
+    fi
+    echo "removing stale $(du -h "$file" | cut -f1) $file"
+    rm -f "$file"
+  done < <(find "${git_dirs[@]/%//objects/pack}" -maxdepth 1 -type f -name 'tmp_pack_*' \
+    ! -newer "$started" -print0 2>/dev/null)
   rm -f "$started"
 }
 
@@ -283,20 +310,17 @@ remove_stale_tmp_packs() {
 # git is running in this key's checkout, which the use lock is there to prevent,
 # and the sync about to run would race with it.
 remove_stale_git_locks() {
-  local git_dir file holder
-  [ -d "$CHECKOUT_ROOT/src" ] || return 0
-  while IFS= read -r -d '' git_dir; do
-    while IFS= read -r -d '' file; do
-      holder=$(holder_of "$file")
-      if [ -n "$holder" ]; then
-        die "$file is open ($holder): another git is running in ${git_dir%/.git}"
-      fi
-      echo "removing stale $file"
-      rm -f "$file"
-    done < <(find "$git_dir" -maxdepth 1 -type f -name '*.lock' -print0
-             find "$git_dir/refs" -type f -name '*.lock' -print0 2>/dev/null)
-  done < <(find "$CHECKOUT_ROOT/src" -path "$CHECKOUT_ROOT/src/out" -prune -o \
-    -type d -name .git -print0 -prune)
+  local file holder
+  [ ${#git_dirs[@]} -gt 0 ] || return 0
+  while IFS= read -r -d '' file; do
+    holder=$(holder_of "$file")
+    if [ -n "$holder" ]; then
+      die "$file is open ($holder): another git is running in ${file%%/.git/*}"
+    fi
+    echo "removing stale $file"
+    rm -f "$file"
+  done < <(find "${git_dirs[@]}" -maxdepth 1 -type f -name '*.lock' -print0
+           find "${git_dirs[@]/%//refs}" -type f -name '*.lock' -print0 2>/dev/null)
 }
 
 # seed_from <key>: fill this key's checkout from another key's, for a version
@@ -426,6 +450,7 @@ sync() {
       seed_from "$CHROMIUM_CHECKOUT_FROM"
     fi
   fi
+  find_git_dirs
   remove_stale_tmp_packs
   remove_stale_git_locks
   # src's commit is fetched here, on the host, over the remote this script's

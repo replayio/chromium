@@ -59,7 +59,8 @@ class FakeAudioWorker::Worker
   const int sample_rate_;
   const int frames_per_read_;
 
-  base::Lock worker_cb_lock_;  // Held while mutating or running |worker_cb_|.
+  // Held while mutating or running |worker_cb_|.
+  base::Lock worker_cb_lock_{"FakeAudioWorker"};
   FakeAudioWorker::Callback worker_cb_ GUARDED_BY(worker_cb_lock_);
   base::TimeTicks first_read_time_;
   int64_t frames_elapsed_;
