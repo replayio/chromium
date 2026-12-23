@@ -254,6 +254,10 @@ pub mod ffi {
         /// error.
         fn init_symphonia_decoder(config: &SymphoniaDecoderConfig) -> SymphoniaInitResult;
 
+        /// Builds the codec registry decoders are made from, if it isn't built
+        /// yet.
+        fn register_symphonia_codecs();
+
         /// Decodes a single audio packet.
         /// This is a method on the `SymphoniaDecoder` type.
         ///
@@ -722,6 +726,10 @@ fn get_codecs() -> &'static symphonia_core::codecs::registry::CodecRegistry {
         registry.register_audio_decoder::<symphonia_codec_vorbis::VorbisDecoder>();
         registry
     })
+}
+
+pub fn register_symphonia_codecs() {
+    get_codecs();
 }
 
 /// Internal method to initialize a decoder.

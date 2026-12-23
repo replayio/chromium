@@ -22,11 +22,13 @@
 #include "base/metrics/histogram_functions.h"
 #include "base/numerics/safe_conversions.h"
 #include "base/rand_util.h"
+#include "base/record_replay.h"
 #include "base/task/bind_post_task.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/task/single_thread_task_runner.h"
 #include "base/types/expected.h"
 #include "base/types/to_address.h"
+#include "build/build_config.h"
 #include "media/base/audio_buffer.h"
 #include "media/base/audio_bus.h"
 #include "media/base/audio_decoder_config.h"
@@ -40,6 +42,10 @@
 #include "media/base/sample_format.h"
 #include "media/base/timestamp_constants.h"
 #include "media/filters/symphonia_decoder_bridge.rs.h"
+
+#if BUILDFLAG(IS_POSIX)
+#include <pthread.h>
+#endif
 
 namespace media {
 
@@ -616,6 +622,25 @@ void SymphoniaAudioDecoder::ReleaseSymphoniaResources() {
   symphonia_decoder_.reset();
 }
 
+namespace {
+
+// [RecordReplay] The first decoder to be configured builds Symphonia's codec
+// registry, a Rust OnceLock, on its own thread, and building it can read random
+// bytes to seed that thread's HashMaps. The recorder doesn't order a Rust
+// OnceLock, so decoders configured on several threads at once can build it on
+// another thread when replaying than when recording. A pthread_once routine is
+// replayed on the thread that ran it in the recording.
+void RegisterCodecsInOrder() {
+#if BUILDFLAG(IS_POSIX)
+  if (recordreplay::IsRecordingOrReplaying()) {
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    pthread_once(&once, [] { register_symphonia_codecs(); });
+  }
+#endif
+}
+
+}  // namespace
+
 DecoderStatus SymphoniaAudioDecoder::ConfigureDecoder(
     const AudioDecoderConfig& config) {
   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
@@ -628,6 +653,7 @@ DecoderStatus SymphoniaAudioDecoder::ConfigureDecoder(
   // Codec support is determined by the rust implementation, and will return
   // an error as an initialization result if the codec is not supported.
   const SymphoniaDecoderConfig symphonia_config = ToSymphoniaConfig(config);
+  RegisterCodecsInOrder();
   SymphoniaInitResult result = init_symphonia_decoder(symphonia_config);
   // Record status for every initialization attempt.
   base::UmaHistogramEnumeration("Media.Audio.Symphonia.InitStatus",
