@@ -629,8 +629,9 @@ namespace {
 // bytes to seed that thread's HashMaps. The recorder doesn't order a Rust
 // OnceLock, so decoders configured on several threads at once can build it on
 // another thread when replaying than when recording. A pthread_once routine is
-// replayed on the thread that ran it in the recording.
-void RegisterCodecsInOrder() {
+// replayed on the thread that ran it in the recording. Off POSIX there is no
+// pthread_once, and the race stays open.
+void RecordReplayRegisterSymphoniaCodecs() {
 #if BUILDFLAG(IS_POSIX)
   if (recordreplay::IsRecordingOrReplaying()) {
     static pthread_once_t once = PTHREAD_ONCE_INIT;
@@ -653,7 +654,7 @@ DecoderStatus SymphoniaAudioDecoder::ConfigureDecoder(
   // Codec support is determined by the rust implementation, and will return
   // an error as an initialization result if the codec is not supported.
   const SymphoniaDecoderConfig symphonia_config = ToSymphoniaConfig(config);
-  RegisterCodecsInOrder();
+  RecordReplayRegisterSymphoniaCodecs();
   SymphoniaInitResult result = init_symphonia_decoder(symphonia_config);
   // Record status for every initialization attempt.
   base::UmaHistogramEnumeration("Media.Audio.Symphonia.InitStatus",

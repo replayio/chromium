@@ -254,8 +254,9 @@ pub mod ffi {
         /// error.
         fn init_symphonia_decoder(config: &SymphoniaDecoderConfig) -> SymphoniaInitResult;
 
-        /// Builds the codec registry decoders are made from, if it isn't built
-        /// yet.
+        /// [RecordReplay] Builds the codec registry decoders are made from, if
+        /// it isn't built yet, so that a recording orders which thread builds
+        /// it. See `RecordReplayRegisterSymphoniaCodecs()`.
         fn register_symphonia_codecs();
 
         /// Decodes a single audio packet.
@@ -728,6 +729,7 @@ fn get_codecs() -> &'static symphonia_core::codecs::registry::CodecRegistry {
     })
 }
 
+// [RecordReplay]
 pub fn register_symphonia_codecs() {
     get_codecs();
 }
