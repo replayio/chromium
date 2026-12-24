@@ -103,9 +103,7 @@ NO_STACK_PROTECTOR __attribute__((visibility("default"))) int ChromeMain(
 
 extern "C" void V8SetRecordingOrReplaying(void* handle);
 
-#if BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_WIN)
 #include "./record_replay_main.cc"
-#endif
 
 #if BUILDFLAG(IS_WIN)
 namespace recordreplay { extern void InitBindings(); }
@@ -142,28 +140,20 @@ int ChromeMain(int argc, const char** argv) {
   PossiblyDetermineFallbackChromeChannel(argv[0]);
 #endif
 
-#if BUILDFLAG(IS_LINUX)
-  // On linux ChromeMain is the process entry point, and we need to start
-  // recording/replaying.
+#if BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_MAC)
+  // This is where we start recording/replaying. ChromeMain is the process entry
+  // point on linux, and what the renderer's launcher (chrome_exe_main_mac.c)
+  // calls on macOS. A renderer can't be recorded with kAperitifHelpers disabled:
+  // chrome_exe_main_mac.cc then opens the framework with RTLD_LOCAL, and the
+  // driver doesn't find it.
   void* handle = RecordReplayAttach(&argc, &argv);
   if (handle) {
     V8SetRecordingOrReplaying(handle);
     LoadRecordReplayMaxOldSpaceMb(handle);
   }
-#elif BUILDFLAG(IS_MAC)
-  // On macOS the main function is in a different binary in chrome_exe_main_mac.cc.
-  // When we get to ChromeMain we've already started recording/replaying, but still
-  // need to initialize V8's record/replay bindings.
-  //
-  // Note: On macOS the library handle doesn't need to be specified when using dlsym.
-  void* sym = dlsym(nullptr, "RecordReplayAttach");
-  if (sym) {
-    V8SetRecordingOrReplaying(nullptr);
-    LoadRecordReplayMaxOldSpaceMb(nullptr);
-  }
 #elif BUILDFLAG(IS_WIN)
   // On windows the main function is in a different binary in chrome_exe_main_win.cc.
-  // As for macOS we have already started recording/replaying but initialize V8's
+  // We have already started recording/replaying but initialize V8's
   // record/replay bindings here. Also make sure we update the command line used in
   // chrome.dll.
   if (RecordReplayShouldRecord(nullptr, nullptr)) {
