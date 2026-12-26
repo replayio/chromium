@@ -123,8 +123,8 @@ namespace recordreplay {
   );
 
   if (currentPlatform() == "macOS" && headerChanged) {
-    // Make sure the main executable gets rebuilt with the new build ID.
-    spawnChecked("touch", [`${__dirname}/chrome/app/chrome_exe_main_mac.cc`]);
+    // Make sure the framework gets rebuilt with the new build ID.
+    spawnChecked("touch", [`${__dirname}/chrome/app/chrome_main.cc`]);
   }
 }
 

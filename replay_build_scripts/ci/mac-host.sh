@@ -70,7 +70,7 @@ check_host() {
     "$tool" --version 2>/dev/null | grep -q GNU ||
       fail "$tool on PATH is not GNU's: put Homebrew's coreutils, findutils and gnu-sed gnubin first on PATH"
   done
-  for tool in flock git node python3 rsync aws buildkite-agent; do
+  for tool in flock git node python3 rsync xz aws buildkite-agent; do
     command -v "$tool" >/dev/null || fail "no $tool on PATH"
   done
   # The depot_tools pin's git_common.py refuses older git (Dockerfile).
