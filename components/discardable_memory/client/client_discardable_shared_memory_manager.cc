@@ -5,6 +5,8 @@
 #include "components/discardable_memory/client/client_discardable_shared_memory_manager.h"
 
 #include <algorithm>
+#include <memory>
+#include <tuple>
 #include <utility>
 
 #include "base/atomic_sequence_num.h"
@@ -694,28 +696,39 @@ ClientDiscardableSharedMemoryManager::AllocateLockedDiscardableSharedMemory(
   static crash_reporter::CrashKeyString<24> discardable_memory_ipc_error_cause(
       "discardable-memory-ipc-error-cause");
 
-  base::UnsafeSharedMemoryRegion region;
+  // On the heap because a diverged replay can stop waiting before the IO thread
+  // is done with these.
+  struct Response {
+    base::UnsafeSharedMemoryRegion region;
+    base::WaitableEvent event{base::WaitableEvent::ResetPolicy::MANUAL,
+                              base::WaitableEvent::InitialState::NOT_SIGNALED};
+  };
+  auto response = std::make_unique<Response>();
   base::ScopedAllowBaseSyncPrimitivesOutsideBlockingScope allow;
-  base::WaitableEvent event(base::WaitableEvent::ResetPolicy::MANUAL,
-                            base::WaitableEvent::InitialState::NOT_SIGNALED);
-  base::ScopedClosureRunner event_signal_runner(
-      base::BindOnce(&base::WaitableEvent::Signal, base::Unretained(&event)));
+  base::ScopedClosureRunner event_signal_runner(base::BindOnce(
+      &base::WaitableEvent::Signal, base::Unretained(&response->event)));
   io_task_runner_->PostTask(
       FROM_HERE,
       base::BindOnce(&ClientDiscardableSharedMemoryManager::AllocateOnIO,
-                     base::Unretained(this), size, id, &region,
+                     base::Unretained(this), size, id, &response->region,
                      std::move(event_signal_runner)));
   // A replay that diverges while this waits gets no reply. A repaint ends the
   // wait then, and the memory is allocated in this process instead.
   const bool record_replay_listed = recordreplay::IsReplaying();
   if (record_replay_listed) {
-    recordreplay::ListInFlightSyncCall(&event);
+    recordreplay::ListInFlightSyncCall(&response->event);
   }
   // Waiting until IPC has finished on the IO thread.
-  event.Wait();
+  response->event.Wait();
   if (record_replay_listed) {
-    recordreplay::UnlistInFlightSyncCall(&event);
+    recordreplay::UnlistInFlightSyncCall(&response->event);
+    if (recordreplay::HasDivergedFromRecording()) {
+      // The IO thread can still write the region and signal the event.
+      std::ignore = response.release();
+      return nullptr;
+    }
   }
+  base::UnsafeSharedMemoryRegion region = std::move(response->region);
 
   // This is likely address space exhaustion in the the browser process. We
   // don't want to crash the browser process for that, which is why the check
