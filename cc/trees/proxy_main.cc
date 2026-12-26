@@ -1302,7 +1302,10 @@ void ProxyMain::RecordReplayDescribeRepaint() {
 }
 
 bool ProxyMain::RecordReplayHasRootLayer() const {
-  return !!layer_tree_host_->root_layer();
+  // The const accessor doesn't wait for a commit in progress. A repaint asks this
+  // before it tells the compositor that it's coming, and until then the commit
+  // can be waiting for a frame that is never drawn.
+  return !!std::as_const(*layer_tree_host_).root_layer();
 }
 
 bool ProxyMain::RecordReplayIsVisible() const {

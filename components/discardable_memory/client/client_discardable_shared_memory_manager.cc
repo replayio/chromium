@@ -705,8 +705,17 @@ ClientDiscardableSharedMemoryManager::AllocateLockedDiscardableSharedMemory(
       base::BindOnce(&ClientDiscardableSharedMemoryManager::AllocateOnIO,
                      base::Unretained(this), size, id, &region,
                      std::move(event_signal_runner)));
+  // A replay that diverges while this waits gets no reply. A repaint ends the
+  // wait then, and the memory is allocated in this process instead.
+  const bool record_replay_listed = recordreplay::IsReplaying();
+  if (record_replay_listed) {
+    recordreplay::ListInFlightSyncCall(&event);
+  }
   // Waiting until IPC has finished on the IO thread.
   event.Wait();
+  if (record_replay_listed) {
+    recordreplay::UnlistInFlightSyncCall(&event);
+  }
 
   // This is likely address space exhaustion in the the browser process. We
   // don't want to crash the browser process for that, which is why the check

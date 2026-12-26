@@ -324,8 +324,9 @@ void UnlistInFlightSyncCall(base::WaitableEvent* event);
 // hang back.
 //
 // Whether "no reply" is a safe answer is the callee's to know, and only
-// GpuChannelHost::VerifyFlush says so today. A callee that mishandles it needs
-// its own handling, the way VerifyFlush has it.
+// GpuChannelHost::VerifyFlush and ClientDiscardableSharedMemoryManager say so
+// today. A callee that mishandles it needs its own handling, the way they have
+// it.
 // CommandBufferProxyImpl::WaitForGetOffsetInRange and WaitForTokenInRange are
 // the known examples: both reach OnGpuSyncReplyError(), which loses the GPU
 // context, and a diverged renderer cannot make a replacement frame sink, so a

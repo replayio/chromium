@@ -1006,6 +1006,13 @@ void ThreadGroupImpl::MaintainAtLeastOneIdleWorkerLockRequired(
   if (recordreplay::AreEventsDisallowed("ThreadGroupImpl::MaintainAtLeastOneIdleWorkerLockRequired"))
     return;
 
+  // No thread can be created after diverging from the recording, and
+  // WorkerThread::Start() requires that it is. The existing workers run what
+  // a repaint needs.
+  if (recordreplay::HasDivergedFromRecording()) {
+    return;
+  }
+
   scoped_refptr<WorkerThread> new_worker =
       CreateAndRegisterWorkerLockRequired(executor);
   DCHECK(new_worker);
