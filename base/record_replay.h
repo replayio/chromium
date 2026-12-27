@@ -288,14 +288,14 @@ bool AllowSideEffects();
 // driver offering faults to it. Returns whether it is enabled.
 bool EnableWebAssemblyTrapHandler();
 
-// The completion event of a cross-process synchronous mojo call, listed for as
-// long as the call is in flight. Replies come from the recording, so a diverged
-// child gets none: a thread already inside such a call waits on an event
-// nothing will ever signal, and the sequence it is on runs nothing else
-// meanwhile. Once the divergence has happened ListInFlightSyncCall signals the
-// event as it lists it, so a call started afterwards returns unanswered instead
-// of blocking, and a call made as the divergence happens is released by
-// whichever side reaches it first.
+// The completion event of a wait for another process's reply, such as a
+// synchronous mojo call, listed for as long as the call is in flight. Replies
+// come from the recording, so a diverged child gets none: a thread already
+// inside such a call waits on an event nothing will ever signal, and the
+// sequence it is on runs nothing else meanwhile. Once the divergence has
+// happened ListInFlightSyncCall signals the event as it lists it, so a call
+// started afterwards returns unanswered instead of blocking, and a call made as
+// the divergence happens is released by whichever side reaches it first.
 void ListInFlightSyncCall(base::WaitableEvent* event);
 void UnlistInFlightSyncCall(base::WaitableEvent* event);
 

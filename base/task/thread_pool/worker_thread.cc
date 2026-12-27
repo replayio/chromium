@@ -191,6 +191,13 @@ bool WorkerThread::Start(
   PlatformThread::CreateWithType(kDefaultStackSize, this, &thread_handle_,
                                  thread_type_hint_);
 
+  // A paused replay can diverge from the recording after the thread group
+  // decided to add this worker, and then no thread is created.
+  if (thread_handle_.is_null() && recordreplay::HasDivergedFromRecording()) {
+    self_ = nullptr;
+    return false;
+  }
+
   CHECK(!thread_handle_.is_null(), base::NotFatalUntil::M160);
 
   return true;
