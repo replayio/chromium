@@ -1181,13 +1181,22 @@ void ThreadGroupImpl::AdjustMaxTasks() {
 }
 
 void ThreadGroupImpl::CleanUpFailedWorker(const WorkerThread* worker) {
+  ScopedCommandsExecutor executor(this);
   CheckedAutoLock auto_lock(lock_);
   auto worker_iter = std::find(workers_.begin(), workers_.end(), worker);
   if (worker_iter != workers_.end()) {
     workers_.erase(worker_iter);
   }
-  if (idle_workers_set_.Contains(worker)) {
+  if (idle_workers_set_.Peek() == worker) {
+    // Remove() doesn't take the first worker of the set.
+    idle_workers_set_.Take();
+  } else if (idle_workers_set_.Contains(worker)) {
     idle_workers_set_.Remove(worker);
+  }
+
+  // Work queued while this worker counted as awake didn't wake another one.
+  if (recordreplay::HasDivergedFromRecording()) {
+    EnsureEnoughWorkersLockRequired(&executor);
   }
 }
 
