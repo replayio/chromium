@@ -59,19 +59,11 @@ void* LookupRecordReplaySymbol(const char* name) {
 // the same, in sysinfo.cc, thread_identity.cc and synchronization/mutex.cc.
 struct RecordReplayAutoPassThroughEvents {
   RecordReplayAutoPassThroughEvents() {
-    // Both bindings are looked up before events are passed through, because a
-    // lookup made once they are finds nothing: the driver's own interception of
-    // dlsym is skipped then, and the real dlsym cannot see a library opened
-    // without RTLD_GLOBAL. Looking the pair up together is what keeps the begin
-    // and the end balanced, since an end that went missing would leave the
-    // thread passing events through, and recording nothing, for good.
-    //
-    // They are kept for the life of the process, unlike the pair in
+    // Both bindings are kept for the life of the process, unlike the pair in
     // base/record_replay_inline.h, which is looked up on every use: a wait path
-    // cannot afford a dlsym per deadline. The cost is that a process whose
-    // first deadline is computed inside an existing pass-through region leaves
-    // this region inert, with its reads recorded, as they are without this
-    // change.
+    // cannot afford a dlsym per deadline. Only a pair that was found together
+    // is used, since an end that went missing would leave the thread passing
+    // events through, and recording nothing, for good.
     static void* begin_fn =
         LookupRecordReplaySymbol("RecordReplayBeginPassThroughEvents");
     static void* end_fn =
