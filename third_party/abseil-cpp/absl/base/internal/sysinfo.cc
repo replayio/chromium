@@ -352,9 +352,7 @@ static double MeasureTscFrequency() {
   return last_measurement;
 }
 
-// Passes events through for its lifetime. Both bindings are looked up before
-// events are passed through: dlsym is passed through as well then, and the real
-// dlsym doesn't find them.
+// Passes events through for its lifetime.
 struct RecordReplayAutoPassThroughEvents {
   void* begin;
   void* end;

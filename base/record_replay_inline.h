@@ -28,8 +28,6 @@ struct RecordReplayAutoPassThroughEvents {
   bool didBegin;
 
   RecordReplayAutoPassThroughEvents() {
-    // Cache our functions, since begin passthrough events will not allow us to
-    // invoke our own op_dlsym function which can actually find our symbols.
     fnBegin = LookupRecordReplaySymbol("RecordReplayBeginPassThroughEvents");
     fnEnd = LookupRecordReplaySymbol("RecordReplayEndPassThroughEvents");
 
