@@ -956,13 +956,16 @@ static void fromJsHasDiverged(const v8::FunctionCallbackInfo<v8::Value>& args) {
 }
 
 // Function to invoke on CDP responses and events.
-static v8::Eternal<v8::Function>* gCDPMessageCallback;
+static v8::Global<v8::Function>* gCDPMessageCallback;
 
 static void SetCDPMessageCallback(const v8::FunctionCallbackInfo<v8::Value>& args) {
   v8::Isolate* isolate = args.GetIsolate();
   CHECK(args[0]->IsFunction());
   v8::Local<v8::Function> callback = args[0].As<v8::Function>();
-  gCDPMessageCallback = new v8::Eternal<v8::Function>(isolate, callback);
+  if (!gCDPMessageCallback) {
+    gCDPMessageCallback = new v8::Global<v8::Function>();
+  }
+  gCDPMessageCallback->Reset(isolate, callback);
 }
 
 static void SendMessageToFrontend(const v8_inspector::StringView& message) {

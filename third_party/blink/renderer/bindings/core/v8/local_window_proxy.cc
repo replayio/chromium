@@ -211,6 +211,9 @@ void LocalWindowProxy::DisposeContext(Lifecycle next_status,
   CHECK_EQ(GetIsolate(), script_state_->GetIsolate());
   MainThreadDebugger::Instance(GetIsolate())
       ->ContextWillBeDestroyed(script_state_);
+  if (recordreplay::IsRecordingOrReplaying()) {
+    V8RecordReplayContextDestroyed(GetIsolate(), context);
+  }
   if (next_status == Lifecycle::kV8MemoryIsForciblyPurged ||
       next_status == Lifecycle::kGlobalObjectIsDetached) {
     // Clean up state on the global proxy, which will be reused.
