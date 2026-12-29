@@ -77,6 +77,11 @@ void RecordReplayClearContexts(const char* reason, LocalFrame* frame);
 //   scripts unalive.
 void RecordReplayBeforeDocumentShutdown(Document& document);
 
+// Tells V8 that a window's context is about to be disposed, which releases what
+//   the recorder keeps for a root page.
+extern "C" void V8RecordReplayContextDestroyed(v8::Isolate* isolate,
+                                               v8::Local<v8::Context> context);
+
 // Notify record/replay about new inspectors that have been created.
 void RecordReplayRegisterV8Inspector(v8_inspector::V8Inspector* inspector,
                                      v8::Isolate* isolate);
